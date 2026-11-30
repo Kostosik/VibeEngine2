@@ -94,7 +94,8 @@ jobs:
 
           Requirements:
             - Windows x64
-            - .NET 8 Desktop Runtime (x64)
+            - .NET 8 Desktop Runtime (x64) - required to launch Editor
+            - .NET 8 SDK (x64) - required for Play, Restart, Hot Reload and building game projects
             - Graphics and audio drivers required by your system
 
           This is a framework-dependent development build.

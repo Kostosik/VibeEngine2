@@ -117,7 +117,7 @@ ReliableNetworkTransport принимает внутренний INetworkTranspo
 4. Получает ACK и удаляет соответствующую отправку из pending.
 5. На приёмной стороне фильтрует дубликаты и выдаёт данные в порядке sequence number.
 
-На одном соединении последовательности отправки и приёма ведутся независимо. Для переупорядоченных пакетов используется буфер до 1024 пакетов на соединение. Это ограничение текущей реализации: при заполнении буфера пакет за пределами ожидаемой последовательности не сохраняется. Wrapper не задаёт публичный лимит количества pending отправок или общего времени повторной отправки.
+На одном соединении последовательности отправки и приёма ведутся независимо. Для переупорядоченных пакетов используется буфер до 1024 пакетов на соединение. В текущей реализации ACK отправляется до проверки свободного места в этом буфере. Если буфер заполнен, внеочередной пакет не сохраняется, несмотря на уже отправленный ACK, поэтому отправитель не запросит его повторно. Это ограничение reliable layer, а не гарантия доставки при произвольной степени переупорядочивания. Wrapper не задаёт публичный лимит количества pending отправок или общего времени повторной отправки.
 
 Повторная отправка и обработка входящих данных выполняются во время polling через TryReceive. Приложение должно регулярно вызывать NetworkSession.Update(), который опрашивает транспорт и тем самым продвигает reliable layer. Если приложение перестало опрашивать сессию, обслуживание ACK и retransmit не выполняется.
 
@@ -250,7 +250,7 @@ NetworkArchitecture объединяет NetworkSession, NetworkConfiguration и
 - Update() вызывает NetworkSession.Update(), затем обновляет connector.
 - Stop() останавливает сессию и очищает план топологии.
 
-NetworkTopologyConnector создаёт исходящие соединения, принимает соединения, инициированные другими peers, связывает их с NodeId и удаляет соединения, которых больше нет в плане. Если инициирующее соединение завершается InvalidOperationException, попытка повторяется при следующем Update().
+NetworkTopologyConnector создаёт исходящие соединения, принимает соединения, инициированные другими peers, связывает их с NodeId и удаляет соединения, которых больше нет в плане. Если инициирующее соединение завершается InvalidOperationException, попытка повторяется при следующем Update(). Сопоставление принятого соединения с узлом выполняется по точному NetworkEndpoint equality, без нормализации DNS-имени и IP-адреса. UdpTransport возвращает для входящего соединения числовой IPv4 endpoint, поэтому для connector важно, чтобы известные endpoints были представлены в сопоставимом виде.
 
 Для типовых конфигураций доступны фасады:
 
@@ -260,13 +260,16 @@ using Engine.Networking.Authority;
 using Engine.Networking.Sessions;
 using Engine.Networking.Topology;
 
+var serverSession = new NetworkSession(new LoopbackTransport());
+var clientSession = new NetworkSession(new LoopbackTransport());
+
 var serverNode = new NetworkNode(
     new NetworkNodeId(1),
-    new NetworkEndpoint("127.0.0.1", 7001));
+    new NetworkEndpoint("server", 7001));
 
 var clientNode = new NetworkNode(
     new NetworkNodeId(2),
-    new NetworkEndpoint("127.0.0.1", 7002));
+    new NetworkEndpoint("client", 7002));
 
 NetworkNode[] nodes = [serverNode, clientNode];
 
@@ -280,6 +283,10 @@ var clientNetwork = ClientServerNetwork.CreateClient(
     clientNode,
     serverNode.Id,
     nodes);
+
+serverNetwork.Start();
+clientNetwork.Start();
+serverNetwork.Update(); // принять исходящее соединение клиента
 ~~~
 
 ClientServerNetwork.CreateServer назначает server authority самому себе. CreateClient назначает serverNode authority для клиента. P2PNetwork.Create(session, localNode, nodes, authority) использует FullMeshP2PTopology и требует явно передать authority.
@@ -296,7 +303,7 @@ NetworkMessage<T> переносит PacketId, NetworkChannel и типизир�
 
 ### NetworkMessageChannel
 
-NetworkMessageChannel подключается к событиям NetworkSession.PacketReceived.
+NetworkMessageChannel подключается к событиям NetworkSession.PacketReceived. На одной NetworkSession идентификаторы пакетов являются частью общего прикладного протокола: не переиспользуй PacketId 1 и 2 для пользовательских сообщений, если на той же сессии работают встроенные NetworkCommandChannel или NetworkStateHashChannel.
 
 Основные операции:
 

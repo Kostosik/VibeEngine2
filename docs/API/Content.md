@@ -416,5 +416,6 @@ Host владеет созданными им source, catalog и content manager
 
 - [Graphics API](Graphics.md) — графические ресурсы и преобразование CPU-side данных в ресурсы backend.
 - [Graphics2D API](Graphics2D.md) — загрузка текстур, атласов, TileSet и Tilemap через Content.
+- [Particles API](Particles.md) — формат эффектов .particle.json, его loader и путь разрешения texturePath в Runtime renderer.
 - [Core API](Core.md) — `AssetPath`, базовая математика и общая инфраструктура.
 - [API README](README.md) — индекс практической API-документации.

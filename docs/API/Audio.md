@@ -331,7 +331,9 @@ using var audio = new AudioManager(
 
 Время жизни сервисов организовано host. Runtime получает `IAudioManager` через `EngineRuntimeServices.Audio`, но не владеет им и не освобождает его при своём завершении. Поэтому аудиосистема Runtime сначала освобождает принадлежащие ей ECS-источники и listener, а сам менеджер и устройство освобождает host.
 
-Для пользовательской композиции можно создать собственную реализацию `IAudioDevice` и передать её в `AudioManager`, либо предоставить `IAudioManager` через `EngineRuntimeServices`. Замена backend внутри стандартного Desktop Host без изменения его композиции сейчас не предусмотрена.
+При ручном создании `EngineRuntime` необходимо передать настроенный `IAudioManager` через `EngineRuntimeServices`. Пустой `EngineRuntimeServices` не создаёт аудиоустройство; headless-конструктор `EngineRuntime(options)` использует именно такой контейнер сервисов. Если в ECS присутствуют аудиокомпоненты, но сервис Audio не настроен, Runtime не сможет создать `AudioEcsSystem` и обращение к `Services.Audio` завершится `InvalidOperationException`.
+
+Для пользовательской композиции можно создать собственную реализацию `IAudioDevice` и передать её в `AudioManager`, либо предоставить собственный `IAudioManager` через `EngineRuntimeServices`. Замена backend внутри стандартного Desktop Host без изменения его композиции сейчас не предусмотрена.
 
 ## 10. Практические правила и текущие ограничения
 

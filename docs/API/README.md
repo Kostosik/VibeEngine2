@@ -13,6 +13,7 @@
 | Engine.Jobs | [Jobs.md](Jobs.md) | Планировщик задач, зависимости, ParallelFor, JobScope и интеграция с системным планировщиком/ECS |
 | Engine.Camera | [Camera.md](Camera.md) | 2D/3D-камеры, координатные преобразования, viewport, world limits, follow, shake, view/projection matrices и 3D controller |
 | Engine.Graphics | [Graphics.md](Graphics.md) | Общий graphics device, команды, render pipeline, текстуры, буферы, шейдеры, render targets и шрифты |
+| Engine.Graphics2D | [Graphics2D.md](Graphics2D.md) | Спрайты, материалы, ECS sprite rendering, texture atlas, tilemaps, animation bindings и 2D particle rendering |
 
 ## Документация в процессе переноса
 
@@ -27,7 +28,7 @@
 
 - [Сводное API-руководство](../API.md) — прежний объединённый документ; используется как источник для последовательной миграции разделов.
 - [AI Guide](../AI.md) — отдельное практическое руководство по AI; будет сверено и включено в структуру API.
-- [Graphics System](../GRAPHICS.md) — архитектура графики, Render Graph, OpenGL backend, Graphics2D/3D и результаты аудита. Общие графические контракты описаны в [Graphics API](Graphics.md).
+- [Graphics System](../GRAPHICS.md) — архитектура графики, Render Graph, OpenGL backend, Graphics2D/3D и результаты аудита. Общие контракты описаны в [Graphics API](Graphics.md), практическая 2D-отрисовка — в [Graphics2D API](Graphics2D.md).
 
 ## Соседняя документация
 

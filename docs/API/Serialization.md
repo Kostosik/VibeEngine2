@@ -127,7 +127,7 @@ var restored = BinarySerializer.DeserializeContainer(
     context);
 ~~~
 
-Лимиты проверяются writer/reader и специализированными сериализаторами. Уменьшение лимитов может отвергнуть ранее допустимый файл; увеличение лимитов не обеспечивает совместимость разных схем данных.
+Writer/reader автоматически применяют `MaxPayloadBytes` ко всему payload, `MaxStringBytes` к строкам и `MaxCollectionLength` к byte arrays. Для других коллекций этот лимит нужно явно проверять в конкретном сериализаторе до чтения/записи элементов: writer/reader не знают структуру пользовательских коллекций. Уменьшение лимитов может отвергнуть ранее допустимый файл; увеличение лимитов не обеспечивает совместимость разных схем данных.
 
 ### BinaryFileSerializer
 
@@ -222,19 +222,19 @@ EcsWorldStateSerializer реализует IBinarySerializer<EcsWorldState>. О�
 Сериализатор работает с моделью EcsWorldState; захват и восстановление выполняются API Engine.ECS.World:
 
 ~~~csharp
-world.ApplyCommands();
+ecsWorld.ApplyCommands();
 
-var state = world.CaptureState();
+var state = ecsWorld.CaptureState();
 BinaryFileSerializer.Save(path, state, serializer);
 
 var loadedState =
     BinaryFileSerializer.Load(path, serializer);
 
-world.ValidateState(loadedState);
-world.RestoreState(loadedState);
+ecsWorld.ValidateState(loadedState);
+ecsWorld.RestoreState(loadedState);
 ~~~
 
-Применяй ожидающие ECS-команды перед CaptureState(): command buffer не входит в состояние и не сериализуется. Подробности валидации, владения массивами и различий с WorldSnapshot приведены в [ECS State and Snapshots](ECS/State-and-Snapshots.md).
+Применяй ожидающие ECS-команды через `ecsWorld.ApplyCommands()` перед `CaptureState()`: command buffer не входит в состояние и не сериализуется. Для пространственного `Engine.Worlds.World` соответствующий объект доступен через `world.EcsWorld`. Подробности валидации, владения массивами и различий с WorldSnapshot приведены в [ECS State and Snapshots](ECS/State-and-Snapshots.md).
 
 ## 5. Сохранение пространственного World
 
@@ -257,6 +257,7 @@ registry.Register("game.health", new HealthSerializer());
 
 var saveLoad = new WorldSaveLoadService(registry);
 
+world.EcsWorld.ApplyCommands();
 saveLoad.Save("Saves/world.vbe", world);
 saveLoad.Load("Saves/world.vbe", world);
 ~~~
@@ -267,7 +268,7 @@ saveLoad.Load("Saves/world.vbe", world);
 using var loadedWorld = saveLoad.LoadWorld("Saves/world.vbe");
 ~~~
 
-До сохранения все ECS component types, присутствующие в мире, должны быть зарегистрированы. WorldPersistence.Capture также не может сохранить chunk record в промежуточном lifecycle state. Для unloaded chunk должны существовать данные в используемом IChunkPersistence; иначе capture завершается ошибкой.
+До сохранения все ECS component types, присутствующие в мире, должны быть зарегистрированы. `WorldSaveLoadService.Save` и `GameSaveLoadService.Save` не применяют отложенные команды ECS: `WorldPersistence.Capture` получает только текущее состояние `world.EcsWorld`. Поэтому перед сохранением вызови `world.EcsWorld.ApplyCommands()`, если command buffer не должен остаться за пределами снимка. WorldPersistence.Capture также не может сохранить chunk record в промежуточном lifecycle state. Для unloaded chunk должны существовать данные в используемом IChunkPersistence; иначе capture завершается ошибкой.
 
 Восстановление проверяет совпадение размера чанка, структуру ECS и согласованность chunk states до замены текущего содержимого World. Подробности chunk lifecycle, streaming и WorldPersistence см. в [Chunk Lifecycle, Streaming и Persistence](Chunk-Lifecycle-Streaming-Persistence.md).
 
@@ -301,6 +302,7 @@ var saveLoad = new GameSaveLoadService(
     persistentStates,
     migrations);
 
+world.EcsWorld.ApplyCommands();
 saveLoad.Save("Saves/slot-01.vbe", world);
 saveLoad.Load("Saves/slot-01.vbe", world);
 ~~~
@@ -312,6 +314,8 @@ Load восстанавливает данные в уже существующ�
 GameSaveStateSerializer.CurrentVersion сейчас равен 1. Для перехода между версиями реализуй IGameSaveMigration с FromVersion, ToVersion и Migrate(GameSaveState), затем зарегистрируй её в GameSaveMigrationRegistry.
 
 Registry строит последовательную цепочку миграций по исходной версии. Миграция должна продвинуть версию вперёд; отсутствующая цепочка, неверная версия результата или переход за целевую версию приводят к ошибке. Автоматического преобразования произвольной схемы нет.
+
+Миграция выполняется только после чтения контейнера и десериализации `GameSaveState`. Поэтому вложенные ECS- и persistent-state данные должны быть распознаны текущими registry и serializers ещё до вызова `IGameSaveMigration`. Migration registry преобразует уже прочитанную модель; он не исправляет неизвестные component/persistent-state IDs, несовместимый порядок бинарных полей или несовпадающую версию внешнего контейнера. Для таких изменений требуется сохранить совместимый путь чтения старых данных.
 
 ## 7. Prefab serialization
 
@@ -340,7 +344,7 @@ PrefabAssetSaveLoadService.Save создаёт родительский ката
 
 ### BinaryContentLoader<T>
 
-BinaryContentImporter<T> и BinaryContentLoader<T> связывают IBinarySerializer<T> с Engine.Content. Loader получает байты через IContentLoadContext, проверяет предикат CanLoad/CanImport и вызывает BinarySerializer.DeserializeContainer. Доступны синхронное и асинхронное чтение; асинхронный путь использует ReadBytesAsync и переданный cancellation token.
+BinaryContentImporter<T> и BinaryContentLoader<T> связывают IBinarySerializer<T> с Engine.Content. `CanLoad` loader делегирует проверку `CanImport` importer; `ContentLoaderRegistry` использует `CanLoad` при выборе подходящего loader. После выбора loader читает байты через `IContentLoadContext` и вызывает `BinarySerializer.DeserializeContainer`. Доступны синхронный и асинхронный пути; асинхронный использует `ReadBytesAsync` и переданный `CancellationToken`.
 
 Обобщённый loader не регистрируется автоматически: приложение создаёт его для нужного типа и добавляет в ContentLoaderRegistry.
 
@@ -416,8 +420,10 @@ UiAsset loaded = UiAssetFileSerializer.Load(
 - Engine.Tests/Serialization/SaveLoad/GameSaveLoadServiceTests.cs;
 - Engine.Tests/Serialization/SaveLoad/GameSaveMigrationTests.cs;
 - Engine.Tests/Serialization/SaveLoad/WorldSaveLoadServiceTests.cs;
+- Engine.Tests/Serialization/SaveLoad/WorldSaveStateSerializerTests.cs;
 - Engine.Tests/Serialization/SaveLoad/PrefabAssetSerializerTests.cs;
-- Engine.Tests/Serialization/UI/UiAssetSerializerTests.cs и UiAssetFileSerializerTests.cs.
+- Engine.Tests/Serialization/UI/UiAssetSerializerTests.cs и UiAssetFileSerializerTests.cs;
+- Engine.Tests/Content/ParticleEffectContentLoaderTests.cs, ParticleEffectDefinitionJsonSerializerTests.cs, PrefabAssetContentLoaderTests.cs, ScriptDefinitionContentLoaderTests.cs, TileSetContentLoaderTests.cs, TilemapContentLoaderTests.cs и TilemapDefinitionJsonSerializerTests.cs.
 
 Тесты охватывают бинарный round-trip, неверные версии/длины, превышение лимитов, trailing bytes, файловую замену, ECS component registration, Game Save и миграции, World/chunk round-trip, prefab и UI asset serialization. Этот перечень описывает расположение существующих проверок, а не утверждение о покрытии всех возможных форматов и пользовательских схем.
 

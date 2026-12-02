@@ -135,7 +135,7 @@ context.Content.Unload<TextureData>(path);
 
 `TextureData` и `TextureHandle` — разные ресурсы с разными владельцами. `IContentManager` управляет объектом данных; графическая текстура управляется `IGraphicsDevice.Textures`.
 
-Стандартный host также регистрирует JSON loaders для particle effects, TileSet и Tilemap. Пользовательские загрузчики добавляются через `DesktopGameHostOptions.ConfigureContentLoaders`.
+Стандартный host также регистрирует JSON loaders для particle effects, TileSet и Tilemap. `JsonScriptDefinitionContentLoader` не входит в стандартный набор и добавляется приложением через `DesktopGameHostOptions.ConfigureContentLoaders`; пример регистрации и дальнейшего подключения ScriptDefinition к ScriptRegistry приведён в [Engine.Scripting API](Scripting.md).
 
 ## 5. Кэширование и владение
 

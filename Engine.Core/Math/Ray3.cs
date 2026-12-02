@@ -108,6 +108,60 @@ public readonly record struct Ray3
         return true;
     }
 
+
+    /// <summary>
+    /// Returns the nearest non-negative intersection distance.
+    /// Returns zero when the origin is inside or on the sphere.
+    /// </summary>
+    public bool TryIntersect(
+        Sphere3 sphere,
+        out double distance)
+    {
+        distance = 0.0;
+
+        if (!IsValid || !sphere.IsValid)
+            return false;
+
+        var mx = (double)Origin.X - sphere.Center.X;
+        var my = (double)Origin.Y - sphere.Center.Y;
+        var mz = (double)Origin.Z - sphere.Center.Z;
+
+        var dx = (double)Direction.X;
+        var dy = (double)Direction.Y;
+        var dz = (double)Direction.Z;
+
+        var a = dx * dx + dy * dy + dz * dz;
+        var b = mx * dx + my * dy + mz * dz;
+        var c = mx * mx + my * my + mz * mz -
+                (double)sphere.Radius * sphere.Radius;
+
+        if (c <= 0.0)
+            return true;
+
+        var discriminant = b * b - a * c;
+
+        if (discriminant < 0.0)
+            return false;
+
+        var sqrt = System.Math.Sqrt(discriminant);
+
+        // Stable quadratic solution.
+        var q = -b - (b >= 0.0 ? sqrt : -sqrt);
+
+        var first = q / a;
+        var second = c / q;
+
+        if (first > second)
+            (first, second) = (second, first);
+
+        if (second < 0.0)
+            return false;
+
+        distance = System.Math.Max(0.0, first);
+        return true;
+    }
+
+
     private static bool ClipAxis(
         float origin,
         float direction,

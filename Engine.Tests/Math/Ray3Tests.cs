@@ -51,6 +51,46 @@ public sealed class Ray3Tests
         Assert.Equal(0.0, distance);
     }
 
+
+    [Fact]
+    public void TryIntersect_SphereReturnsEntryDistanceAndHandlesInsideOrigin()
+    {
+        var sphere = new Sphere3(new Vector3(5, 0, 0), 1);
+
+        var ray = new Ray3(
+            Vector3.Zero,
+            Vector3.UnitX);
+
+        Assert.True(ray.TryIntersect(sphere, out var distance));
+        Assert.Equal(4.0, distance);
+        Assert.Equal(new Vector3(4, 0, 0), ray.GetPoint(distance));
+
+        var insideRay = new Ray3(
+            new Vector3(5, 0, 0),
+            Vector3.UnitY);
+
+        Assert.True(insideRay.TryIntersect(sphere, out distance));
+        Assert.Equal(0.0, distance);
+    }
+
+    [Fact]
+    public void TryIntersect_SphereHandlesTangencyAndRejectsMisses()
+    {
+        var ray = new Ray3(Vector3.Zero, Vector3.UnitX);
+
+        var tangentSphere = new Sphere3(new Vector3(5, 1, 0), 1);
+
+        Assert.True(ray.TryIntersect(tangentSphere, out var distance));
+        Assert.Equal(5.0, distance);
+
+        var missSphere = new Sphere3(new Vector3(5, 2, 0), 1);
+        var behindSphere = new Sphere3(new Vector3(-5, 0, 0), 1);
+
+        Assert.False(ray.TryIntersect(missSphere, out _));
+        Assert.False(ray.TryIntersect(behindSphere, out _));
+    }
+
+
     [Fact]
     public void TryIntersect_RejectsBehindAndParallelMisses()
     {

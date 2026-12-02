@@ -94,6 +94,58 @@ public readonly record struct Ray2
         return true;
     }
 
+
+    /// <summary>
+    /// Returns the nearest non-negative intersection distance.
+    /// Returns zero when the origin is inside or on the circle.
+    /// </summary>
+    public bool TryIntersect(
+        Circle2 circle,
+        out double distance)
+    {
+        distance = 0.0;
+
+        if (!IsValid || !circle.IsValid)
+            return false;
+
+        var mx = (double)Origin.X - circle.Center.X;
+        var my = (double)Origin.Y - circle.Center.Y;
+
+        var dx = (double)Direction.X;
+        var dy = (double)Direction.Y;
+
+        var a = dx * dx + dy * dy;
+        var b = mx * dx + my * dy;
+        var c = mx * mx + my * my -
+                (double)circle.Radius * circle.Radius;
+
+        if (c <= 0.0)
+            return true;
+
+        var discriminant = b * b - a * c;
+
+        if (discriminant < 0.0)
+            return false;
+
+        var sqrt = System.Math.Sqrt(discriminant);
+
+        // Stable quadratic solution.
+        var q = -b - (b >= 0.0 ? sqrt : -sqrt);
+
+        var first = q / a;
+        var second = c / q;
+
+        if (first > second)
+            (first, second) = (second, first);
+
+        if (second < 0.0)
+            return false;
+
+        distance = System.Math.Max(0.0, first);
+        return true;
+    }
+
+
     private static bool ClipAxis(
         float origin,
         float direction,

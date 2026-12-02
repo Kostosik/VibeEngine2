@@ -4,6 +4,26 @@ namespace Engine.Tests.Math;
 
 public sealed class Matrix4x4Tests
 {
+    [Fact]
+    public void PerspectiveProjection_RejectsNonFiniteParameters()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            Matrix4x4.CreatePerspectiveFieldOfView(
+                float.NaN, 1, 1, 100));
+
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            Matrix4x4.CreatePerspectiveFieldOfView(
+                1, float.PositiveInfinity, 1, 100));
+    }
+
+    [Fact]
+    public void TransformPoint_RejectsNonFiniteResults()
+    {
+        var matrix = Matrix4x4.CreateScale(float.MaxValue);
+
+        Assert.Throws<InvalidOperationException>(() =>
+            matrix.TransformPoint(new Vector3(2, 0, 0)));
+    }
 
     [Fact]
     public void Invert_RestoresOriginalPoint()

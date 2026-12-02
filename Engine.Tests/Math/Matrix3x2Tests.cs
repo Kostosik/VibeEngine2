@@ -6,6 +6,17 @@ namespace Engine.Tests.Math;
 public sealed class Matrix3x2Tests
 {
     [Fact]
+    public void TryInvert_HandlesLargeDeterminant()
+    {
+        var matrix = Matrix3x2.CreateScale(1e20f);
+
+        Assert.True(matrix.TryInvert(out var inverse));
+
+        Assert.Equal(1e-20f, inverse.M11, 25);
+        Assert.Equal(1e-20f, inverse.M22, 25);
+    }
+
+    [Fact]
     public void TransformPoint_ComposesScaleRotationTranslation()
     {
         var matrix =

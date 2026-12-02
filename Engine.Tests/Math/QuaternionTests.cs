@@ -5,6 +5,64 @@ namespace Engine.Tests.Math;
 public sealed class QuaternionTests
 {
     [Fact]
+    public void Slerp_UsesShortestPathForSlightlyNegativeDot()
+    {
+        var start = Quaternion.Identity;
+
+        var end = new Quaternion(
+            1.0f,
+            0.0f,
+            0.0f,
+            -0.0000005f);
+
+        var result = Quaternion.Slerp(
+            start,
+            end,
+            0.5f);
+
+        var rotated = result.Transform(Vector3.UnitY);
+
+        Assert.Equal(0.0f, rotated.X, 4);
+        Assert.Equal(0.0f, rotated.Y, 4);
+        Assert.Equal(-1.0f, rotated.Z, 4);
+    }
+
+    [Fact]
+    public void QuaternionComposition_MatchesMatrixComposition()
+    {
+        var first = Quaternion.CreateFromAxisAngle(
+            Vector3.UnitX,
+            0.7f);
+
+        var second = Quaternion.CreateFromAxisAngle(
+            Vector3.UnitY,
+            -1.1f);
+
+        var combined = first * second;
+
+        var vector = new Vector3(2, -3, 4);
+
+        var quaternionResult = combined.Transform(vector);
+
+        var matrixResult = (
+            Matrix4x4.CreateRotation(second) *
+            Matrix4x4.CreateRotation(first))
+            .TransformPoint(vector);
+
+        Assert.Equal(quaternionResult.X, matrixResult.X, 4);
+        Assert.Equal(quaternionResult.Y, matrixResult.Y, 4);
+        Assert.Equal(quaternionResult.Z, matrixResult.Z, 4);
+
+        var directMatrixResult =
+            Matrix4x4.CreateRotation(combined)
+                .TransformPoint(vector);
+
+        Assert.Equal(quaternionResult.X, directMatrixResult.X, 4);
+        Assert.Equal(quaternionResult.Y, directMatrixResult.Y, 4);
+        Assert.Equal(quaternionResult.Z, directMatrixResult.Z, 4);
+    }
+
+    [Fact]
     public void Identity_DoesNotRotateVector()
     {
         var vector = new Vector3(1, 2, 3);

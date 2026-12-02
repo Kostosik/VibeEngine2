@@ -18,12 +18,20 @@ public readonly record struct Quaternion(
 
     public float LengthSquared()
     {
-        return X * X + Y * Y + Z * Z + W * W;
+        return (float)(
+            (double)X * X +
+            (double)Y * Y +
+            (double)Z * Z +
+            (double)W * W);
     }
 
     public float Length()
     {
-        return MathF.Sqrt(LengthSquared());
+        return (float)System.Math.Sqrt(
+            (double)X * X +
+            (double)Y * Y +
+            (double)Z * Z +
+            (double)W * W);
     }
 
     public Quaternion Normalize()
@@ -104,23 +112,36 @@ public readonly record struct Quaternion(
         Quaternion left,
         Quaternion right)
     {
-        return
-            left.X * right.X +
-            left.Y * right.Y +
-            left.Z * right.Z +
-            left.W * right.W;
+        return (float)(
+            (double)left.X * right.X +
+            (double)left.Y * right.Y +
+            (double)left.Z * right.Z +
+            (double)left.W * right.W);
     }
 
     public static Quaternion CreateFromAxisAngle(
-        Vector3 axis,
-        float angle)
+    Vector3 axis,
+    float angle)
     {
-        var normalizedAxis = axis.Normalize();
-
-        if (normalizedAxis == Vector3.Zero)
+        if (!float.IsFinite(angle))
         {
-            return Identity;
+            throw new ArgumentOutOfRangeException(
+                nameof(angle),
+                "Rotation angle must be finite.");
         }
+
+        if (!axis.IsFinite)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(axis),
+                "Rotation axis must be finite.");
+        }
+
+        if (!axis.TryNormalize(out var normalizedAxis))
+            return Identity;
+
+        // Reduce large angles before evaluating trigonometric functions.
+        angle = MathF.IEEERemainder(angle, MathF.Tau);
 
         var halfAngle = angle * 0.5f;
         var sin = MathF.Sin(halfAngle);
@@ -179,8 +200,8 @@ public readonly record struct Quaternion(
 
         var dot = Dot(start, end);
 
-        // Ignore floating-point noise around zero.
-        if (dot < -1e-6f)
+        // Always choose the shortest rotation path.
+        if (dot < 0.0f)
         {
             end = -end;
             dot = -dot;

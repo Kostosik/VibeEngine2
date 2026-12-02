@@ -13,6 +13,7 @@ namespace Engine.Editor.Projects;
 public sealed class ProjectCreationService
 {
     private const string EmptyTemplateId = "empty";
+    private const string EcsTemplateId = "ecs";
 
     private readonly string? _engineRuntimeDirectory;
 
@@ -47,10 +48,11 @@ public sealed class ProjectCreationService
 
         ValidateProjectName(name);
 
-        if (!string.Equals(
-                request.TemplateId,
-                EmptyTemplateId,
-                StringComparison.OrdinalIgnoreCase))
+        var templateId =
+            request.TemplateId?.Trim().ToLowerInvariant();
+
+        if (templateId != EmptyTemplateId &&
+            templateId != EcsTemplateId)
         {
             throw new NotSupportedException(
                 $"Project template '{request.TemplateId}' is not supported.");
@@ -192,7 +194,14 @@ public sealed class ProjectCreationService
                 Path.Combine(
                     stagingDirectory,
                     "GameMain.cs"),
-                CreateGameContents());
+                templateId == EcsTemplateId
+                    ? CreateEcsGameContents()
+                    : CreateGameContents());
+
+            if (templateId == EcsTemplateId)
+            {
+                CreateEcsTemplateScaffolding(stagingDirectory);
+            }
 
             if (request.CreateSolution)
             {
@@ -580,6 +589,134 @@ public sealed class ProjectCreationService
                                     StringComparison.OrdinalIgnoreCase)));
                     }
                 });
+        }
+    }
+    """ + Environment.NewLine;
+    }
+
+    private static void CreateEcsTemplateScaffolding(
+    string projectDirectory)
+    {
+        var componentsDirectory =
+            Path.Combine(projectDirectory, "Components");
+
+        var systemsDirectory =
+            Path.Combine(projectDirectory, "Systems");
+
+        Directory.CreateDirectory(componentsDirectory);
+        Directory.CreateDirectory(systemsDirectory);
+
+        WriteFile(
+            Path.Combine(
+                componentsDirectory,
+                "ExampleComponent.cs"),
+            """
+        namespace GameProject.Components;
+
+        public struct ExampleComponent
+        {
+            public int UpdateCount;
+        }
+        """ + Environment.NewLine);
+
+        WriteFile(
+            Path.Combine(
+                systemsDirectory,
+                "ExampleSystem.cs"),
+            """
+        using Engine.Core.Systems;
+        using Engine.ECS;
+        using GameProject.Components;
+
+        namespace GameProject.Systems;
+
+        internal sealed class ExampleSystem : IUpdateSystem
+        {
+            private readonly World _world;
+
+            public ExampleSystem(World world)
+            {
+                ArgumentNullException.ThrowIfNull(world);
+                _world = world;
+            }
+
+            public void Update(SystemContext context)
+            {
+                var enumerator =
+                    _world.Query<ExampleComponent>().GetEnumerator();
+
+                while (enumerator.MoveNext())
+                {
+                    ref var component =
+                        ref enumerator.Current.Component;
+
+                    component.UpdateCount++;
+                }
+            }
+        }
+        """ + Environment.NewLine);
+    }
+
+    private static string CreateEcsGameContents()
+    {
+        return """
+    using Engine.Core.Math;
+    using Engine.Core.Systems;
+    using Engine.Graphics.Commands;
+    using Engine.Graphics.DebugGraphics;
+    using Engine.Runtime;
+    using GameProject.Components;
+    using GameProject.Systems;
+
+    namespace GameProject;
+
+    internal sealed class GameMain : EngineGame
+    {
+        private readonly ExampleSystem _exampleSystem;
+
+        public GameMain(EngineRuntime runtime)
+            : base(runtime)
+        {
+            _exampleSystem =
+                new ExampleSystem(runtime.EcsWorld);
+        }
+
+        protected override void ConfigureRuntime()
+        {
+            Runtime.Scheduler.Add(
+                _exampleSystem,
+                SystemPhase.Update);
+        }
+
+        protected override void OnInitialize()
+        {
+            var entity =
+                Runtime.EcsWorld.CreateEntity();
+
+            Runtime.EcsWorld.Add(
+                entity,
+                new ExampleComponent());
+
+            Console.WriteLine(
+                "VibeEngine2 ECS game initialized.");
+        }
+
+        protected override void OnRender(
+            double interpolationAlpha)
+        {
+            Runtime.Services.Graphics.Submit(
+                new DrawDebugTextCommand(
+                    "VibeEngine2 ECS game is running",
+                    new Vector2(24.0f, 24.0f),
+                    DebugColor.White,
+                    2.0f,
+                    DebugRenderSpace.Screen));
+        }
+
+        protected override void OnShutdown()
+        {
+            Console.WriteLine(
+                "VibeEngine2 ECS game stopped.");
         }
     }
     """ + Environment.NewLine;

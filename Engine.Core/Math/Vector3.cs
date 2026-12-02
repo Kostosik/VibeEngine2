@@ -28,34 +28,65 @@ public readonly record struct Vector3(
 
     public float LengthSquared()
     {
-        return X * X + Y * Y + Z * Z;
+        return (float)(
+            (double)X * X +
+            (double)Y * Y +
+            (double)Z * Z);
     }
 
     public float Length()
     {
-        return MathF.Sqrt(LengthSquared());
+        return (float)System.Math.Sqrt(
+            (double)X * X +
+            (double)Y * Y +
+            (double)Z * Z);
     }
 
     public Vector3 Normalize()
     {
-        var length = Length();
+        if (TryNormalize(out var normalized))
+            return normalized;
 
-        if (length <= 0.0f)
+        if (!IsFinite)
         {
-            return Zero;
+            throw new InvalidOperationException(
+                "Cannot normalize a non-finite vector.");
         }
 
-        return this / length;
+        return Zero;
+    }
+
+    public bool TryNormalize(out Vector3 result)
+    {
+        result = Zero;
+
+        if (!IsFinite)
+            return false;
+
+        var length = System.Math.Sqrt(
+            (double)X * X +
+            (double)Y * Y +
+            (double)Z * Z);
+
+        if (length == 0.0)
+            return false;
+
+        result = new Vector3(
+            (float)(X / length),
+            (float)(Y / length),
+            (float)(Z / length));
+
+        return true;
     }
 
     public static float Dot(
         Vector3 left,
         Vector3 right)
     {
-        return
-            left.X * right.X +
-            left.Y * right.Y +
-            left.Z * right.Z;
+        return (float)(
+            (double)left.X * right.X +
+            (double)left.Y * right.Y +
+            (double)left.Z * right.Z);
     }
 
     public static Vector3 Cross(
@@ -63,16 +94,42 @@ public readonly record struct Vector3(
         Vector3 right)
     {
         return new Vector3(
-            left.Y * right.Z - left.Z * right.Y,
-            left.Z * right.X - left.X * right.Z,
-            left.X * right.Y - left.Y * right.X);
+            (float)((double)left.Y * right.Z -
+                    (double)left.Z * right.Y),
+
+            (float)((double)left.Z * right.X -
+                    (double)left.X * right.Z),
+
+            (float)((double)left.X * right.Y -
+                    (double)left.Y * right.X));
+    }
+
+    public static float DistanceSquared(
+        Vector3 left,
+        Vector3 right)
+    {
+        var dx = (double)right.X - left.X;
+        var dy = (double)right.Y - left.Y;
+        var dz = (double)right.Z - left.Z;
+
+        return (float)(
+            dx * dx +
+            dy * dy +
+            dz * dz);
     }
 
     public static float Distance(
         Vector3 left,
         Vector3 right)
     {
-        return (right - left).Length();
+        var dx = (double)right.X - left.X;
+        var dy = (double)right.Y - left.Y;
+        var dz = (double)right.Z - left.Z;
+
+        return (float)System.Math.Sqrt(
+            dx * dx +
+            dy * dy +
+            dz * dz);
     }
 
     public static Vector3 Lerp(
@@ -80,14 +137,15 @@ public readonly record struct Vector3(
         Vector3 end,
         float amount)
     {
-        return start + (end - start) * amount;
-    }
+        return new Vector3(
+            (float)((double)start.X +
+                ((double)end.X - start.X) * amount),
 
-    public static float DistanceSquared(
-    Vector3 left,
-    Vector3 right)
-    {
-        return (right - left).LengthSquared();
+            (float)((double)start.Y +
+                ((double)end.Y - start.Y) * amount),
+
+            (float)((double)start.Z +
+                ((double)end.Z - start.Z) * amount));
     }
 
     public static Vector3 Min(Vector3 left, Vector3 right)
@@ -189,6 +247,13 @@ public readonly record struct Vector3(
             value.X * scalar,
             value.Y * scalar,
             value.Z * scalar);
+    }
+
+    public static Vector3 operator *(
+    Vector3 left,
+    Vector3 right)
+    {
+        return MultiplyComponents(left, right);
     }
 
     public static Vector3 operator *(

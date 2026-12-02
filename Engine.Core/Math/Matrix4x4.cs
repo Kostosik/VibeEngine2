@@ -388,12 +388,14 @@ public readonly record struct Matrix4x4(
         float nearPlane,
         float farPlane)
     {
-        if (fieldOfView <= 0 || fieldOfView >= MathF.PI)
+        if (!float.IsFinite(fieldOfView) ||
+            fieldOfView <= 0 ||
+            fieldOfView >= MathF.PI)
         {
             throw new ArgumentOutOfRangeException(nameof(fieldOfView));
         }
 
-        if (aspectRatio <= 0)
+        if (!float.IsFinite(aspectRatio) || aspectRatio <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(aspectRatio));
         }
@@ -420,12 +422,12 @@ public readonly record struct Matrix4x4(
         float nearPlane,
         float farPlane)
     {
-        if (width <= 0)
+        if (!float.IsFinite(width) || width <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(width));
         }
 
-        if (height <= 0)
+        if (!float.IsFinite(height) || height <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(height));
         }
@@ -444,43 +446,58 @@ public readonly record struct Matrix4x4(
     public Vector3 TransformPoint(Vector3 point)
     {
         var x =
-            point.X * M11 +
-            point.Y * M21 +
-            point.Z * M31 +
+            (double)point.X * M11 +
+            (double)point.Y * M21 +
+            (double)point.Z * M31 +
             M41;
 
         var y =
-            point.X * M12 +
-            point.Y * M22 +
-            point.Z * M32 +
+            (double)point.X * M12 +
+            (double)point.Y * M22 +
+            (double)point.Z * M32 +
             M42;
 
         var z =
-            point.X * M13 +
-            point.Y * M23 +
-            point.Z * M33 +
+            (double)point.X * M13 +
+            (double)point.Y * M23 +
+            (double)point.Z * M33 +
             M43;
 
         var w =
-            point.X * M14 +
-            point.Y * M24 +
-            point.Z * M34 +
+            (double)point.X * M14 +
+            (double)point.Y * M24 +
+            (double)point.Z * M34 +
             M44;
 
-        if (MathF.Abs(w) <= 1e-7f)
+        if (!double.IsFinite(x) ||
+            !double.IsFinite(y) ||
+            !double.IsFinite(z) ||
+            !double.IsFinite(w) ||
+            w == 0.0)
         {
             throw new InvalidOperationException(
-                "Cannot transform point with zero homogeneous coordinate.");
+                "Cannot transform point using invalid homogeneous coordinates.");
         }
 
-        if (w != 1.0f)
+        if (w != 1.0)
         {
             x /= w;
             y /= w;
             z /= w;
         }
 
-        return new Vector3(x, y, z);
+        var result = new Vector3(
+            (float)x,
+            (float)y,
+            (float)z);
+
+        if (!result.IsFinite)
+        {
+            throw new InvalidOperationException(
+                "Point transformation produced non-finite coordinates.");
+        }
+
+        return result;
     }
 
     public Vector3 TransformDirection(Vector3 direction)
@@ -519,12 +536,12 @@ public readonly record struct Matrix4x4(
         float nearPlane,
         float farPlane)
     {
-        if (nearPlane <= 0)
+        if (!float.IsFinite(nearPlane) || nearPlane <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(nearPlane));
         }
 
-        if (farPlane <= nearPlane)
+        if (!float.IsFinite(farPlane) || farPlane <= nearPlane)
         {
             throw new ArgumentOutOfRangeException(nameof(farPlane));
         }

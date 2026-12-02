@@ -6,6 +6,31 @@ namespace Engine.Tests.Core.Math;
 public sealed class Vector2Tests
 {
     [Fact]
+    public void TryNormalize_HandlesExtremeAndInvalidValues()
+    {
+        Assert.True(
+            new Vector2(float.MaxValue, float.MaxValue)
+                .TryNormalize(out var large));
+
+        Assert.Equal(1.0f, large.Length(), 5);
+
+        Assert.True(
+            new Vector2(float.Epsilon, float.Epsilon)
+                .TryNormalize(out var small));
+
+        Assert.Equal(1.0f, small.Length(), 5);
+
+        Assert.False(Vector2.Zero.TryNormalize(out _));
+
+        var invalid = new Vector2(float.NaN, 1);
+
+        Assert.False(invalid.TryNormalize(out _));
+
+        Assert.Throws<InvalidOperationException>(
+            () => invalid.Normalize());
+    }
+
+    [Fact]
     public void AddWorks()
     {
         var result =

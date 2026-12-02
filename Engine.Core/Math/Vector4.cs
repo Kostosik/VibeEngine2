@@ -32,40 +32,102 @@ public readonly record struct Vector4(
 
     public float LengthSquared()
     {
-        return X * X + Y * Y + Z * Z + W * W;
+        return (float)(
+            (double)X * X +
+            (double)Y * Y +
+            (double)Z * Z +
+            (double)W * W);
     }
 
     public float Length()
     {
-        return MathF.Sqrt(LengthSquared());
+        return (float)System.Math.Sqrt(
+            (double)X * X +
+            (double)Y * Y +
+            (double)Z * Z +
+            (double)W * W);
     }
 
     public Vector4 Normalize()
     {
-        var length = Length();
+        if (TryNormalize(out var normalized))
+            return normalized;
 
-        if (length <= 0.0f)
-            return Zero;
+        if (!IsFinite)
+        {
+            throw new InvalidOperationException(
+                "Cannot normalize a non-finite vector.");
+        }
 
-        return this / length;
+        return Zero;
+    }
+
+    public bool TryNormalize(out Vector4 result)
+    {
+        result = Zero;
+
+        if (!IsFinite)
+            return false;
+
+        var length = System.Math.Sqrt(
+            (double)X * X +
+            (double)Y * Y +
+            (double)Z * Z +
+            (double)W * W);
+
+        if (length == 0.0)
+            return false;
+
+        result = new Vector4(
+            (float)(X / length),
+            (float)(Y / length),
+            (float)(Z / length),
+            (float)(W / length));
+
+        return true;
     }
 
     public static float Dot(
         Vector4 left,
         Vector4 right)
     {
-        return
-            left.X * right.X +
-            left.Y * right.Y +
-            left.Z * right.Z +
-            left.W * right.W;
+        return (float)(
+            (double)left.X * right.X +
+            (double)left.Y * right.Y +
+            (double)left.Z * right.Z +
+            (double)left.W * right.W);
+    }
+
+    public static float DistanceSquared(
+        Vector4 left,
+        Vector4 right)
+    {
+        var dx = (double)right.X - left.X;
+        var dy = (double)right.Y - left.Y;
+        var dz = (double)right.Z - left.Z;
+        var dw = (double)right.W - left.W;
+
+        return (float)(
+            dx * dx +
+            dy * dy +
+            dz * dz +
+            dw * dw);
     }
 
     public static float Distance(
         Vector4 left,
         Vector4 right)
     {
-        return (right - left).Length();
+        var dx = (double)right.X - left.X;
+        var dy = (double)right.Y - left.Y;
+        var dz = (double)right.Z - left.Z;
+        var dw = (double)right.W - left.W;
+
+        return (float)System.Math.Sqrt(
+            dx * dx +
+            dy * dy +
+            dz * dz +
+            dw * dw);
     }
 
     public static Vector4 Lerp(
@@ -73,14 +135,18 @@ public readonly record struct Vector4(
         Vector4 end,
         float amount)
     {
-        return start + (end - start) * amount;
-    }
+        return new Vector4(
+            (float)((double)start.X +
+                ((double)end.X - start.X) * amount),
 
-    public static float DistanceSquared(
-    Vector4 left,
-    Vector4 right)
-    {
-        return (right - left).LengthSquared();
+            (float)((double)start.Y +
+                ((double)end.Y - start.Y) * amount),
+
+            (float)((double)start.Z +
+                ((double)end.Z - start.Z) * amount),
+
+            (float)((double)start.W +
+                ((double)end.W - start.W) * amount));
     }
 
     public static Vector4 Min(Vector4 left, Vector4 right)

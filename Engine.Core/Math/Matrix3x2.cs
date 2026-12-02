@@ -9,6 +9,11 @@ public readonly record struct Matrix3x2(
     float M31,
     float M32)
 {
+    private double DeterminantDouble =>
+    (double)M11 * M22 - (double)M12 * M21;
+
+    public float Determinant => (float)DeterminantDouble;
+
     public static Matrix3x2 Identity =>
         new(
             1, 0,
@@ -27,9 +32,6 @@ public readonly record struct Matrix3x2(
 
     public Vector2 Translation =>
         new(M31, M32);
-
-    public float Determinant =>
-        M11 * M22 - M12 * M21;
 
     public static Matrix3x2 CreateTranslation(
         Vector2 position)
@@ -99,28 +101,28 @@ public readonly record struct Matrix3x2(
     {
         inverse = default;
 
-        var determinant = Determinant;
-
-        if (!float.IsFinite(determinant) ||
-            determinant == 0.0f)
-        {
+        if (!IsFinite)
             return false;
-        }
 
-        var inverseDeterminant = 1.0f / determinant;
+        var determinant = DeterminantDouble;
+
+        if (!double.IsFinite(determinant) || determinant == 0.0)
+            return false;
+
+        var inverseDeterminant = 1.0 / determinant;
 
         var m11 = M22 * inverseDeterminant;
         var m12 = -M12 * inverseDeterminant;
         var m21 = -M21 * inverseDeterminant;
         var m22 = M11 * inverseDeterminant;
 
-        var m31 = -(M31 * m11 + M32 * m21);
-        var m32 = -(M31 * m12 + M32 * m22);
+        var m31 = -((double)M31 * m11 + (double)M32 * m21);
+        var m32 = -((double)M31 * m12 + (double)M32 * m22);
 
         var result = new Matrix3x2(
-            m11, m12,
-            m21, m22,
-            m31, m32);
+            (float)m11, (float)m12,
+            (float)m21, (float)m22,
+            (float)m31, (float)m32);
 
         if (!result.IsFinite)
             return false;

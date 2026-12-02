@@ -149,6 +149,78 @@ public sealed class ProjectCreationServiceTests
             Directory.Exists(parentDirectory));
     }
 
+    [Fact]
+    public void Create_EcsTemplate_CreatesEcsScaffold()
+    {
+        using var root = new TemporaryDirectory();
+
+        var runtimeDirectory =
+            Path.Combine(root.Path, "Runtime");
+
+        Directory.CreateDirectory(runtimeDirectory);
+
+        foreach (var assemblyName in EngineRuntimeBuilder.RequiredAssemblies)
+        {
+            File.WriteAllText(
+                Path.Combine(runtimeDirectory, assemblyName),
+                "test");
+        }
+
+        var parentDirectory =
+            Path.Combine(root.Path, "Projects");
+
+        var projectDirectory =
+            Path.Combine(parentDirectory, "MyGame");
+
+        var service =
+            new ProjectCreationService(runtimeDirectory);
+
+        service.Create(
+            new ProjectCreationRequest(
+                "MyGame",
+                parentDirectory,
+                projectDirectory,
+                TemplateId: "ecs"));
+
+        Assert.True(
+            File.Exists(
+                Path.Combine(
+                    projectDirectory,
+                    "Components",
+                    "ExampleComponent.cs")));
+
+        Assert.True(
+            File.Exists(
+                Path.Combine(
+                    projectDirectory,
+                    "Systems",
+                    "ExampleSystem.cs")));
+
+        var gameMain = File.ReadAllText(
+            Path.Combine(projectDirectory, "GameMain.cs"));
+
+        Assert.Contains("Runtime.EcsWorld", gameMain);
+        Assert.Contains("SystemPhase.Update", gameMain);
+
+        Assert.False(
+            File.Exists(
+                Path.Combine(
+                    projectDirectory,
+                    "Assets",
+                    "Scenes",
+                    "Main.world")));
+
+        var manifest = File.ReadAllText(
+            Path.Combine(
+                projectDirectory,
+                "MyGame.vibeproject"));
+
+        Assert.False(
+            manifest.Contains(
+                "\"startupScene\"",
+                StringComparison.OrdinalIgnoreCase));
+    }
+
     private sealed class TemporaryDirectory : IDisposable
     {
         private readonly DirectoryInfo _directory =

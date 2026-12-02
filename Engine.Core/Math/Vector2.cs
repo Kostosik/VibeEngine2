@@ -23,57 +23,86 @@ public readonly record struct Vector2(
 
     public float LengthSquared()
     {
-        return X * X + Y * Y;
+        return (float)(
+            (double)X * X +
+            (double)Y * Y);
     }
 
     public float Length()
     {
-        return MathF.Sqrt(LengthSquared());
+        return (float)System.Math.Sqrt(
+            (double)X * X +
+            (double)Y * Y);
     }
 
     public Vector2 Normalize()
     {
-        var length = Length();
+        if (TryNormalize(out var normalized))
+            return normalized;
 
-        if (length <= 0.0f)
-            return Zero;
+        if (!IsFinite)
+        {
+            throw new InvalidOperationException(
+                "Cannot normalize a non-finite vector.");
+        }
 
-        return this / length;
+        return Zero;
     }
 
-    public static float Dot(
-        Vector2 left,
-        Vector2 right)
+    public bool TryNormalize(out Vector2 result)
     {
-        return left.X * right.X +
-               left.Y * right.Y;
+        result = Zero;
+
+        if (!IsFinite)
+            return false;
+
+        var length = System.Math.Sqrt(
+            (double)X * X +
+            (double)Y * Y);
+
+        if (length == 0.0)
+            return false;
+
+        result = new Vector2(
+            (float)(X / length),
+            (float)(Y / length));
+
+        return true;
     }
 
-    /// <summary>
-    /// Returns the signed scalar 2D cross product.
-    /// Positive value means counter-clockwise orientation.
-    /// </summary>
-    public static float Cross(
-        Vector2 left,
-        Vector2 right)
+    public static float Dot(Vector2 left, Vector2 right)
     {
-        return left.X * right.Y -
-               left.Y * right.X;
+        return (float)(
+            (double)left.X * right.X +
+            (double)left.Y * right.Y);
+    }
+
+    public static float Cross(Vector2 left, Vector2 right)
+    {
+        return (float)(
+            (double)left.X * right.Y -
+            (double)left.Y * right.X);
     }
 
     public static float DistanceSquared(
         Vector2 left,
         Vector2 right)
     {
-        return (right - left).LengthSquared();
+        var dx = (double)right.X - left.X;
+        var dy = (double)right.Y - left.Y;
+
+        return (float)(dx * dx + dy * dy);
     }
 
     public static float Distance(
         Vector2 left,
         Vector2 right)
     {
-        return MathF.Sqrt(
-            DistanceSquared(left, right));
+        var dx = (double)right.X - left.X;
+        var dy = (double)right.Y - left.Y;
+
+        return (float)System.Math.Sqrt(
+            dx * dx + dy * dy);
     }
 
     /// <summary>
@@ -85,7 +114,12 @@ public readonly record struct Vector2(
         Vector2 end,
         float amount)
     {
-        return start + (end - start) * amount;
+        return new Vector2(
+            (float)((double)start.X +
+                ((double)end.X - start.X) * amount),
+
+            (float)((double)start.Y +
+                ((double)end.Y - start.Y) * amount));
     }
 
     public static Vector2 Min(

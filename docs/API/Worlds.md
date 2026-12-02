@@ -140,7 +140,7 @@ if (world.TryGetChunk(position, out var chunk))
 - `World.GetChunks()` — перечисление загруженных экземпляров `Chunk`.
 - `World.GetChunkRecords()` и `World.Chunks` — записи реестра, в том числе выгруженные.
 
-Запись чанка существует отдельно от загруженного объекта `Chunk`. Для подробной работы с состояниями жизненного цикла, streaming и сохранением используй отдельное руководство по Chunk Lifecycle, Streaming и Persistence, когда соответствующий раздел будет перенесён.
+Запись чанка существует отдельно от загруженного объекта `Chunk`. Подробности состояний residency/simulation/presentation, асинхронной загрузки и persistence см. в [Chunk Lifecycle, Streaming и Persistence](Chunk-Lifecycle-Streaming-Persistence.md).
 
 ### Выгрузка и удаление
 

@@ -297,7 +297,7 @@ NavigationQueryResult result = service.FindPath(query);
 using Engine.Jobs.Scheduling;
 using Engine.Navigation.Pathfinding;
 
-var scheduler = new JobScheduler();
+using var scheduler = new JobScheduler();
 
 var handle = service.Schedule(
     scheduler,
@@ -356,6 +356,7 @@ if (result.Succeeded && result.Path is not null)
 - Карты не создают собственные снимки и не синхронизируют конкурентные чтения с изменениями.
 - `NavigationPath` не обновляется при изменении карты и не управляет движением персонажа.
 - Нет встроенной генерации nav map из tilemap, physics geometry или Worlds chunk lifecycle.
+- Запросы не принимают `CancellationToken`; для прерывания поиска до завершения job отдельного API нет.
 - Нет готовой ECS-системы следования по маршруту и автоматической интеграции с AI.
 
 ## 12. Связанные документы

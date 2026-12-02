@@ -12,8 +12,8 @@ public sealed class Matrix3x2Tests
 
         Assert.True(matrix.TryInvert(out var inverse));
 
-        Assert.Equal(1e-20f, inverse.M11, 25);
-        Assert.Equal(1e-20f, inverse.M22, 25);
+        Assert.Equal(1.0f, matrix.M11 * inverse.M11, 5);
+        Assert.Equal(1.0f, matrix.M22 * inverse.M22, 5);
     }
 
     [Fact]

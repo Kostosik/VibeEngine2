@@ -5,6 +5,17 @@ namespace Engine.Tests.Math;
 public sealed class MathHelperTests
 {
     [Fact]
+    public void Lerp_HandlesExtremeFiniteEndpoints()
+    {
+        var result = MathHelper.Lerp(
+            float.MaxValue,
+            -float.MaxValue,
+            0.5f);
+
+        Assert.Equal(0.0f, result);
+    }
+
+    [Fact]
     public void AngleConversion_ConvertsDegreesAndRadians()
     {
         Assert.Equal(

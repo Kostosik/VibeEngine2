@@ -47,7 +47,11 @@ public static class MathHelper
         float end,
         float amount)
     {
-        return start + (end - start) * amount;
+        var result =
+            (double)start +
+            ((double)end - start) * amount;
+
+        return (float)result;
     }
 
     /// <summary>

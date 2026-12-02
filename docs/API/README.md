@@ -10,6 +10,7 @@
 |---|---|---|
 | Engine.Core | [Core.md](Core.md) | Игровой цикл, время, системный планировщик, команды, события, ресурсы, детерминизм, Replay, диагностика и математика |
 | Engine.Navigation | [Navigation.md](Navigation.md) | Navigation grids и chunked maps, стоимость клеток, поиск пути, query results и выполнение через Jobs |
+| Engine.Particles | [Particles.md](Particles.md) | Particle model, emitters, deterministic effect simulation, JSON definitions, ECS/Runtime integration and 2D rendering |
 | Engine.AI | [AI.md](AI.md) | ECS-агенты, Behavior Trees, Utility AI, Perception, типизированная память, планирование и диагностика |
 | Engine.Animation | [Animation.md](Animation.md) | Ключевые кадры, типизированные дорожки, интерполяторы, bindings, player и JSON-сохранение |
 | Engine.Audio | [Audio.md](Audio.md) | Аудиобуферы и источники, WAV PCM, listener, OpenAL и ECS-интеграция в Runtime |

@@ -1,0 +1,414 @@
+# Engine.Networking — Networking API
+
+Практическое руководство по транспортам, соединениям, сетевым сессиям, топологиям, authority, типизированным сообщениям и каналам синхронизации симуляции.
+
+## 1. Границы подсистемы
+
+Проект Engine.Networking отделяет сетевой обмен от игровых данных и ECS:
+
+| Область | Основные типы | Ответственность |
+|---|---|---|
+| Transport | INetworkTransport, LoopbackTransport, UdpTransport, ReliableNetworkTransport | Доставка сетевых пакетов и возможности транспорта |
+| Connections | NetworkEndpoint, ConnectionId, NetworkConnection | Адрес узла, идентификатор соединения, направление и состояние |
+| Packets | NetworkPacket, PacketId, NetworkChannel | Низкоуровневый контейнер данных |
+| Sessions | NetworkSession | Запуск транспорта, подключение, принятие соединений и события пакетов |
+| Messaging | NetworkMessage<T>, NetworkMessageChannel | Типизированная сериализация сообщений и обработчики |
+| Topology | INetworkTopology, NetworkTopologyPlan, NetworkTopologyConnector | Предписанный граф соединений между заранее известными узлами |
+| Architecture / Authority | NetworkArchitecture, ClientServerNetwork, P2PNetwork, INetworkAuthority | Композиция сессии, топологии и выбранного узла authority |
+| Simulation channels | NetworkCommandChannel, NetworkStateHashChannel, NetworkDesyncDetector | Передача команд по tick и сравнение детерминированных хешей |
+
+Engine.Networking непосредственно зависит от Engine.Core и Engine.Serialization. Проект не зависит от Engine.ECS.
+
+**Репликация ECS — отдельная подсистема.** Она находится в проекте Engine.Networking.Replication и непосредственно зависит от Engine.ECS, Engine.Networking и Engine.Serialization. Базовая NetworkSession сама не обнаруживает ECS-компоненты и не реплицирует состояние сущностей. Описание транспортного API здесь не следует трактовать как описание ReplicationChannel или ReplicatedComponentRegistry.
+
+## 2. Endpoints, IDs и пакеты
+
+### NetworkEndpoint
+
+NetworkEndpoint — readonly record struct с полями Host и Port. Host не может быть пустым, Port должен находиться в диапазоне 1–65535.
+
+~~~csharp
+using Engine.Networking.Connections;
+
+var endpoint = new NetworkEndpoint("127.0.0.1", 7777);
+~~~
+
+Endpoint является адресом транспорта, а не идентификатором сетевого узла. В UDP transport разрешается IPv4-адрес: литерал IPv4 либо DNS-имя, для которого выбирается IPv4-адрес. IPv6 текущим UdpTransport не поддерживается.
+
+### ConnectionId и NetworkConnection
+
+ConnectionId — локальный идентификатор соединения. Значение 0 зарезервировано как Invalid; валидный ID определяется через IsValid.
+
+NetworkConnection создаётся NetworkSession и содержит:
+
+- Id — ConnectionId;
+- Endpoint — удалённый endpoint;
+- Direction — Outbound или Inbound;
+- State — Connecting, Connected, Disconnecting или Disconnected.
+
+ID соединения создаётся транспортом отдельно на каждой стороне. Не передавай ConnectionId одного процесса другой стороне как универсальный идентификатор peer: используй локальный ID, полученный соответствующей NetworkSession.
+
+### PacketId, NetworkChannel и NetworkPacket
+
+PacketId — ushort, значение 0 невалидно.
+
+NetworkChannel определяет требование к доставке:
+
+| Значение | Назначение |
+|---|---|
+| Reliable | Требуется доставка с подтверждением и упорядочиванием, если транспорт поддерживает канал |
+| Unreliable | Допускается потеря или переупорядочивание пакетов |
+
+NetworkPacket — readonly struct с PacketId, NetworkChannel и ReadOnlyMemory<byte> Payload. Он переносит уже подготовленные данные; сам пакет не знает о типе сообщения и не сериализует объекты.
+
+~~~csharp
+using Engine.Networking.Packets;
+
+var packet = new NetworkPacket(
+    new PacketId(10),
+    NetworkChannel.Reliable,
+    new byte[] { 1, 2, 3 });
+~~~
+
+## 3. Transport API
+
+### INetworkTransport
+
+Любой транспорт реализует INetworkTransport:
+
+- Capabilities — поддерживаемые NetworkTransportCapabilities;
+- IsRunning — состояние запуска;
+- Start(endpoint) и Stop();
+- Connect(endpoint) — начать исходящее соединение и вернуть локальный ConnectionId;
+- TryAccept(out connection, out remoteEndpoint) — принять входящее соединение;
+- Disconnect(connection);
+- TryReceiveDisconnect(out connection);
+- Send(connection, packet);
+- TryReceive(out connection, out packet);
+- Dispose().
+
+NetworkTransportCapabilities — flags enum с отдельными битами Reliable и Unreliable. NetworkSession проверяет capability перед отправкой. Если выбранный канал не поддерживается, Send возвращает false.
+
+### Доступные транспорты
+
+| Транспорт | Capabilities | Особенности |
+|---|---|---|
+| LoopbackTransport | Reliable + Unreliable | In-process транспорт для интеграционных сценариев и тестов; обе стороны должны быть зарегистрированы в одном процессе |
+| UdpTransport | Unreliable | Реальный неблокирующий IPv4 UDP socket; принимает только Unreliable пакеты |
+| ReliableNetworkTransport | Reliable + Unreliable | Обёртка над транспортом с Unreliable capability; добавляет собственный ACK/sequence протокол для Reliable пакетов |
+
+LoopbackTransport связывает экземпляры по NetworkEndpoint внутри процесса. Это не сетевой UDP transport и не способ соединения разных процессов или машин.
+
+### UdpTransport
+
+UdpTransport использует IPv4 и UDP datagrams. Он поддерживает только NetworkChannel.Unreliable. Попытка отправить Reliable packet через сам UdpTransport возвращает false.
+
+Текущая реализация ограничивает размер UDP datagram значением 65507 байт и использует 19 байт собственного packet header. Поэтому Payload одного пакета не должен превышать 65488 байт. При передаче через ReliableNetworkTransport поверх UDP дополнительный 21-байтовый data header уменьшает максимальный исходный payload Reliable-пакета до 65467 байт.
+
+UDP Connect отправляет один control datagram и сразу возвращает локальный ConnectionId. NetworkSession сразу помечает исходящее соединение как Connected. На удалённой стороне входящее соединение создаётся, когда приходит control datagram; отдельного подтверждения установки соединения и повторной отправки connect control message в текущей реализации нет. Поэтому Connected в NetworkSession не является доказательством того, что удалённое приложение приняло или подтвердило peer.
+
+### ReliableNetworkTransport
+
+ReliableNetworkTransport принимает внутренний INetworkTransport, который обязан поддерживать Unreliable. Unreliable пакеты передаются напрямую. Для Reliable-пакетов wrapper:
+
+1. Добавляет собственный magic/version header, sequence number, исходный PacketId, канал и длину payload.
+2. Передаёт обёрнутый пакет через внутренний Unreliable transport.
+3. Хранит неподтверждённую отправку и повторяет её примерно через каждые 100 мс.
+4. Получает ACK и удаляет соответствующую отправку из pending.
+5. На приёмной стороне фильтрует дубликаты и выдаёт данные в порядке sequence number.
+
+На одном соединении последовательности отправки и приёма ведутся независимо. Для переупорядоченных пакетов используется буфер до 1024 пакетов на соединение. Это ограничение текущей реализации: при заполнении буфера пакет за пределами ожидаемой последовательности не сохраняется. Wrapper не задаёт публичный лимит количества pending отправок или общего времени повторной отправки.
+
+Повторная отправка и обработка входящих данных выполняются во время polling через TryReceive. Приложение должно регулярно вызывать NetworkSession.Update(), который опрашивает транспорт и тем самым продвигает reliable layer. Если приложение перестало опрашивать сессию, обслуживание ACK и retransmit не выполняется.
+
+Пример композиции для UDP с Reliable и Unreliable каналами:
+
+~~~csharp
+using Engine.Networking.Sessions;
+using Engine.Networking.Transport;
+
+var session = new NetworkSession(
+    new ReliableNetworkTransport(
+        new UdpTransport()));
+
+session.Start(
+    new NetworkEndpoint("0.0.0.0", 7777));
+
+// В игровом сетевом pump регулярно вызывай:
+session.Update();
+
+// NetworkSession.Dispose() освобождает переданный transport,
+// а ReliableNetworkTransport.Dispose() освобождает внутренний UdpTransport.
+~~~
+
+Сетевую надёжность не следует путать с гарантией доставки на уровне приложения: wrapper реализует ACK, повторную отправку и упорядочивание, но не предоставляет подтверждение обработки сообщения игровым кодом.
+
+## 4. NetworkSession
+
+NetworkSession — основной объект работы с выбранным транспортом.
+
+~~~csharp
+using Engine.Networking.Connections;
+using Engine.Networking.Packets;
+using Engine.Networking.Sessions;
+using Engine.Networking.Transport;
+
+using var session = new NetworkSession(
+    new LoopbackTransport());
+
+session.Start(
+    new NetworkEndpoint("127.0.0.1", 7777));
+
+session.PacketReceived += (connection, packet) =>
+{
+    // Обработать входящий packet.
+};
+
+session.Update();
+~~~
+
+Публичные члены:
+
+- IsStarted и LocalEndpoint;
+- Connections — активные соединения, известные этой сессии;
+- Start(endpoint), Stop() и Dispose();
+- Connect(endpoint) — создать исходящий NetworkConnection;
+- Disconnect(connectionId);
+- Send(connectionId, packet);
+- TryReceive(out connectionId, out packet);
+- Update();
+- TryGetConnection по ConnectionId или NetworkEndpoint.
+
+События:
+
+- ConnectionConnected — исходящее соединение добавлено;
+- ConnectionAccepted — входящее соединение принято;
+- ConnectionDisconnected — локальное соединение отключено или удалённый disconnect замечен при Update;
+- PacketReceived — получен пакет для известного соединения.
+
+### Polling и состояние соединения
+
+NetworkSession не создаёт фонового сетевого потока. Приложение отвечает за вызов Update() из своего игрового цикла или сетевого pump.
+
+Update выполняет последовательность:
+
+1. Забирает события отключения от транспорта и удаляет соответствующие соединения.
+2. Забирает входящие соединения через TryAccept и добавляет их в Connections.
+3. Забирает доступные пакеты и вызывает PacketReceived для соединений, которые ещё зарегистрированы в session.
+
+Connect(endpoint) регистрирует исходящее соединение и сразу переводит его в Connected после успешного возврата transport.Connect. Поэтому состояние Connecting присутствует в модели, но текущий NetworkSession не предоставляет отдельной асинхронной стадии handshake/accept для outbound connection.
+
+Disconnect удаляет соединение из локального словаря, вызывает transport.Disconnect и выставляет Disconnected. Stop отключает все локальные соединения, очищает список, останавливает transport и вызывает ConnectionDisconnected для каждого соединения.
+
+NetworkSession.Dispose() вызывает Stop() и Dispose() переданного INetworkTransport. Сессия тем самым владеет переданным объектом транспорта; не освобождай тот же транспорт отдельно до завершения сессии.
+
+## 5. Топологии и NetworkArchitecture
+
+### Узлы
+
+NetworkNode — пара NetworkNodeId и NetworkEndpoint. NetworkNodeId — ненулевой ulong; 0 означает Invalid.
+
+Приложение передаёт полный список известных NetworkNode. Автоматического обнаружения узлов, matchmaking или получения списка peers из удалённого сервера в этой подсистеме нет.
+
+### INetworkTopology и NetworkTopologyPlan
+
+INetworkTopology.Build(nodes) строит NetworkTopologyPlan:
+
+- Edges — пары узлов с указанным Initiator;
+- GetPeers(node) — все соседние узлы;
+- GetInitiatedPeers(node) — узлы, к которым именно этот узел должен инициировать соединение.
+
+В текущем API есть следующие реализации:
+
+| Топология | Граф | Кто инициирует |
+|---|---|---|
+| ClientServerTopology(server) | Звезда с server в центре | Каждый клиент инициирует соединение к server |
+| StarTopology(center) | Звезда с указанным center | Каждый leaf инициирует соединение к center |
+| FullMeshTopology | Каждый узел связан с каждым другим | Узел с меньшим NetworkNodeId |
+| FullMeshP2PTopology | Обёртка над FullMeshTopology | Такое же правило полного mesh |
+
+Topology задаёт граф и направление создания соединения, но не задаёт протокол репликации, правила авторитетности команд или владение ECS-сущностями.
+
+### NetworkConfiguration и authority
+
+NetworkConfiguration получает:
+
+- LocalNode;
+- полный список Nodes;
+- INetworkTopology;
+- INetworkAuthority.
+
+При создании проверяется, что ID всех узлов валидны и уникальны, local node включён в список, authority.LocalNode совпадает с LocalNode.Id, а AuthorityNode присутствует среди Nodes.
+
+INetworkAuthority предоставляет LocalNode, AuthorityNode и HasAuthority. Встроенный FixedNetworkAuthority возвращает true, когда LocalNode == AuthorityNode. Это фиксированное назначение: встроенного выбора нового authority при отключении узла, голосования или миграции authority нет. Приложение может передать собственную реализацию INetworkAuthority, но NetworkArchitecture не превращает этот флаг в enforcement security policy.
+
+### NetworkArchitecture и готовые фасады
+
+NetworkArchitecture объединяет NetworkSession, NetworkConfiguration и NetworkTopologyConnector.
+
+- Start() строит план, запускает сессию и применяет топологию.
+- Update() вызывает NetworkSession.Update(), затем обновляет connector.
+- Stop() останавливает сессию и очищает план топологии.
+
+NetworkTopologyConnector создаёт исходящие соединения, принимает соединения, инициированные другими peers, связывает их с NodeId и удаляет соединения, которых больше нет в плане. Если инициирующее соединение завершается InvalidOperationException, попытка повторяется при следующем Update().
+
+Для типовых конфигураций доступны фасады:
+
+~~~csharp
+using Engine.Networking.Architecture;
+using Engine.Networking.Authority;
+using Engine.Networking.Sessions;
+using Engine.Networking.Topology;
+
+var serverNode = new NetworkNode(
+    new NetworkNodeId(1),
+    new NetworkEndpoint("127.0.0.1", 7001));
+
+var clientNode = new NetworkNode(
+    new NetworkNodeId(2),
+    new NetworkEndpoint("127.0.0.1", 7002));
+
+NetworkNode[] nodes = [serverNode, clientNode];
+
+var serverNetwork = ClientServerNetwork.CreateServer(
+    serverSession,
+    serverNode,
+    nodes);
+
+var clientNetwork = ClientServerNetwork.CreateClient(
+    clientSession,
+    clientNode,
+    serverNode.Id,
+    nodes);
+~~~
+
+ClientServerNetwork.CreateServer назначает server authority самому себе. CreateClient назначает serverNode authority для клиента. P2PNetwork.Create(session, localNode, nodes, authority) использует FullMeshP2PTopology и требует явно передать authority.
+
+ClientServerNetwork и P2PNetwork предоставляют Start(), Update(), Stop(), IsStarted, Authority, HasAuthority, Connections и TopologyPlan. Они не владеют NetworkSession и не освобождают её через Dispose: lifecycle самой session остаётся у приложения.
+
+## 6. Типизированные сообщения
+
+### NetworkMessage<T>
+
+NetworkMessage<T> переносит PacketId, NetworkChannel и типизированный Payload. Конструктор без channel использует Reliable по умолчанию.
+
+Сериализация реализована через NetworkMessageSerializer<T>, который использует IBinarySerializer<T> и SerializationContext из Engine.Serialization.
+
+### NetworkMessageChannel
+
+NetworkMessageChannel подключается к событиям NetworkSession.PacketReceived.
+
+Основные операции:
+
+- Register<T>(id, serializer, handler) — зарегистрировать serializer и обработчик для PacketId;
+- Unregister(id) — удалить регистрацию;
+- Send(connection, NetworkMessage<T>) — сериализовать Payload и отправить NetworkPacket;
+- Dispose() — отписаться от PacketReceived и очистить регистрации.
+
+В рамках одного NetworkMessageChannel PacketId может быть зарегистрирован только один раз. Для получателя должен быть зарегистрирован тот же PacketId и совместимый тип T/serializer. Send возвращает false для неизвестного ID, но выбрасывает InvalidOperationException, если ID зарегистрирован для другого типа T. Входящие сообщения с неизвестным ID игнорируются; ошибки некорректной сериализации, представленные InvalidDataException, отбрасываются без вызова handler.
+
+~~~csharp
+var messages = new NetworkMessageChannel(
+    session,
+    SerializationContext.Default);
+
+messages.Register(
+    new PacketId(100),
+    serializer,
+    (connection, payload) =>
+    {
+        // Typed handler вызывается при обработке входящего пакета.
+    });
+
+var message = new NetworkMessage<MyMessage>(
+    new PacketId(100),
+    NetworkChannel.Reliable,
+    payload);
+
+bool sent = messages.Send(
+    connectionId,
+    message);
+~~~
+
+IBinarySerializer<T> и SerializationContext задают двоичный формат полезной нагрузки. NetworkMessageChannel не выполняет negotiation версий схем между клиентом и сервером: совместимую регистрацию и версию контракта должны обеспечить обе стороны приложения.
+
+## 7. Каналы синхронизации симуляции
+
+Namespace Engine.Networking.Simulation содержит прикладные каналы, но не заменяет Engine.Simulations и не выполняет игровой tick вместо приложения.
+
+### NetworkCommandBatch и NetworkCommandChannel
+
+NetworkCommandBatch хранит Tick и список ICommand. Команды сериализуются через ReplayCommandRegistry — тот же реестр типов команд, который используется Replay API.
+
+NetworkCommandChannel:
+
+- использует PacketId 1 и NetworkChannel.Reliable;
+- Send(connection, batch) сериализует командный batch и отправляет пакет;
+- при получении хранит команды отдельно для каждой ConnectionId и Tick;
+- TryGet(connection, tick, out commands) возвращает batch для нужного tick;
+- Remove(connection, tick) удаляет один batch;
+- RemoveBefore(connection, tick) удаляет все batch с меньшим Tick;
+- при отключении соединения очищает накопленные команды этого соединения.
+
+Команды не выполняются автоматически. Приложение само выбирает tick, извлекает команды и применяет их к игровой симуляции. Повторный batch для уже сохранённого Tick от того же соединения игнорируется.
+
+### NetworkStateHashChannel и NetworkDesyncDetector
+
+NetworkStateHashChannel передаёт пару Tick + DeterministicStateHash:
+
+- использует PacketId 2 и NetworkChannel.Unreliable;
+- Send(connection, tick, hash) отправляет 16-байтовое payload: два UInt64 little-endian;
+- TryGet(connection, tick, out hash) получает известный хеш;
+- Remove и RemoveBefore удаляют сохранённые значения;
+- при отключении соединения удаляет хеши этого соединения.
+
+Так как канал Unreliable, отсутствие данных для tick не означает mismatch: пакет мог не дойти. NetworkDesyncDetector.Check возвращает NetworkHashComparisonResult:
+
+- NotAvailable — удалённый хеш ещё не получен;
+- Match — удалённый хеш совпал с локальным;
+- Mismatch — хеши отличаются.
+
+При Match или Mismatch полученный хеш удаляется из канала. Проверку и решение о дальнейшем восстановлении состояния выполняет приложение.
+
+### Общее обновление session
+
+NetworkCommandChannel.Update() и NetworkStateHashChannel.Update() делегируют вызов NetworkSession.Update(). Если несколько channels используют одну session, не рассматривай их как независимые transport loops: централизуй polling общей NetworkSession и используй каналы для отправки/получения своих сообщений.
+
+## 8. Безопасность и границы текущей реализации
+
+Текущая подсистема предоставляет транспорт, адресацию, простые топологии, фиксированную authority и сериализацию сообщений. В ней не следует предполагать наличие функций, которые кодом не реализованы:
+
+1. Встроенного authentication handshake, шифрования, защиты от подмены peer или управления ключами нет.
+2. Встроенного discovery, matchmaking, relay, NAT traversal и автоматического восстановления session после разрыва нет.
+3. UdpTransport работает только с IPv4 и не реализует надёжность самостоятельно.
+4. UDP connect control message не подтверждается отдельным ответом; NetworkSession немедленно считает локальное outbound соединение Connected.
+5. ReliableNetworkTransport использует ограниченный буфер переупорядочивания (1024 пакета на соединение); переполнение буфера ограничивает гарантию доставки.
+6. Встроенный FixedNetworkAuthority не выполняет выбор нового authority или migration.
+7. Топологии строятся по переданному приложением списку узлов, а не по автоматически найденному составу сети.
+8. NetworkCommandChannel и NetworkStateHashChannel передают данные, но не запускают tick, не применяют команды и не выполняют rollback.
+9. ECS replication находится в отдельном Engine.Networking.Replication и требует собственной настройки компонентов, registries и channel.
+
+Не считай успешный возврат Send подтверждением того, что удалённая игра обработала сообщение. Для прикладных операций, которым нужно подтверждение бизнес-смысла (например, принятие покупки, сохранение результата матча или подтверждение команды), определяй отдельный ответный протокол.
+
+## 9. Проверки реализации
+
+В Engine.Tests/Networking есть проверки для:
+
+- LoopbackTransport — соединение, принятие, отправка и capability;
+- UdpTransport — обмен через реальный локальный UDP socket и capability;
+- ReliableNetworkTransport — доставка Reliable-пакета через wrapper;
+- NetworkSession — соединения, события PacketReceived и обнаружение disconnect;
+- Messaging — типизированный NetworkMessageChannel;
+- Architecture — NetworkArchitecture, ClientServerNetwork и P2PNetwork;
+- Authority — FixedNetworkAuthority;
+- Topology — client/server, full mesh, star и topology connector;
+- Simulation — NetworkCommandChannel, NetworkStateHashChannel и сериализаторы.
+
+Эти тесты подтверждают отдельные сценарии текущей реализации. Они не являются доказательством готовности production-интернет-соединений, безопасности против недоверенных клиентов, качества поведения при длительных потерях сети или масштабирования большого mesh.
+
+## 10. Связанные документы
+
+- [Serialization API](Serialization.md) — BinarySerializer и SerializationContext для типизированных сетевых сообщений.
+- [Core API](Core.md) — Tick, Replay registry и deterministic state hash.
+- [ECS API](ECS/README.md) — ECS World и компоненты; сетевое отображение сущностей находится в отдельном Engine.Networking.Replication.
+- [API README](README.md) — индекс практической API-документации.

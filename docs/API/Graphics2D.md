@@ -425,6 +425,8 @@ AnimationPlayer.Update() вызывается игровым кодом. Сам 
 
 Симуляция частиц находится в Engine.Particles, а визуализация — в Engine.Graphics2D.Particles.ParticleRenderer. Runtime orchestration предоставляется Engine.Runtime.Particles.ParticleRuntime.
 
+Подробное описание модели Particle, эмиссии, ParticleEffectSimulation, формата .particle.json и ECS/Runtime-контракта вынесено в отдельное [руководство Engine.Particles](Particles.md). Здесь оставлены только сведения о взаимодействии с 2D renderer и порядке графической отрисовки.
+
 ### ParticleEffectComponent
 
 ParticleEffectComponent содержит:
@@ -483,6 +485,7 @@ ParticleRenderer.Render(particleSystem, texturePath, layer) загружает �
 ## 11. Связанные документы
 
 - [Graphics API](Graphics.md) — общие графические контракты, render commands, resources и pipeline.
+- [Particles API](Particles.md) — модель симуляции частиц, эффекты и Runtime lifecycle.
 - [Camera API](Camera.md) — Camera2D, viewport, coordinate conversion и visibility.
 - [ECS Transforms](ECS/Transforms.md) — WorldTransform2D и иерархии трансформаций.
 - [Worlds API](Worlds.md) — хранение и пространственная организация мировых данных.

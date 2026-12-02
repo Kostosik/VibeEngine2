@@ -329,9 +329,7 @@ using Engine.Graphics.Rendering;
 using Engine.Particles;
 using Engine.Particles.Emission;
 using Engine.Particles.Particles;
-~~~
 
-~~~csharp
 var instance = engineRuntime.Particles.CreateEmitter(
     sourceEntity: entity,
     texturePath: "Textures/Particles/spark.png",

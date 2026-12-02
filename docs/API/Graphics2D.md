@@ -483,3 +483,4 @@ ParticleRenderer.Render(particleSystem, texturePath, layer) загружает �
 - [ECS Transforms](ECS/Transforms.md) — WorldTransform2D и иерархии трансформаций.
 - [Worlds API](Worlds.md) — хранение и пространственная организация мировых данных.
 - [Core API](Core.md) — игровой цикл и системный runtime.
+- [Content API](Content.md) — загрузка текстур, TileSet/Tilemap definitions, particle effects и время жизни ассетов.

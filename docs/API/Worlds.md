@@ -290,4 +290,4 @@ foreach (var item in world.Query<Health>(
 - Не сохраняй span тайлов или индекса после изменения/освобождения владельца.
 - Не считай порядок пространственного запроса стабильным.
 
-Связанные документы: [ECS overview](ECS/README.md), [ECS World и компоненты](ECS/World-and-Components.md), [Transform API](ECS/Transforms.md), [Core API](Core.md).
+Связанные документы: [ECS overview](ECS/README.md), [ECS World и компоненты](ECS/World-and-Components.md), [Transform API](ECS/Transforms.md), [Core API](Core.md), [Navigation API](Navigation.md) (навигационные чанки и их жизненный цикл не управляются `Engine.Worlds`).

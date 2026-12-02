@@ -44,6 +44,104 @@ public sealed class Segment3Tests
 
 
     [Fact]
+    public void Intersect_ReturnsPointForCoplanarCrossingSegments()
+    {
+        var first = new Segment3(
+            Vector3.Zero,
+            new Vector3(4, 0, 0));
+
+        var second = new Segment3(
+            new Vector3(2, -2, 0),
+            new Vector3(2, 2, 0));
+
+        var result = first.Intersect(
+            second,
+            out var point,
+            out _);
+
+        Assert.Equal(SegmentIntersectionType.Point, result);
+        Assert.Equal(new Vector3(2, 0, 0), point);
+    }
+
+    [Fact]
+    public void Intersect_RejectsSkewSegments()
+    {
+        var first = new Segment3(
+            Vector3.Zero,
+            new Vector3(4, 0, 0));
+
+        var second = new Segment3(
+            new Vector3(2, -2, 1),
+            new Vector3(2, 2, 1));
+
+        Assert.Equal(
+            SegmentIntersectionType.None,
+            first.Intersect(second, out _, out _));
+    }
+
+    [Fact]
+    public void Intersect_ReturnsOverlapForCollinearSegments()
+    {
+        var first = new Segment3(
+            Vector3.Zero,
+            new Vector3(4, 0, 0));
+
+        var second = new Segment3(
+            new Vector3(6, 0, 0),
+            new Vector3(2, 0, 0));
+
+        var result = first.Intersect(
+            second,
+            out _,
+            out var overlap);
+
+        Assert.Equal(SegmentIntersectionType.Overlap, result);
+
+        Assert.Equal(
+            new Segment3(
+                new Vector3(2, 0, 0),
+                new Vector3(4, 0, 0)),
+            overlap);
+    }
+
+    [Fact]
+    public void Intersect_HandlesTouchingAndDegenerateSegments()
+    {
+        var segment = new Segment3(
+            Vector3.Zero,
+            new Vector3(4, 0, 0));
+
+        var touching = new Segment3(
+            new Vector3(4, 0, 0),
+            new Vector3(6, 0, 0));
+
+        var pointSegment = new Segment3(
+            new Vector3(2, 0, 0),
+            new Vector3(2, 0, 0));
+
+        var outsidePoint = new Segment3(
+            new Vector3(2, 1, 0),
+            new Vector3(2, 1, 0));
+
+        Assert.Equal(
+            SegmentIntersectionType.Point,
+            segment.Intersect(touching, out var point, out _));
+
+        Assert.Equal(new Vector3(4, 0, 0), point);
+
+        Assert.Equal(
+            SegmentIntersectionType.Point,
+            segment.Intersect(pointSegment, out point, out _));
+
+        Assert.Equal(new Vector3(2, 0, 0), point);
+
+        Assert.Equal(
+            SegmentIntersectionType.None,
+            segment.Intersect(outsidePoint, out _, out _));
+    }
+
+
+    [Fact]
     public void Intersects_SphereHandlesTangencyAndMisses()
     {
         var segment = new Segment3(

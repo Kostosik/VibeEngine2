@@ -9,6 +9,7 @@
 | Подсистема | Документ | Содержание |
 |---|---|---|
 | Engine.Core | [Core.md](Core.md) | Игровой цикл, время, системный планировщик, команды, события, ресурсы, детерминизм, Replay, диагностика и математика |
+| Engine.Audio | [Audio.md](Audio.md) | Аудиобуферы и источники, WAV PCM, listener, OpenAL и ECS-интеграция в Runtime |
 | Engine.Content | [Content.md](Content.md) | Asset sources и catalog, типизированные loaders, кэширование, зависимости, async loading и hot reload |
 | Engine.Memory | [Memory.md](Memory.md) | Управляемые и пуловые буферы, списки, арены, нативная память и статистика выделений |
 | Engine.Jobs | [Jobs.md](Jobs.md) | Планировщик задач, зависимости, ParallelFor, JobScope и интеграция с системным планировщиком/ECS |

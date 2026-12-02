@@ -16,7 +16,7 @@
 
 | Подсистема | Документы | Состояние |
 |---|---|---|
-| Engine.ECS | [Обзор](ECS/README.md), [World и компоненты](ECS/World-and-Components.md), [Queries](ECS/Queries.md), [Commands](ECS/Commands.md), [Parallel processing](ECS/Parallel-Processing.md), [State and snapshots](ECS/State-and-Snapshots.md), [Prefabs](ECS/Prefabs.md) | Обзор, сущности/компоненты, Query API, отложенные команды, параллельная обработка, состояние и prefab lifecycle подготовлены; трансформации в работе |
+| Engine.ECS | [Обзор](ECS/README.md), [World и компоненты](ECS/World-and-Components.md), [Queries](ECS/Queries.md), [Commands](ECS/Commands.md), [Parallel processing](ECS/Parallel-Processing.md), [State and snapshots](ECS/State-and-Snapshots.md), [Prefabs](ECS/Prefabs.md), [Transforms](ECS/Transforms.md) | Обзор, сущности/компоненты, Query API, отложенные команды, параллельная обработка, состояние, prefab lifecycle и трансформации подготовлены |
 
 Существующие материалы не удаляются до проверки и переноса их полезного содержания:
 

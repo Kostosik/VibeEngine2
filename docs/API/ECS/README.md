@@ -16,7 +16,7 @@ Engine.ECS предоставляет модель сущностей и ком�
 | [Parallel processing](Parallel-Processing.md) | Параллельные обходы компонентов, зависимости JobHandle, dirty tracking и ограничения доступа к World |
 | [State and snapshots](State-and-Snapshots.md) | Экспортируемое состояние, внутренние снимки, валидация, сериализация и детерминированный хеш |
 | [Prefabs](Prefabs.md) | Захват prefab из ECS, локальные ссылки, сериализация, Content pipeline и runtime-инстанцирование |
-| Transforms | Планируемый документ: 2D, 3D и fixed-point иерархии трансформаций |
+| [Transforms](Transforms.md) | 2D/3D и fixed-point типы, ECS-компоненты, иерархии, фазы обновления, runtime-интеграция и ограничения сериализации |
 
 ## Минимальный пример
 

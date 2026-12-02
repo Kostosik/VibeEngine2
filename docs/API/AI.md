@@ -600,4 +600,5 @@ if (AIDiagnostics.TryCapture(
 - [ECS API](ECS/README.md) — мир, сущности, компоненты и queries.
 - [Core API](Core.md) — системный планировщик, фазы обновления и время.
 - [Physics API](Physics.md) — физическая система; проверки препятствий могут использоваться в пользовательских visibility callbacks.
+- [Navigation API](Navigation.md) — поиск пути; AI может использовать его в игровых поведениях, но готовой интеграции между подсистемами нет.
 - [Индекс проектов](../PROJECT_INDEX.md) — расположение `Engine.AI` и прямых зависимостей.

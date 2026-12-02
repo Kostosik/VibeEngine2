@@ -12,6 +12,7 @@
 | Engine.Memory | [Memory.md](Memory.md) | Управляемые и пуловые буферы, списки, арены, нативная память и статистика выделений |
 | Engine.Jobs | [Jobs.md](Jobs.md) | Планировщик задач, зависимости, ParallelFor, JobScope и интеграция с системным планировщиком/ECS |
 | Engine.Camera | [Camera.md](Camera.md) | 2D/3D-камеры, координатные преобразования, viewport, world limits, follow, shake, view/projection matrices и 3D controller |
+| Engine.Graphics | [Graphics.md](Graphics.md) | Общий graphics device, команды, render pipeline, текстуры, буферы, шейдеры, render targets и шрифты |
 
 ## Документация в процессе переноса
 
@@ -26,7 +27,7 @@
 
 - [Сводное API-руководство](../API.md) — прежний объединённый документ; используется как источник для последовательной миграции разделов.
 - [AI Guide](../AI.md) — отдельное практическое руководство по AI; будет сверено и включено в структуру API.
-- [Graphics System](../GRAPHICS.md) — архитектурное описание графики и результаты проверок; практическое API будет документироваться отдельно.
+- [Graphics System](../GRAPHICS.md) — архитектура графики, Render Graph, OpenGL backend, Graphics2D/3D и результаты аудита. Общие графические контракты описаны в [Graphics API](Graphics.md).
 
 ## Соседняя документация
 

@@ -379,7 +379,7 @@ FontTextMetrics metrics =
 
 Не смешивай общие контракты с реализацией OpenGL. Зависимость от классов и API OpenGL оправдана только в backend-специфическом коде.
 
-Проект `Engine.Graphics.2D` (namespace `Engine.Graphics2D`) содержит более высокоуровневые механизмы 2D-отрисовки, включая спрайты, частицы и tilemaps. Этот документ описывает нижележащий общий Graphics API; практическое использование SpriteRenderer и TilemapRenderer относится к отдельному руководству Graphics2D.
+Проект `Engine.Graphics.2D` (namespace `Engine.Graphics2D`) содержит более высокоуровневые механизмы 2D-отрисовки, включая спрайты, частицы и tilemaps. Этот документ описывает нижележащий общий Graphics API; практическое использование SpriteRenderer, ECS sprite rendering, TilemapRenderer и ParticleRenderer описано в отдельном [Graphics2D API](Graphics2D.md).
 
 3D-структуры и команды расположены в отдельных графических проектах. Наличие общих ресурсов, 3D-команд или шейдерных стадий само по себе не подтверждает завершённость универсального 3D rendering workflow.
 

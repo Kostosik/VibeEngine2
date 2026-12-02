@@ -124,6 +124,7 @@ ReliableNetworkTransport принимает внутренний INetworkTranspo
 Пример композиции для UDP с Reliable и Unreliable каналами:
 
 ~~~csharp
+using Engine.Networking.Connections;
 using Engine.Networking.Sessions;
 using Engine.Networking.Transport;
 
@@ -256,6 +257,7 @@ NetworkTopologyConnector создаёт исходящие соединения,
 
 ~~~csharp
 using Engine.Networking.Architecture;
+using Engine.Networking.Connections;
 using Engine.Networking.Sessions;
 using Engine.Networking.Topology;
 using Engine.Networking.Transport;
@@ -315,6 +317,10 @@ NetworkMessageChannel подключается к событиям NetworkSessio
 В рамках одного NetworkMessageChannel PacketId может быть зарегистрирован только один раз. Для получателя должен быть зарегистрирован тот же PacketId и совместимый тип T/serializer. Send возвращает false для неизвестного ID, но выбрасывает InvalidOperationException, если ID зарегистрирован для другого типа T. Входящие сообщения с неизвестным ID игнорируются; ошибки некорректной сериализации, представленные InvalidDataException, отбрасываются без вызова handler.
 
 ~~~csharp
+using Engine.Networking.Messaging;
+using Engine.Networking.Packets;
+using Engine.Serialization.Binary;
+
 var messages = new NetworkMessageChannel(
     session,
     SerializationContext.Default);

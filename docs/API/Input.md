@@ -199,6 +199,9 @@ public sealed class MyGame : EngineGame
 Если приложение самостоятельно реализует `IApplication` и не наследуется от `EngineGame`, оно должно обновлять ввод самостоятельно. В DesktopGameHost сервис доступен как `context.Input`.
 
 ~~~csharp
+using Engine.Core.Systems;
+using Engine.Core.Time;
+
 public void Update(TimeSnapshot time)
 {
     _context.Input.Update();
@@ -404,7 +407,7 @@ context.Cursor.SetMode(PointerMode.Normal);
 - `IInputDevice` — предоставляет `Current` и `Previous` snapshots и свой `Update()`;
 - `InputSnapshot` — хранит значения bindings и предоставляет `GetValue` и `IsDown`.
 
-Стандартный путь DesktopGameHost использует `ActionInput` и `IInputBackend`. `IInputDevice`/`InputSnapshot` — отдельный низкоуровневый контракт; текущий SilkNet action backend не публикует его как часть обычной модели действий.
+Стандартный путь DesktopGameHost использует `ActionInput` и `IInputBackend`. `IInputDevice`/`InputSnapshot` — отдельный низкоуровневый контракт; текущий SilkNet action backend не публикует его как часть обычной модели действий. Конструктор `InputSnapshot` и методы изменения его содержимого имеют `internal`-доступ, поэтому этот тип сейчас не является самостоятельной точкой расширения для внешнего игрового проекта.
 
 Для подключения нового backend реализуй `IInputBackend`: `Update()` обновляет физическое состояние, а `GetValue(InputBinding)` возвращает числовое значение соответствующего пути. Затем передай backend и `InputActionMap` в `ActionInput`, либо предоставь собственную реализацию `IInput`.
 

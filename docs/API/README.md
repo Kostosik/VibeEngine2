@@ -17,6 +17,7 @@
 | Подсистема | Документы | Состояние |
 |---|---|---|
 | Engine.ECS | [Обзор](ECS/README.md), [World и компоненты](ECS/World-and-Components.md), [Queries](ECS/Queries.md), [Commands](ECS/Commands.md), [Parallel processing](ECS/Parallel-Processing.md), [State and snapshots](ECS/State-and-Snapshots.md), [Prefabs](ECS/Prefabs.md), [Transforms](ECS/Transforms.md) | Обзор, сущности/компоненты, Query API, отложенные команды, параллельная обработка, состояние, prefab lifecycle и трансформации подготовлены |
+| Engine.Worlds | [World и пространственные сущности](Worlds.md) | Разделены ECS и пространственный мир, описаны координаты, чанки, тайловые данные, пространственный индекс и позиция сущностей; жизненный цикл чанков, streaming и persistence будут вынесены отдельно |
 
 Существующие материалы не удаляются до проверки и переноса их полезного содержания:
 

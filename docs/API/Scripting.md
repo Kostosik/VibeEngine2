@@ -180,7 +180,7 @@ var definition = context.Content.Load<ScriptDefinition>(path);
 context.Runtime.ScriptRegistry.Register(definition);
 ~~~
 
-Наличие файла или успешная загрузка `ScriptDefinition` сами по себе не регистрируют script factory и не присоединяют скрипт к сущности. Учитывай обычное владение Content: освобождай полученную ссылку через `Content.Unload<ScriptDefinition>(path)`, когда объект больше не нужен.
+Наличие файла или успешная загрузка `ScriptDefinition` сами по себе не регистрируют script factory и не присоединяют скрипт к сущности. Учитывай обычное владение Content: освобождай полученную ссылку через `Content.Unload<ScriptDefinition>(path)`, когда объект больше не нужен. Подробнее о loader registry, кэшировании, ссылках и загрузке ассетов: [Engine.Content API](Content.md).
 
 ## 5. Script assignments и ECS
 
@@ -330,7 +330,7 @@ runtime.Scripts.Attach(
 
 Встроенный `ScriptAssignmentsComponentSerializer` зарегистрирован через `EcsComponentSerializerRegistry.RegisterEngineComponents()` под стабильным ID `engine.scripting.assignments`. Поэтому ECS/World/Game save может восстановить ID и конфигурацию назначенных скриптов при условии, что вызвана встроенная регистрация сериализаторов.
 
-**Состояние полей самого C# script object автоматически не сохраняется.** После восстановления ECS assignment runtime создаёт новые экземпляры и вызывает `OnAttach`; приватные поля старых объектов не восстанавливаются. Сохраняй игровое состояние в ECS-компонентах или в пользовательских persistent states через `Engine.Serialization.SaveLoad.Game.PersistentStateRegistry`.
+**Состояние полей самого C# script object автоматически не сохраняется.** После восстановления ECS assignment runtime создаёт новые экземпляры при следующем Update/FixedUpdate проходе reconciliation и вызывает `OnAttach`; при необходимости немедленного пересоздания используй `RebuildInstancesFromWorld()`. Приватные поля старых объектов не восстанавливаются. Сохраняй игровое состояние в ECS-компонентах или в пользовательских persistent states через `Engine.Serialization.SaveLoad.Game.PersistentStateRegistry`.
 
 Подробности файлового формата и регистрации сериализаторов: [Engine.Serialization API](Serialization.md). Для механизмов ECS state и команд: [ECS State and Snapshots](ECS/State-and-Snapshots.md).
 

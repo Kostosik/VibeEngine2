@@ -16,7 +16,7 @@
 
 | Подсистема | Документы | Состояние |
 |---|---|---|
-| Engine.ECS | [Обзор](ECS/README.md), [World и компоненты](ECS/World-and-Components.md), [Queries](ECS/Queries.md), [Commands](ECS/Commands.md) | Обзор, сущности/компоненты, Query API и отложенные команды подготовлены; остальные разделы в работе |
+| Engine.ECS | [Обзор](ECS/README.md), [World и компоненты](ECS/World-and-Components.md), [Queries](ECS/Queries.md), [Commands](ECS/Commands.md), [Parallel processing](ECS/Parallel-Processing.md) | Обзор, сущности/компоненты, Query API, отложенные команды и параллельная обработка подготовлены; остальные разделы в работе |
 
 Существующие материалы не удаляются до проверки и переноса их полезного содержания:
 

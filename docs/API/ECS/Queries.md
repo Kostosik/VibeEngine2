@@ -1,6 +1,6 @@
 # ECS Queries
 
-Документ описывает синхронный Query API проекта `Engine.ECS`. Параллельные обходы через `ScheduleParallel` и `ScheduleParallelReadOnly` рассматриваются в отдельном разделе руководства по параллельной обработке ECS.
+Документ описывает синхронный Query API проекта `Engine.ECS`. Параллельные обходы через `ScheduleParallel` и `ScheduleParallelReadOnly` рассматриваются в [руководстве по параллельной обработке](Parallel-Processing.md).
 
 ## Назначение
 

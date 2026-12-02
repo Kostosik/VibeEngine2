@@ -109,7 +109,7 @@ using Engine.Particles.Particles;
 var emitter = new ParticleEmitter(ratePerSecond: 12.0f);
 var emitterRuntime = new ParticleEmitterRuntime(emitter);
 var particleSystem = new ParticleSystem(maxParticles: 128);
-var random = new DeterministicRandom(seed: 123);
+var random = new DeterministicRandom(123);
 
 ParticleFactoryDelegate factory =
     static (ref DeterministicRandom random) =>
@@ -321,6 +321,15 @@ world.Add(
 ### Ручное создание эмиттера
 
 EngineRuntime.Particles лениво создаёт ParticleRuntime. Через него можно создать эмиттер с пользовательской фабрикой:
+
+~~~csharp
+using Engine.Core.Determinism;
+using Engine.Core.Math;
+using Engine.Graphics.Rendering;
+using Engine.Particles;
+using Engine.Particles.Emission;
+using Engine.Particles.Particles;
+~~~
 
 ~~~csharp
 var instance = engineRuntime.Particles.CreateEmitter(

@@ -415,7 +415,11 @@ public sealed class LinearFloatInterpolator :
 
 AnimationPlayer.Update() вызывается игровым кодом. Сам EngineRuntime не обновляет generic AnimationPlayer автоматически. AnimationBindingSet применяет значения через callbacks; привязка к SpriteComponent, WorldTransform2D или другим игровым данным также определяется игрой.
 
-**Текущая граница:** отдельного встроенного SpriteAnimationComponent или автоматического sprite animation system в описанном Graphics2D API нет. Используй generic animation bindings для изменения данных, которые затем читает sprite rendering path.
+Для покадрового воспроизведения спрайтов Engine.Graphics2D предоставляет отдельный класс `SpriteAnimation`. Он использует общий `AnimationClip`/`AnimationPlayer` внутри и работает со списком спрайтов, возвращая текущий кадр через `Current` и `CurrentFrame`. Управление включает `Play()`, `Pause()`, `Stop()`, `Reset()`, `Seek()`, `Update(float)`, `Speed`, `LoopMode`, события `FrameChanged` и `Completed`.
+
+`SpriteAnimationDefinition` описывает кадры путями текстур, длительность кадра и режим цикла; сериализация выполняется через `SpriteAnimationDefinitionJsonSerializer`. Для кадров из texture atlas есть `TextureAtlasAnimationBuilder`.
+
+**Текущая граница:** `SpriteAnimation` — самостоятельный объект, а не ECS-компонент. `SpriteComponent` не содержит ссылки на анимацию, а EngineRuntime не обновляет экземпляры `SpriteAnimation` автоматически. Игровой код должен хранить экземпляр, вызывать `Update(float)` и сам использовать `Current` в своём пути отображения. Общая модель клипов, дорожек, bindings и ограничений сериализации описана в [Animation API](Animation.md).
 
 ## 8. Particles и 2D rendering
 

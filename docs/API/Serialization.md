@@ -207,7 +207,7 @@ RegisterEngineComponents() регистрирует следующий набо�
 | engine.particles.effect | ParticleEffectComponent |
 | engine.transform.parent2d | TransformParent2D |
 
-Этот список является фактическим составом RegisterEngineComponents(), а не автоматической регистрацией всех типов движка. Пользовательские компоненты игры регистрируются явно.
+Этот список является фактическим составом RegisterEngineComponents(), а не автоматической регистрацией всех типов движка. Пользовательские компоненты игры регистрируются явно. Подробности о назначении и восстановлении скриптов см. в [Engine.Scripting API](Scripting.md): сериализуется ScriptAssignmentsComponent, но не внутреннее состояние экземпляра IEntityScript.
 
 ### EcsWorldStateSerializer
 

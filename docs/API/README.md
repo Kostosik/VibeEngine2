@@ -9,6 +9,7 @@
 | Подсистема | Документ | Содержание |
 |---|---|---|
 | Engine.Core | [Core.md](Core.md) | Игровой цикл, время, системный планировщик, команды, события, ресурсы, детерминизм, Replay, диагностика и математика |
+| Engine.AI | [AI.md](AI.md) | ECS-агенты, Behavior Trees, Utility AI, Perception, типизированная память, планирование и диагностика |
 | Engine.Animation | [Animation.md](Animation.md) | Ключевые кадры, типизированные дорожки, интерполяторы, bindings, player и JSON-сохранение |
 | Engine.Audio | [Audio.md](Audio.md) | Аудиобуферы и источники, WAV PCM, listener, OpenAL и ECS-интеграция в Runtime |
 | Engine.Content | [Content.md](Content.md) | Asset sources и catalog, типизированные loaders, кэширование, зависимости, async loading и hot reload |

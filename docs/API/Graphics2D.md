@@ -65,7 +65,7 @@ using Engine.Graphics.Rendering;
 using Engine.Graphics.Resources;
 using Engine.Graphics2D.Sprites;
 
-using var textureResources = new TextureResourceManager(
+var textureResources = new TextureResourceManager(
     context.Content,
     context.Graphics.Textures);
 
@@ -97,7 +97,7 @@ renderer.DrawWorld(
 
 rotationDegrees задаётся в градусах. Вращение выполняется вокруг центра спрайта. В overload с Camera2D камера используется для проверки видимости; позиция и размер спрайта остаются в мировых координатах.
 
-SpriteRenderer не владеет текстурами и не освобождает их. Управляй ресурсами через ITextureResourceManager или другой подходящий менеджер. Не создавай новый texture manager каждый кадр.
+SpriteRenderer не владеет текстурами и не освобождает их. Храни texture manager как ресурс приложения или игровой подсистемы и освобождай его при завершении владения. Не используй using внутри короткого render callback: команды отрисовки выполняются позже, на этапе завершения графического кадра, и текстура должна оставаться действительной до их исполнения. Не создавай новый texture manager каждый кадр.
 
 ## 3. SpriteMaterial: Albedo, Normal и Emission
 
@@ -215,7 +215,7 @@ TextureResourceManager реализует ITextureResourceManager и связы�
 using Engine.Core.Assets;
 using Engine.Graphics.Resources;
 
-using var textures = new TextureResourceManager(
+var textures = new TextureResourceManager(
     context.Content,
     context.Graphics.Textures);
 
@@ -234,7 +234,7 @@ Load(path) по умолчанию загружает текстуру как sR
 - UnloadAll() — выгрузить все ресурсы;
 - Dispose() — освободить принадлежащие менеджеру текстуры и ссылки на TextureData.
 
-Каждый созданный менеджер владеет загруженными им handles. Если несколько renderer-систем используют общий менеджер, не освобождай его из отдельной системы, которая не владеет им.
+Каждый созданный менеджер владеет загруженными им handles. Держи менеджер живым, пока команды или системы могут использовать созданные им handles; освобождай его после завершения такого использования. Если несколько renderer-систем используют общий менеджер, не освобождай его из отдельной системы, которая не владеет им.
 
 ### Grid atlas
 

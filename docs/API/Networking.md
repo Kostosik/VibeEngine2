@@ -256,9 +256,9 @@ NetworkTopologyConnector создаёт исходящие соединения,
 
 ~~~csharp
 using Engine.Networking.Architecture;
-using Engine.Networking.Authority;
 using Engine.Networking.Sessions;
 using Engine.Networking.Topology;
+using Engine.Networking.Transport;
 
 var serverSession = new NetworkSession(new LoopbackTransport());
 var clientSession = new NetworkSession(new LoopbackTransport());

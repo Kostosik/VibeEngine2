@@ -46,6 +46,34 @@ public sealed class Bounds3Tests
     }
 
     [Fact]
+    public void FromCenterAndExtents_CreatesExpectedBounds()
+    {
+        var bounds = Bounds3.FromCenterAndExtents(
+            new Vector3(5, 6, 7),
+            new Vector3(2, 3, 4));
+
+        Assert.Equal(new Vector3(3, 3, 3), bounds.Min);
+        Assert.Equal(new Vector3(7, 9, 11), bounds.Max);
+    }
+
+    [Fact]
+    public void Union_CombinesBounds()
+    {
+        var first = new Bounds3(
+            new Vector3(3, 3, 3),
+            new Vector3(7, 9, 11));
+
+        var second = new Bounds3(
+            new Vector3(10, -1, 2),
+            new Vector3(12, 2, 14));
+
+        var result = first.Union(second);
+
+        Assert.Equal(new Vector3(3, -1, 2), result.Min);
+        Assert.Equal(new Vector3(12, 9, 14), result.Max);
+    }
+
+    [Fact]
     public void TranslateAndExpand_ReturnExpectedBounds()
     {
         var bounds = new Bounds3(

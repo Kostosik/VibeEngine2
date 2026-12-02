@@ -82,6 +82,36 @@ public readonly record struct Bounds2
             Max + expansion);
     }
 
+    public static Bounds2 FromCenterAndExtents(
+    Vector2 center,
+    Vector2 extents)
+    {
+        if (!center.IsFinite)
+            throw new ArgumentOutOfRangeException(nameof(center));
+
+        if (!extents.IsFinite ||
+            extents.X < 0 ||
+            extents.Y < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(extents));
+        }
+
+        return new Bounds2(
+            new Vector2(
+                (float)((double)center.X - extents.X),
+                (float)((double)center.Y - extents.Y)),
+            new Vector2(
+                (float)((double)center.X + extents.X),
+                (float)((double)center.Y + extents.Y)));
+    }
+
+    public Bounds2 Union(Bounds2 other)
+    {
+        return new Bounds2(
+            Vector2.Min(Min, other.Min),
+            Vector2.Max(Max, other.Max));
+    }
+
     public static Bounds2 FromPositionSize(
         Vector2 position,
         Vector2 size)

@@ -1,0 +1,125 @@
+﻿
+namespace Engine.Core.Math;
+
+public readonly record struct Ray2
+{
+    public Ray2(Vector2 origin, Vector2 direction)
+    {
+        if (!origin.IsFinite)
+            throw new ArgumentOutOfRangeException(nameof(origin));
+
+        if (!direction.IsFinite)
+            throw new ArgumentOutOfRangeException(nameof(direction));
+
+        if (!direction.TryNormalize(out var normalized))
+        {
+            throw new ArgumentException(
+                "Ray direction must not be zero.",
+                nameof(direction));
+        }
+
+        Origin = origin;
+        Direction = normalized;
+    }
+
+    public Vector2 Origin { get; }
+
+    public Vector2 Direction { get; }
+
+    public bool IsValid =>
+        Origin.IsFinite &&
+        Direction.IsFinite &&
+        (Direction.X != 0.0f || Direction.Y != 0.0f);
+
+    public Vector2 GetPoint(double distance)
+    {
+        if (!IsValid)
+            throw new InvalidOperationException("Ray is not initialized.");
+
+        if (!double.IsFinite(distance) || distance < 0.0)
+            throw new ArgumentOutOfRangeException(nameof(distance));
+
+        var result = new Vector2(
+            (float)((double)Origin.X + Direction.X * distance),
+            (float)((double)Origin.Y + Direction.Y * distance));
+
+        if (!result.IsFinite)
+        {
+            throw new InvalidOperationException(
+                "Ray point calculation produced non-finite coordinates.");
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Returns the nearest non-negative intersection distance.
+    /// Returns zero when the origin is inside the bounds.
+    /// </summary>
+    public bool TryIntersect(
+        Bounds2 bounds,
+        out double distance)
+    {
+        distance = 0.0;
+
+        if (!IsValid)
+            return false;
+
+        var entry = 0.0;
+        var exit = double.PositiveInfinity;
+
+        if (!ClipAxis(
+                Origin.X,
+                Direction.X,
+                bounds.Min.X,
+                bounds.Max.X,
+                ref entry,
+                ref exit))
+        {
+            return false;
+        }
+
+        if (!ClipAxis(
+                Origin.Y,
+                Direction.Y,
+                bounds.Min.Y,
+                bounds.Max.Y,
+                ref entry,
+                ref exit))
+        {
+            return false;
+        }
+
+        distance = entry;
+        return true;
+    }
+
+    private static bool ClipAxis(
+        float origin,
+        float direction,
+        float minimum,
+        float maximum,
+        ref double entry,
+        ref double exit)
+    {
+        if (direction == 0.0f)
+        {
+            return origin >= minimum &&
+                   origin <= maximum;
+        }
+
+        var first =
+            ((double)minimum - origin) / direction;
+
+        var second =
+            ((double)maximum - origin) / direction;
+
+        if (first > second)
+            (first, second) = (second, first);
+
+        entry = System.Math.Max(entry, first);
+        exit = System.Math.Min(exit, second);
+
+        return entry <= exit;
+    }
+}

@@ -15,6 +15,7 @@
 | Engine.Audio | [Audio.md](Audio.md) | Аудиобуферы и источники, WAV PCM, listener, OpenAL и ECS-интеграция в Runtime |
 | Engine.Content | [Content.md](Content.md) | Asset sources и catalog, типизированные loaders, кэширование, зависимости, async loading и hot reload |
 | Engine.Serialization | [Serialization.md](Serialization.md) | Бинарный контракт и контейнер, ECS/World/Game Save, миграции, prefab, Content и UI-ассеты |
+| Engine.Scripting | [Scripting.md](Scripting.md) | C# entity scripts, ScriptRegistry, JSON definitions, lifecycle, ECS assignments, события и faults |
 | Engine.Memory | [Memory.md](Memory.md) | Управляемые и пуловые буферы, списки, арены, нативная память и статистика выделений |
 | Engine.Jobs | [Jobs.md](Jobs.md) | Планировщик задач, зависимости, ParallelFor, JobScope и интеграция с системным планировщиком/ECS |
 | Engine.Camera | [Camera.md](Camera.md) | 2D/3D-камеры, координатные преобразования, viewport, world limits, follow, shake, view/projection matrices и 3D controller |

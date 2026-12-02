@@ -424,4 +424,4 @@ context.Cursor.SetMode(PointerMode.Normal);
 - Копируй `Characters`, если текст нужно хранить дольше одного обновления.
 - Не полагайся на gamepad bindings при использовании текущего SilkNet backend.
 
-Связанные документы: [Core API: игровой цикл](Core.md), [Camera API](Camera.md), [UI API](UI.md), [EngineRuntime и Runtime services](Core.md).
+Связанные документы: [Core API: игровой цикл](Core.md), [Camera API](../API.md#10-camera), [UI API](../API.md#15-ui), [EngineRuntime и Runtime services](Core.md).

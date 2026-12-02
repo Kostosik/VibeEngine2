@@ -1,0 +1,763 @@
+# Engine.Core — API Reference
+
+**Статус:** актуализировано по исходникам ветки \`master\`  
+**Дата проверки:** 2 декабря 2026 года  
+**Проект:** \`Engine.Core/Engine.Core.csproj\`  
+**Целевая платформа:** .NET 8
+
+Документ описывает публичные механизмы проекта **Engine.Core**: базовый игровой цикл, время, системный планировщик, команды и события, низкоуровневую работу с ресурсами, детерминизм, диагностику и математические типы.
+
+Это справочник по использованию API, а не описание внутренней архитектуры всего движка. За общей архитектурой см. [ENGINE.md](../ENGINE.md), за индексом исходных проектов — [PROJECT_INDEX.md](../PROJECT_INDEX.md).
+
+---
+
+## 1. Назначение и подключение
+
+**Engine.Core** — фундаментальный проект движка. Он предоставляет общие механизмы, которые могут использовать остальные подсистемы и игровой код.
+
+В текущем файле проекта включены:
+
+- \`TargetFramework: net8.0\`;
+- \`ImplicitUsings: enable\`;
+- \`Nullable: enable\`;
+- прямые ссылки на другие проекты решения отсутствуют.
+
+Подсистема не требует подключения дополнительных проектов VibeEngine2. Для использования API достаточно ссылки на \`Engine.Core.csproj\` и соответствующих пространств имён.
+
+Основные пространства имён:
+
+| Пространство имён | Назначение |
+|---|---|
+| \`Engine.Core.Application\` | Контракт приложения, игровой цикл и управление его состоянием |
+| \`Engine.Core.Time\` | Время кадра, фиксированное время симуляции, часы и тики |
+| \`Engine.Core.Systems\` | Контракты систем и планировщик |
+| \`Engine.Core.Simulations\` | Контракт симуляции |
+| \`Engine.Core.Commands\` | Команды, очередь и диспетчеризация |
+| \`Engine.Core.Events\` | События и подписки |
+| \`Engine.Core.Assets\` | Пути к файлам ресурсов и источники данных |
+| \`Engine.Core.Resources\` | Универсальный менеджер загружаемых ресурсов |
+| \`Engine.Core.Determinism\` | Детерминированный генератор и хеширование состояния |
+| \`Engine.Core.Replays\` | Запись, сохранение и воспроизведение последовательностей команд |
+| \`Engine.Core.Diagnostics\` | Диагностические сообщения, приёмники и метрики |
+| \`Engine.Core.Logging\` | Контракт логирования |
+| \`Engine.Core.Collections\` | Низкоуровневые коллекции |
+| \`Engine.Core.Math\` | Векторная, матричная и fixed-point математика |
+| \`Engine.Core.IDs\` | Универсальный тип идентификатора \`Id\` |
+
+---
+
+## 2. Приложение и игровой цикл
+
+### 2.1. Контракт IApplication
+
+\`IApplication\` описывает жизненный цикл приложения:
+
+| Метод | Назначение |
+|---|---|
+| \`Initialize()\` | Однократная инициализация |
+| \`Update(TimeSnapshot time)\` | Обновление на каждом кадре |
+| \`FixedUpdate(SimulationTime time)\` | Обновление фиксированным шагом |
+| \`Render(double interpolationAlpha)\` | Отрисовка с коэффициентом интерполяции |
+| \`Shutdown()\` | Завершение работы и освобождение принадлежащих приложению ресурсов |
+
+Абстрактный класс \`Application\` реализует \`IApplication\` и предоставляет виртуальные реализации методов без действий. Его можно использовать как базовый класс, переопределяя только необходимые этапы.
+
+~~~csharp
+using Engine.Core.Application;
+using Engine.Core.Time;
+
+public sealed class GameApplication : Application
+{
+    public override void Update(TimeSnapshot time)
+    {
+        // Логика, обновляемая каждый кадр.
+    }
+
+    public override void FixedUpdate(SimulationTime time)
+    {
+        // Логика, которой нужен фиксированный шаг.
+    }
+
+    public override void Render(double interpolationAlpha)
+    {
+        // Подготовка или выполнение отрисовки.
+    }
+}
+~~~
+
+### 2.2. GameLoop
+
+\`GameLoop\` управляет последовательностью вызовов приложения и фиксированным шагом симуляции.
+
+Основные конструкторы:
+
+~~~csharp
+var loop = new GameLoop(
+    application,
+    new SimulationRate(60));
+~~~
+
+Для внедрения часов и явной настройки ограничений доступен конструктор:
+
+~~~csharp
+var loop = new GameLoop(
+    application,
+    new SimulationRate(60),
+    clock,
+    Duration.FromMilliseconds(250),
+    maxFixedStepsPerFrame: 8);
+~~~
+
+Параметры:
+
+- \`IApplication\` — приложение, которому делегируются этапы жизненного цикла;
+- \`SimulationRate\` — частота фиксированной симуляции;
+- \`IClock\` — источник реального времени;
+- \`maxFrameDelta\` — максимальный учитываемый интервал одного кадра;
+- \`maxFixedStepsPerFrame\` — максимальное число фиксированных шагов за один вызов обновления.
+
+В стандартном конструкторе используются \`StopwatchClock\`, ограничение кадра в 250 мс и максимум 8 фиксированных шагов за кадр.
+
+Основные методы:
+
+- \`Initialize()\` — инициализирует приложение и запускает часы;
+- \`Update()\` — измеряет прошедшее время через внедрённый \`IClock\`;
+- \`Update(Duration delta)\` — выполняет обновление с явно переданным интервалом;
+- \`Render()\` — вызывает отрисовку приложения;
+- \`Pause()\` и \`Resume()\` — управляют паузой;
+- \`RequestStep()\` — запрашивает один фиксированный шаг, если цикл находится на паузе;
+- \`RequestShutdown()\` — запрашивает завершение после текущего обновления;
+- \`Shutdown()\` — завершает приложение и останавливает часы.
+
+Доступные свойства включают \`IsInitialized\`, \`IsShutdown\`, \`IsPaused\`, \`Tick\`, \`Elapsed\`, \`Accumulator\`, \`MaxFrameDelta\`, \`MaxFixedStepsPerFrame\` и \`InterpolationAlpha\`.
+
+### 2.3. Ограничения игрового цикла
+
+При использовании \`GameLoop\` необходимо учитывать фактическое поведение реализации:
+
+1. Отрицательный \`delta\` отклоняется исключением.
+2. Значение \`delta\` больше \`MaxFrameDelta\` ограничивается сверху.
+3. \`Update()\` приложения вызывается один раз на каждый вызов обновления игрового цикла.
+4. Фиксированные обновления выполняются, пока в аккумуляторе достаточно времени и не исчерпан лимит шагов.
+5. Если после достижения лимита в аккумуляторе всё ещё остался полный фиксированный шаг, остаток аккумулятора сбрасывается. Это предотвращает бесконечное накопление отставания, но означает, что часть прошедшего времени не будет симулирована.
+6. Во время паузы обычный \`Update\` приложения продолжает вызываться, но время не добавляется в аккумулятор фиксированной симуляции.
+7. \`Pause()\` очищает аккумулятор. \`RequestStep()\` принимается только на паузе; запрошенный шаг выполняется при следующем \`Update\`.
+8. При паузе \`InterpolationAlpha\` равен 1.0.
+
+\`RequestShutdown()\` не вызывает \`Shutdown()\` немедленно. Если запрос сделан во время \`Update\` приложения, текущий вызов игрового цикла не начинает последующие fixed-обновления. Владелец цикла должен отдельно вызвать \`Shutdown()\`.
+
+Для использования цикла необходим следующий порядок:
+
+~~~csharp
+var loop = new GameLoop(
+    new GameApplication(),
+    new SimulationRate(60));
+
+loop.Initialize();
+
+try
+{
+    // Хост приложения вызывает эти методы в основном цикле.
+    loop.Update();
+    loop.Render();
+}
+finally
+{
+    loop.Shutdown();
+}
+~~~
+
+\`GameLoop\` — низкоуровневый механизм. В обычном игровом проекте жизненный цикл обычно координируется через соответствующую подсистему Runtime и игровой Host, а не создаётся вручную.
+
+### 2.4. Управление и измерение кадров
+
+- \`IGameLoopController\` предоставляет \`IsPaused\`, \`Pause()\`, \`Resume()\` и \`RequestStep()\`.
+- \`IFrameTimingGameLoop\` предоставляет свойство \`FrameTimingRecorder\`.
+- \`IFrameTimingRecorder\` описывает точки фиксации времени Update, FixedUpdate, Render и кадра в целом.
+- \`IShutdownGuard\` задаёт контракт \`CanShutdown\` и \`RequestShutdown()\` для объектов, которые должны контролировать возможность завершения работы.
+
+Наличие этих контрактов само по себе не означает, что каждый игровой Host обязан использовать их напрямую. Конкретную интеграцию следует смотреть в документации Runtime и Hosting.
+
+---
+
+## 3. Время
+
+### 3.1. Основные типы
+
+| Тип | Назначение |
+|---|---|
+| \`Duration\` | Обёртка над \`TimeSpan\` для интервалов времени |
+| \`Tick\` | Беззнаковый номер фиксированного шага |
+| \`SimulationRate\` | Частота фиксированной симуляции |
+| \`TimeSnapshot\` | Снимок времени обычного обновления |
+| \`SimulationTime\` | Данные времени фиксированного обновления |
+| \`IClock\` | Контракт источника времени |
+| \`StopwatchClock\` | Реализация часов на основе \`Stopwatch\` |
+
+### 3.2. Duration
+
+\`Duration\` содержит \`TimeSpan\` и предоставляет:
+
+- \`Duration.Zero\`;
+- \`FromSeconds(double)\`;
+- \`FromMilliseconds(double)\`;
+- \`TotalSeconds\` и \`TotalMilliseconds\`;
+- проверку \`IsZero\` и \`IsNegative\`;
+- операции сложения и вычитания.
+
+Пример:
+
+~~~csharp
+Duration frameBudget = Duration.FromMilliseconds(16.67);
+double seconds = frameBudget.TotalSeconds;
+~~~
+
+### 3.3. Фиксированная частота
+
+\`SimulationRate\` создаётся с положительным числом тиков в секунду:
+
+~~~csharp
+var rate = new SimulationRate(60);
+
+Duration tickDuration = rate.TickDuration;
+var deterministicDelta = rate.SimulationDelta;
+~~~
+
+\`TickDuration\` возвращает обычную длительность шага, а \`SimulationDelta\` — значение \`Fixed32\`, используемое фиксированной симуляцией.
+
+Нулевая или отрицательная частота недопустима. Слишком высокая частота также отклоняется, если её шаг не представим в текущей точности \`Fixed32\`.
+
+### 3.4. Данные обновления
+
+\`TimeSnapshot\` содержит:
+
+- \`Delta\` — длительность текущего кадра;
+- \`Elapsed\` — накопленное время;
+- \`Tick\` — текущий номер фиксированного шага.
+
+\`SimulationTime\` содержит:
+
+- \`Delta\` — фиксированный шаг в формате \`Fixed32\`;
+- \`Tick\` — номер выполняемого фиксированного шага.
+
+Обычный игровой Update получает \`TimeSnapshot\`. Фиксированный Update получает \`SimulationTime\`. Не следует подменять фиксированный шаг переменной длительностью кадра в логике, для которой требуется стабильный шаг симуляции.
+
+### 3.5. Часы
+
+\`IClock\` предоставляет \`Elapsed\`, \`IsRunning\`, \`Start()\`, \`Restart()\` и \`Stop()\`.
+
+\`StopwatchClock\` использует .NET \`Stopwatch\`. Собственную реализацию \`IClock\) можно передавать в расширенный конструктор \`GameLoop\`, например для контролируемого времени в тестах.
+
+---
+
+## 4. Системы и планировщик
+
+В проекте \`Engine.Core\` находятся базовые контракты систем и \`SystemScheduler\`.
+
+### 4.1. Контракты обновления
+
+- \`IUpdateSystem.Update(SystemContext)\` — обновление на обычном шаге.
+- \`IFixedUpdateSystem.FixedUpdate(FixedSystemContext)\` — обновление фиксированным шагом.
+- \`SystemContext\` содержит \`TimeSnapshot\).
+- \`FixedSystemContext\` содержит \`SimulationTime\).
+
+Перечисление \`SystemPhase\` в текущей реализации содержит две фазы: \`Update\` и \`FixedUpdate\`.
+
+### 4.2. Регистрация и выполнение
+
+Планировщик создаётся с необязательной пользовательской стратегией выполнения:
+
+~~~csharp
+var scheduler = new SystemScheduler();
+
+scheduler.Add(new InputSystem(), SystemPhase.Update);
+
+scheduler.Add(new MovementSystem(), SystemPhase.Update)
+    .After<InputSystem>();
+
+scheduler.Build();
+
+var time = new TimeSnapshot(
+    Duration.Zero,
+    Duration.Zero,
+    Tick.Zero);
+
+scheduler.Update(new SystemContext(time));
+~~~
+
+Для fixed-систем используется \`FixedUpdate(FixedSystemContext)\`.
+
+\`Add(object system, SystemPhase phase)\` возвращает \`SystemRegistration\`. Регистрация поддерживает ограничения порядка:
+
+- \`Before<TSystem>()\) — текущая система должна выполняться раньше указанного типа;
+- \`After<TSystem>()\) — текущая система должна выполняться после указанного типа.
+
+После \`Build()\` регистрация и её зависимости блокируются. Планировщик проверяет, что зависимости зарегистрированы и относятся к той же фазе. Циклические зависимости приводят к ошибке построения плана.
+
+Другие важные свойства реализации:
+
+- один конкретный тип системы нельзя зарегистрировать повторно;
+- вызовы \`Update\` и \`FixedUpdate\` до \`Build()\` недопустимы;
+- порядок внутри доступной группы определяется порядком регистрации;
+- события \`SystemExecuting\` и \`SystemExecuted\` позволяют наблюдать начало и завершение выполнения системы;
+- стандартная стратегия выполнения последовательная;
+- пользовательская стратегия может быть передана через \`ISystemExecutionStrategy\`.
+
+\`SystemScheduler.Dispose()\` освобождает внутренние структуры планировщика, но не вызывает \`Dispose()\` у зарегистрированных систем. Владение и освобождение экземпляров систем остаётся ответственностью кода, который их создал.
+
+---
+
+## 5. Команды
+
+Команда — объект, представляющий намерение выполнить действие. В Engine.Core команда задаётся пользовательским типом, реализующим маркерный интерфейс \`ICommand\`.
+
+Обработчик реализует \`ICommandHandler<TCommand>\`:
+
+~~~csharp
+using Engine.Core.Commands;
+
+public sealed record DamageCommand(int Amount) : ICommand;
+
+public sealed class DamageHandler : ICommandHandler<DamageCommand>
+{
+    public void Handle(DamageCommand command)
+    {
+        // Применить игровое действие.
+    }
+}
+~~~
+
+### 5.1. Очередь команд
+
+\`CommandQueue\` предоставляет:
+
+- \`Enqueue(ICommand)\`;
+- \`TryPeek(out ICommand?)\`;
+- \`TryDequeue(out ICommand?)\);
+- \`Clear()\`;
+- \`Count\`.
+
+Очередь не выполняет команды самостоятельно. Она хранит их до обработки диспетчером.
+
+### 5.2. Диспетчеризация
+
+\`CommandDispatcher\` создаётся с экземпляром \`CommandQueue\`.
+
+~~~csharp
+var queue = new CommandQueue();
+
+using var dispatcher = new CommandDispatcher(queue);
+using var registration = dispatcher.Register(new DamageHandler());
+
+queue.Enqueue(new DamageCommand(10));
+dispatcher.DispatchPending();
+~~~
+
+\`Register<TCommand>(ICommandHandler<TCommand>)\` возвращает \`CommandHandlerSubscription\`. Освобождение подписки снимает зарегистрированный обработчик.
+
+Особенности текущей реализации:
+
+- для каждого точного типа команды допускается только один обработчик;
+- обработчик выбирается по фактическому типу команды;
+- отсутствие обработчика для команды приводит к исключению;
+- \`DispatchPending()\` обрабатывает очередь до опустошения, включая команды, добавленные обработчиками во время диспетчеризации;
+- событие \`CommandDispatched\` вызывается после успешного выполнения обработчика;
+- \`ClearPending()\` очищает очередь, не снимая зарегистрированные обработчики;
+- \`Dispose()\` очищает таблицу обработчиков и событие, но не освобождает переданную очередь.
+
+---
+
+## 6. События
+
+Событие — объект, реализующий маркерный интерфейс \`IEvent\`. Конкретные типы событий определяются игрой или другой подсистемой.
+
+~~~csharp
+using Engine.Core.Events;
+
+public sealed record PlayerDiedEvent(int EntityIndex) : IEvent;
+
+var eventBus = new EventBus();
+
+using var subscription = eventBus.Subscribe<PlayerDiedEvent>(
+    message =>
+    {
+        // Реакция на гибель игрока.
+    });
+
+eventBus.Publish(new PlayerDiedEvent(42));
+eventBus.DispatchPending();
+~~~
+
+### 6.1. Поведение EventBus
+
+\`EventBus\` предоставляет:
+
+- \`Subscribe<TEvent>(Action<TEvent>)\`;
+- \`Publish<TEvent>(TEvent)\`;
+- \`DispatchPending()\`;
+- \`HasSubscribers<TEvent>()\);
+- \`ClearSubscriptions()\`;
+- \`ClearPending()\`;
+- \`PendingCount\`.
+
+Подписка возвращает \`EventSubscription\), реализующую \`IDisposable\`.
+
+В отличие от прямого вызова делегатов, \`Publish\` помещает событие в очередь. Обработчики вызываются при \`DispatchPending()\`.
+
+Для одного типа события допускается несколько подписчиков. Доставка выполняется по точному фактическому типу события: подписка на базовый тип не означает автоматическую подписку на его производные типы.
+
+При обработке одного события список обработчиков копируется в снимок. Изменение подписок во время обработки не изменяет текущий снимок.
+
+---
+
+## 7. Пути к ассетам и базовые ресурсы
+
+### 7.1. AssetPath
+
+\`AssetPath\` представляет относительный путь к ресурсу в терминах базовой подсистемы Engine.Core.
+
+~~~csharp
+var path = new AssetPath("textures/player.png");
+string normalized = path.Value;
+~~~
+
+Конструктор заменяет обратные косые черты на прямые и удаляет начальные и конечные разделители. Проверка выхода за корневой каталог выполняется источником файловых данных, а не самим \`AssetPath\`.
+
+### 7.2. Источники данных
+
+- \`IAssetSource.Load(AssetPath)\` — синхронное чтение данных как \`ReadOnlyMemory<byte>\`.
+- \`IAsyncAssetSource.LoadAsync(AssetPath, CancellationToken)\` — асинхронный контракт чтения.
+- \`FileAssetSource\` реализует оба интерфейса и читает файлы из заданного корневого каталога.
+
+Файловый источник проверяет, что разрешённый путь не выходит за корневой каталог и не проходит через символические ссылки или другие reparse points. Это ограничение относится к реализации \`FileAssetSource\`; для других реализаций источника необходимо отдельно определить их модель безопасности.
+
+~~~csharp
+var source = new FileAssetSource("Assets");
+
+ReadOnlyMemory<byte> data = source.Load(
+    new AssetPath("configs/game.json"));
+~~~
+
+Асинхронная загрузка:
+
+~~~csharp
+ReadOnlyMemory<byte> data = await source.LoadAsync(
+    new AssetPath("configs/game.json"),
+    cancellationToken);
+~~~
+
+### 7.3. ResourceManager
+
+\`IResourceLoader<TResource>\` преобразует данные источника в ресурс. \`ResourceManager<TResource>\` объединяет источник, загрузчик и простой кэш по \`AssetPath\`.
+
+Доступные операции:
+
+- \`Load(path)\` — получить ресурс из кэша или загрузить и закэшировать его;
+- \`TryGet(path, out resource)\` — проверить кэш;
+- \`IsLoaded(path)\` — проверить наличие записи;
+- \`Unload(path)\` — удалить один ресурс;
+- \`UnloadAll()\` — освободить все загруженные ресурсы.
+
+При выгрузке менеджер вызывает \`Dispose()\` у ресурса, если тот реализует \`IDisposable\`.
+
+Пример текстового загрузчика:
+
+~~~csharp
+var textResources = new ResourceManager<string>(
+    source,
+    new TextResourceLoader());
+
+string json = textResources.Load(
+    new AssetPath("configs/game.json"));
+
+textResources.UnloadAll();
+~~~
+
+\`ResourceManager<TResource>\` не реализует \`IDisposable\`; выгрузку нужно выполнять явно. Он использует синхронный \`IAssetSource\` и сам по себе не предоставляет асинхронную загрузку через \`IAsyncAssetSource\`.
+
+**Важно:** эти типы являются низкоуровневой основой работы с байтами и простым кэшированием. Более высокий Content Pipeline, типизированные дескрипторы, каталоги, загрузчики контента и hot reload относятся к отдельному проекту \`Engine.Content\`.
+
+---
+
+## 8. Детерминизм и состояние
+
+### 8.1. Генератор случайных чисел
+
+\`DeterministicRandom\` — генератор псевдослучайных значений с явно задаваемым начальным состоянием.
+
+~~~csharp
+var random = new DeterministicRandom(seed);
+
+int value = random.NextInt(0, 100);
+bool decision = random.NextBool();
+float normalized = random.NextFloat();
+~~~
+
+Доступные методы:
+
+- \`NextUInt()\`;
+- \`NextInt(minInclusive, maxExclusive)\`;
+- \`NextBool()\`;
+- \`NextFloat()\`;
+- \`NextFloat(minInclusive, maxInclusive)\).
+
+При одинаковом seed и одинаковой последовательности вызовов генератор выдаёт одинаковую последовательность значений. Нулевой seed заменяется внутренним ненулевым начальным состоянием.
+
+### 8.2. Хеширование состояния
+
+\`IDeterministicState\` задаёт метод:
+
+~~~csharp
+void AddToHash(ref DeterministicStateHasher hasher);
+~~~
+
+\`DeterministicStateHasher.Create()\` создаёт хешер. В него можно добавлять:
+
+- \`byte\` и \`bool\`;
+- целые числа 32 и 64 бита со знаком и без знака;
+- последовательности байтов;
+- строки UTF-8;
+- \`Fixed32\`;
+- \`FixedVector2\`, \`FixedVector3\` и \`FixedQuaternion\`.
+
+\`GetHash()\` возвращает \`DeterministicStateHash\`, значение которого доступно через свойство \`Value\`.
+
+~~~csharp
+var hasher = DeterministicStateHasher.Create();
+
+hasher.AddInt32(playerHealth);
+hasher.AddFixed32(position.X);
+hasher.AddString(stateId);
+
+DeterministicStateHash hash = hasher.GetHash();
+~~~
+
+Хешер использует 64-битный FNV-1a-подобный аккумулятор. Для согласованного результата все участники должны добавлять поля в одинаковом порядке и одинаковым способом. Состав и порядок сериализуемых данных являются частью контракта детерминизма.
+
+---
+
+## 9. Replay
+
+Подсистема Replay записывает уже обработанные команды, связывая их с номером фиксированного тика.
+
+Основные типы:
+
+| Тип | Назначение |
+|---|---|
+| \`Replay\` | Коллекция кадров воспроизведения |
+| \`ReplayFrame\` | Команды одного тика |
+| \`ReplayRecorder\` | Запись команд после их диспетчеризации |
+| \`ReplayPlayer\` | Помещение команд выбранного тика в очередь |
+| \`ReplayCommandRegistry\` | Сопоставление типов команд со стабильными идентификаторами |
+| \`ReplaySerializer\` | Сохранение и загрузка файла Replay |
+| \`ReplayCommandData\` | Идентификатор типа и сериализованная полезная нагрузка команды |
+
+### 9.1. Регистрация команд
+
+До сохранения или загрузки Replay нужно зарегистрировать используемые типы команд:
+
+~~~csharp
+var registry = new ReplayCommandRegistry();
+registry.Register<DamageCommand>("game.damage");
+~~~
+
+Идентификатор должен быть стабильным в пределах формата сохранённых Replay. Повторная регистрация типа или идентификатора приводит к исключению.
+
+Команды сериализуются с помощью \`System.Text.Json\`. Все типы команд должны быть совместимы с используемой JSON-сериализацией.
+
+### 9.2. Запись
+
+\`ReplayRecorder\` подписывается на событие \`CommandDispatcher.CommandDispatched\`.
+
+~~~csharp
+var replay = new Replay();
+
+using var recorder = new ReplayRecorder(
+    replay,
+    dispatcher);
+
+recorder.Start(Tick.Zero);
+
+// Перед обработкой команд текущего тика:
+recorder.SetTick(new Tick(1));
+
+// Команды проходят через CommandDispatcher и попадают в Replay.
+
+recorder.Stop();
+~~~
+
+\`SetTick\` необходимо вызвать до диспетчеризации команд соответствующего тика. Записываются только команды, обработчик которых был вызван через диспетчер. Простое добавление команды в очередь само по себе не записывает её в Replay.
+
+### 9.3. Сохранение и воспроизведение
+
+~~~csharp
+ReplaySerializer.Save(replay, "session.replay.json", registry);
+
+Replay loadedReplay = ReplaySerializer.Load(
+    "session.replay.json",
+    registry);
+
+var player = new ReplayPlayer(loadedReplay);
+player.EnqueueCommands(new Tick(1), queue);
+~~~
+
+\`ReplayPlayer.EnqueueCommands\` помещает команды указанного тика в \`CommandQueue\`; фактическая обработка по-прежнему выполняется через диспетчер.
+
+Текущая версия формата в \`ReplaySerializer\` — 1. Файл сохраняется в JSON. Неизвестная версия, незарегистрированный тип команды или некорректная структура файла приводят к ошибке загрузки.
+
+---
+
+## 10. Диагностика, логирование и метрики
+
+### 10.1. Диагностические сообщения
+
+\`Diagnostic\` содержит уровень, код, сообщение и необязательное исключение.
+
+\`DiagnosticLevel\` включает:
+
+- \`Trace\`;
+- \`Debug\`;
+- \`Info\`;
+- \`Warning\`;
+- \`Error\`;
+- \`Critical\`.
+
+\`IDiagnosticSink\` — контракт приёмника диагностических сообщений. В Engine.Core доступны:
+
+- \`DiagnosticCollector\` — хранит сообщения в памяти и предоставляет \`Diagnostics\`, \`Count\` и \`Clear()\`;
+- \`DiagnosticLogger\` — переводит диагностические сообщения в вызовы \`ILogger\`;
+- \`CompositeDiagnosticSink\` — передаёт сообщение всем указанным приёмникам.
+
+\`DiagnosticReporter\` привязывает источник к диагностике и предоставляет методы \`Trace\`, \`Debug\`, \`Info\`, \`Warning\`, \`Error\` и \`Critical\`.
+
+~~~csharp
+var collector = new DiagnosticCollector();
+
+var diagnostics = new DiagnosticReporter(
+    collector,
+    "Game");
+
+diagnostics.Warning(
+    "SpawnFailed",
+    "Не удалось создать игрового персонажа.");
+~~~
+
+В приёмник поступит код с префиксом источника: \`Game.SpawnFailed\`.
+
+### 10.2. Фатальные ошибки
+
+\`FatalError\` предоставляет методы \`Throw(code, message)\` и \`Throw(code, message, innerException)\`.
+
+Метод пытается отправить сообщение уровня \`Critical\`, после чего выбрасывает \`FatalEngineException\`. Ошибка диагностического приёмника не подменяет исходное фатальное исключение: ошибка отправки сохраняется в \`Exception.Data\`.
+
+### 10.3. Логирование
+
+\`ILogger\` — контракт логгера с методами \`Trace\`, \`Debug\`, \`Info\`, \`Warning\`, \`Error\` и \`Critical\`.
+
+Engine.Core определяет интерфейс, но не предоставляет здесь конкретную инфраструктуру вывода логов. Конкретный логгер выбирается на уровне приложения или соответствующей подсистемы.
+
+### 10.4. Метрики
+
+\`MetricCollector\` поддерживает три типа метрик:
+
+| Тип | Метод | Семантика |
+|---|---|---|
+| Counter | \`Increment(name, value)\` | Увеличение счётчика |
+| Gauge | \`Set(name, value)\` | Установка текущего значения |
+| Timing | \`RecordTime(name, duration)\` | Запись длительности в миллисекундах |
+
+Дополнительно доступны \`TryGet\`, \`Metrics\` и \`Clear\`.
+
+\`PerformanceTimer.Start()\` запускает измерение длительности, доступной через \`Elapsed\`. Это простой таймер, а не полноценный профилировщик с историей выборок.
+
+---
+
+## 11. Математика и базовые коллекции
+
+### 11.1. Числа и геометрические типы
+
+В \`Engine.Core.Math\` находятся общие математические типы:
+
+| Группа | Типы |
+|---|---|
+| Векторы с плавающей точкой | \`Vector2\`, \`Vector3\`, \`Vector4\` |
+| Повороты | \`Quaternion\` |
+| Матрицы | \`Matrix3x2\`, \`Matrix4x4\` |
+| Простые геометрические данные | \`Rectangle\` |
+| Fixed-point числа | \`Fixed32\`, \`Fixed64\` |
+| Fixed-point векторы и повороты | \`FixedVector2\`, \`FixedVector3\`, \`FixedQuaternion\` |
+| Fixed-point границы | \`FixedBounds2\` |
+| Общие функции | \`MathHelper\` |
+
+Векторные типы предоставляют операции сложения, вычитания, умножения на скаляр, нормализации, вычисления длины и скалярного произведения. Для двумерных и трёхмерных векторов доступны дополнительные геометрические операции, включая 2D cross product и 3D cross product соответственно.
+
+\`Quaternion\` предоставляет операции нормализации, сопряжения, обращения, создания поворота вокруг оси, преобразования вектора, а также \`Lerp\` и \`Slerp\`.
+
+\`Matrix3x2\` предназначена для двумерных преобразований. \`Matrix4x4\` предоставляет операции построения матриц переноса, масштаба, поворота, вида, перспективной и ортографической проекций, транспонирования и обращения.
+
+\`MathHelper\` содержит преобразование градусов и радиан, нормализацию угла, линейную интерполяцию и сглаженную интерполяцию. \`Lerp\` не ограничивает параметр интерполяции диапазоном [0, 1], а \`SmoothStep\` ограничивает его.
+
+### 11.2. Fixed-point математика
+
+- \`Fixed32\` использует формат Q16.16.
+- \`Fixed64\` использует формат Q32.32.
+
+Эти типы предназначены для вычислений, которым нужна фиксированная точность представления. \`Fixed64\` выполняет арифметические операции целочисленно; преобразования из \`float\` и \`double\` следует использовать на внешних границах данных, а не внутри детерминированной симуляции.
+
+Для fixed-point типов доступны операции арифметики и сравнения, а также вспомогательные методы вроде \`Sqrt\`, \`Abs\`, \`Min\`, \`Max\` и \`Clamp\` в зависимости от конкретного типа.
+
+### 11.3. Идентификатор
+
+\`Engine.Core.IDs.Id\` — универсальная обёртка над \`ulong\`. Значение 0 считается недействительным; проверка доступна через \`IsValid\`, а специальное значение — через \`Id.Invalid\`.
+
+Этот тип не следует автоматически отождествлять с \`EntityId\` из ECS: это разные API и разные области ответственности.
+
+### 11.4. SparseSet
+
+\`Engine.Core.Collections.SparseSet\` — низкоуровневая коллекция целых идентификаторов на основе sparse/dense-массивов.
+
+Основные операции:
+
+- \`Add\`, \`Remove\`, \`Contains\`;
+- \`Get\`, \`GetRef\`;
+- \`AsSpan\`, \`AsReadOnlySpan\`;
+- \`Clear\`;
+- свойства \`Count\) и \`Capacity\).
+
+Удаление элемента выполняется через перенос последнего элемента на освободившуюся позицию. Поэтому порядок элементов не сохраняется. \`GetRef\` и изменяемый \`AsSpan\` дают прямой доступ к внутреннему dense-хранилищу; изменение самих идентификаторов через эти API может нарушить обратное соответствие sparse/dense. Для чтения предпочтителен \`AsReadOnlySpan\`.
+
+---
+
+## 12. Владение ресурсами и границы использования
+
+При работе с API Engine.Core следует учитывать следующие правила:
+
+1. \`GameLoop\` владеет переданным ему приложением только в смысле вызова его методов жизненного цикла; само приложение отвечает за освобождение принадлежащих ему ресурсов в \`Shutdown()\`.
+2. \`SystemScheduler\` не освобождает зарегистрированные системы автоматически.
+3. \`CommandHandlerSubscription\` и \`EventSubscription\` нужно освобождать, когда обработчик или подписчик больше не должен получать вызовы.
+4. \`ReplayRecorder\` следует освобождать, чтобы он снял подписку с \`CommandDispatcher\`.
+5. \`ResourceManager<TResource>\` освобождает ресурсы при \`Unload\` и \`UnloadAll\`, если они реализуют \`IDisposable\`. Владелец должен вызвать выгрузку явно.
+6. \`EventBus\`, \`CommandQueue\`, \`CommandDispatcher\`, \`SystemScheduler\` и \`ResourceManager<TResource>\` используют изменяемые коллекции и не предоставляют встроенной синхронизации потоков. Не следует обращаться к одному экземпляру конкурентно без внешней синхронизации.
+
+Engine.Core предоставляет фундаментальные механизмы. Более специализированные сценарии — полноценный Content Pipeline, ECS-мир, Runtime, физика, графика, ввод, аудио и UI — документируются в соответствующих разделах справочника API.
+
+---
+
+## 13. Состав публичного API по областям
+
+Для навигации по исходникам:
+
+- **Application:** \`Application\`, \`IApplication\`, \`GameLoop\`, \`IGameLoopController\`, \`IFrameTimingGameLoop\`, \`IFrameTimingRecorder\`, \`IShutdownGuard\`.
+- **Time:** \`Duration\`, \`Tick\`, \`SimulationRate\`, \`SimulationTime\`, \`TimeSnapshot\`, \`IClock\`, \`StopwatchClock\`.
+- **Systems:** \`IUpdateSystem\`, \`IFixedUpdateSystem\`, \`SystemContext\`, \`FixedSystemContext\`, \`SystemPhase\`, \`SystemScheduler\`, \`SystemRegistration\`, \`ISystemExecutionStrategy\`.
+- **Simulation contract:** \`ISimulation\`.
+- **Commands:** \`ICommand\`, \`ICommandHandler<TCommand>\`, \`CommandQueue\`, \`CommandDispatcher\`, \`CommandHandlerSubscription\`.
+- **Events:** \`IEvent\`, \`EventBus\`, \`EventSubscription\`.
+- **Assets and resources:** \`AssetPath\`, \`IAssetSource\`, \`IAsyncAssetSource\`, \`FileAssetSource\`, \`IResourceLoader<TResource>\`, \`ResourceManager<TResource>\`, \`TextResourceLoader\`.
+- **Determinism:** \`DeterministicRandom\`, \`IDeterministicState\`, \`DeterministicStateHasher\`, \`DeterministicStateHash\`.
+- **Replay:** \`Replay\`, \`ReplayFrame\`, \`ReplayCommandData\`, \`ReplayCommandRegistry\`, \`ReplayRecorder\`, \`ReplayPlayer\`, \`ReplaySerializer\`.
+- **Diagnostics:** \`Diagnostic\`, \`DiagnosticLevel\`, \`IDiagnosticSink\`, \`DiagnosticReporter\`, \`DiagnosticCollector\`, \`DiagnosticLogger\`, \`CompositeDiagnosticSink\`, \`FatalError\`, \`FatalEngineException\`, \`Metric\`, \`MetricType\`, \`MetricCollector\`, \`PerformanceTimer\`.
+- **Logging:** \`ILogger\`.
+- **Collections:** \`SparseSet\`.
+- **Math:** \`Fixed32\`, \`Fixed64\`, \`FixedBounds2\`, \`FixedQuaternion\`, \`FixedVector2\`, \`FixedVector3\`, \`Id\`, \`MathHelper\`, \`Matrix3x2\`, \`Matrix4x4\`, \`Quaternion\`, \`Rectangle\`, \`Vector2\`, \`Vector3\`, \`Vector4\`.
+

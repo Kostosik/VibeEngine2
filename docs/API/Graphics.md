@@ -1,8 +1,8 @@
 # Engine.Graphics — Graphics API
 
-Практическое руководство по общим графическим контрактам, управлению ресурсами, командам отрисовки и render pipeline.
+Практическое руководство по общим графическим контрактам, RenderGraph, управлению ресурсами, командам отрисовки и render pipeline.
 
-## 1. Границы графической подсистемы
+## 2. Границы графической подсистемы
 
 Базовые графические контракты находятся в проекте `Engine.Graphics`. Они предоставляют общий API для графического устройства и его ресурсов, не требуя использовать напрямую конкретный backend.
 
@@ -12,6 +12,7 @@
 | Высокоуровневая оболочка | `Engine.Graphics.IGraphics`, `Engine.Graphics.IGraphicsApplication` |
 | Команды | `IRenderCommand` |
 | Render pipeline | `RenderPipeline`, `RenderPass`, `RenderQueue`, `RenderState` |
+| Render Graph | `RenderGraphBuilder`, `RenderGraphCompiler`, `RenderGraphExecutor`, `IRenderGraphExtension` |
 | Текстуры | `ITextureManager`, `TextureData`, `TextureDescription`, `TextureHandle` |
 | Буферы | `IGraphicsBufferManager`, `GraphicsBufferDescription`, `GraphicsBufferHandle` |
 | Шейдеры | `IShaderManager`, `ShaderDescription`, `ShaderVariant`, `ShaderStageSource` |
@@ -25,13 +26,13 @@
 - `Engine.Graphics` — `IGraphics` и `IGraphicsApplication`.
 - глобальное пространство имён — текущий публичный интерфейс `IGraphicsDevice`.
 - `Engine.Graphics.Commands` — `IRenderCommand` и графические команды.
-- `Engine.Graphics.Rendering` — pipeline, passes, очередь, render state и render targets.
+- `Engine.Graphics.Rendering` — pipeline, passes, очередь, render state, render targets и RenderGraph.
 - `Engine.Graphics.Resources` — дескрипторы и менеджеры текстур, буферов, шейдеров и render targets.
 - `Engine.Graphics.Fonts` — интерфейс шрифтов и метрики текста.
 
 **Особенность текущего API:** `IGraphicsDevice` объявлен без namespace, хотя остальные основные контракты используют `Engine.Graphics` или вложенные пространства имён. Поэтому для его типа не существует `using Engine.Graphics`; это фактическое состояние исходника, а не рекомендуемый шаблон для новых типов.
 
-## 2. Получение графического устройства
+## 3. Получение графического устройства
 
 В стандартном desktop-приложении устройство предоставляется через `DesktopGameHostContext.Graphics`. Runtime также предоставляет тот же сервис через `EngineRuntimeServices.Graphics`.
 
@@ -56,7 +57,7 @@ IGraphicsDevice graphics = context.Graphics;
 
 Игровая логика должна использовать эти контракты и менеджеры. Конкретный backend выбирается конфигурацией host или приложения.
 
-## 3. Жизненный цикл графического кадра
+## 4. Жизненный цикл графического кадра
 
 `IGraphicsDevice` предоставляет:
 
@@ -84,7 +85,7 @@ graphics.Resize(
 
 Устройство поддерживает `Submit(DrawWorldTextureData)` как дополнительную возможность. Стандартная реализация этого метода в интерфейсе выбрасывает `NotSupportedException`, если backend не переопределил его. Не считай прямую отправку world texture data обязательной возможностью любого `IGraphicsDevice`.
 
-## 4. Render commands
+## 5. Render commands
 
 Команда отрисовки реализует `IRenderCommand` из `Engine.Graphics.Commands` и предоставляет целочисленный `Layer`.
 
@@ -122,7 +123,7 @@ public interface IRenderCommand
 
 Это означает, что две команды одного слоя не переупорядочиваются по материалу или текстуре самой очередью. Специализированный renderer может выполнять собственную группировку до отправки команд, но базовый контракт очереди сохраняет layer/order.
 
-## 5. RenderPipeline и RenderPass
+## 6. RenderPipeline и RenderPass
 
 `IGraphicsDevice.Pipeline` предоставляет экземпляр `RenderPipeline`. Pipeline содержит список проходов `Passes`, их количество `Count`, ревизию изменений `Revision` и цепочку `PostProcessing`.
 
@@ -179,7 +180,115 @@ graphics.Pipeline.AddPass(customPass);
 
 Доступны `RenderState.Default` и `RenderState.Default2D`; в текущей реализации оба возвращают стандартное состояние. Для совместимости сохранён конструктор и свойства прежнего компактного API: `BlendMode`, `DepthTestEnabled` и `CullMode`. Для новой конфигурации предпочтительны полные state-структуры.
 
-## 6. Текстуры
+## 6. RenderGraph и расширения графа
+
+`RenderGraph` из `Engine.Graphics.Rendering.RenderGraph` описывает зависимости между render passes и ресурсами. Это отдельный слой построения и исполнения графа; `RenderPipeline` остаётся публичным списком базовых проходов, который стандартный OpenGL backend преобразует в RenderGraph.
+
+### Ресурсы и проходы
+
+`RenderGraphBuilder` создаёт декларативное описание. На этом этапе GPU-ресурсы не выделяются:
+
+- `CreateTexture(name, descriptor)` объявляет временную (`Transient`) текстуру, которой будет владеть executor.
+- `ImportRenderTarget(name, handle, description)` импортирует существующую off-screen цель. Граф проверяет её существование и описание при исполнении, но не становится владельцем её жизненного цикла.
+- `ImportBackbuffer(name, description)` импортирует backbuffer окна. Он предназначен для вывода и не предоставляет sampleable color texture.
+
+`RenderGraphResourceDescriptor` задаёт размеры, формат, color space и наличие depth attachment.
+
+`AddPass(name, configure)` описывает проход. В текущей версии проход может объявить не более одного color output через `WriteColor`; входы описываются через `Read`. Для color output доступны `RenderGraphLoadAction` и `RenderGraphStoreAction`; depth attachment задаётся отдельно через `SetDepthAttachment` или `SetClearDepth`.
+
+Зависимости по чтению и записи ресурсов формируют граф автоматически. `DependsOn(previousPass)` задаёт дополнительную зависимость от уже объявленного прохода. Предпочитай зависимости ресурсов, когда они полностью описывают порядок; явную зависимость используй для дополнительных ограничений порядка.
+
+По умолчанию проход обрабатывает команды из общей `RenderQueue`, ограниченные его `Layers`. `SetExecuteQueuedCommands(false)` отключает их обработку для прохода. `SetExecute(...)` задаёт callback прохода. `SetSideEffect()` помечает внешне наблюдаемый проход, который нельзя удалить при оптимизации, даже если он не влияет на graph outputs.
+
+### Построение и компиляция
+
+Для `Build()` требуется хотя бы один `SetOutput(resource)`. После `Build()` builder становится неизменяемым. `RenderGraphCompiler.Compile(graph)` проверяет handles, attachments, load/store actions и зависимости, строит топологический порядок и удаляет проходы, которые не влияют на outputs и не имеют side effects. Ни `Build`, ни `Compile` не создают GPU-ресурсы и не исполняют проходы.
+
+~~~csharp
+using Engine.Graphics.Rendering;
+using Engine.Graphics.Rendering.RenderGraph;
+using Engine.Graphics.Resources;
+
+var builder = new RenderGraphBuilder();
+var sceneColor = builder.CreateTexture(
+    "SceneColor",
+    new RenderGraphResourceDescriptor(1280, 720));
+var backbuffer = builder.ImportBackbuffer(
+    "Backbuffer",
+    new RenderTargetDescription(1280, 720));
+
+var worldPass = builder.AddPass(
+    "World",
+    pass => pass.WriteColor(sceneColor));
+
+builder.AddPass(
+    "Present",
+    pass => pass
+        .Read(sceneColor)
+        .WriteColor(backbuffer)
+        .DependsOn(worldPass));
+
+builder.SetOutput(backbuffer);
+var plan = new RenderGraphCompiler().Compile(builder.Build());
+~~~
+
+### Исполнение и владение ресурсами
+
+`RenderGraphExecutor` получает `IRenderTargetManager` и `IRenderPassExecutor`. Он выделяет transient targets при первом использовании и возвращает их в собственный пул после последнего использования. Transient output остаётся арендованным до `RenderGraphExecutionResult.Dispose()`. `RenderGraphExecutor.Dispose()` уничтожает ресурсы своего пула, в том числе output targets, которые ещё удерживаются результатами. Imported render targets остаются во владении исходного менеджера; backbuffer не имеет доступной для выборки текстуры.
+
+`RenderGraphContext.GetTexture(resource)` разрешает только ресурс, объявленный в текущем проходе для чтения, и не позволяет читать backbuffer. Контекст также предоставляет выполнение fullscreen операций и отправку поддерживаемых графических команд в активный color output.
+
+**Граница общего API:** `IGraphicsDevice` не предоставляет самостоятельный `RenderGraphExecutor` и не позволяет передать ему произвольный execution plan. Для обычного приложения штатная точка подключения к кадру — `IGraphicsDevice.RenderGraphExtensions`. Самостоятельное исполнение графа требует собственного `IRenderPassExecutor` и управления их жизненным циклом.
+
+### Расширения стандартного pipeline
+
+`IRenderGraphExtension` добавляет проходы после именованного прохода `RenderPipeline`. Реестр доступен через `graphics.RenderGraphExtensions`; `Register` требует уникальное имя расширения, а точка вставки должна совпадать ровно с одним именем прохода pipeline. При одинаковой точке вставки расширения упорядочиваются сначала по `Order`, затем по `Name`.
+
+`Build(builder, context)` вызывается при построении графа, а не для каждой отрисовки. В `RenderGraphExtensionContext` передаются размеры, исходный `PipelinePass`, его текущий `PipelineOutput`, `SceneColor`, `Backbuffer` и `PreviousPass`. Первый проход расширения должен явно вызвать `DependsOn(context.PreviousPass)`. Если расширение заменяет результат post-process source pass, его последний проход, производящий новый output, должен вызвать `SetPostProcessSource()`. Внешне наблюдаемые проходы должны вызывать `SetSideEffect()`.
+
+Возвращаемый `RenderGraphExtensionResult` содержит `LastPass` и необязательный `Output`. `Output` передаёт следующему этапу pipeline новый ресурс; это позволяет применить post-processing уже к результату расширения.
+
+~~~csharp
+public sealed class ExampleRenderGraphExtension : IRenderGraphExtension
+{
+    public string Name => "ExampleEffect";
+    public string AfterPipelinePassName => "World";
+    public int Order => 10;
+
+    public RenderGraphExtensionResult Build(
+        RenderGraphBuilder builder,
+        in RenderGraphExtensionContext context)
+    {
+        var output = builder.CreateTexture(
+            "ExampleEffect.Output",
+            new RenderGraphResourceDescriptor(
+                context.Width, context.Height));
+
+        var pass = builder.AddPass(
+            "ExampleEffect.Composite",
+            p => p
+                .Read(context.SceneColor)
+                .WriteColor(output)
+                .SetExecuteQueuedCommands(false)
+                .DependsOn(context.PreviousPass)
+                .SetPostProcessSource());
+
+        return new RenderGraphExtensionResult(pass, output);
+    }
+}
+
+// После регистрации граф будет перестроен backend-ом.
+graphics.RenderGraphExtensions.Register(
+    new ExampleRenderGraphExtension());
+~~~
+
+В стандартном `OpenGLGraphicsDevice` граф строится при создании устройства, после изменения размеров окна и при изменении `RenderPipeline.Revision` или revision реестра расширений. Изменения данных, используемых callback-ами проходов, не требуют повторной регистрации расширения: callback выполняется во время исполнения соответствующего прохода.
+
+### Проверки реализации
+
+Основные проверки находятся в `Engine.Tests/Graphics/Rendering/RenderGraph` и `Engine.Tests/Graphics/Rendering/RenderPipelineTests.cs`: builder, compiler, executor, порядок проходов, culling, очистка attachments, transient-resource lifecycle и адаптация pipeline к расширениям.
+
+## 7. Текстуры
 
 Текстура создаётся через `IGraphicsDevice.Textures`. Пользовательский код сохраняет `TextureHandle`, а не внутренний объект GPU.
 
@@ -241,7 +350,7 @@ graphics.Textures.Destroy(targetTexture);
 
 Уничтожай текстуру через тот же менеджер, который управляет ею. Не используй handle в новых командах после уничтожения ресурса.
 
-## 7. Графические буферы
+## 8. Графические буферы
 
 `IGraphicsDevice.Buffers` предоставляет менеджер для vertex и index buffers.
 
@@ -273,7 +382,7 @@ graphics.Buffers.Destroy(buffer);
 
 `GraphicsBufferHandle` — value-type дескриптор; нулевое значение считается недействительным (`Invalid`). После `Destroy` не используй старый handle.
 
-## 8. Шейдеры
+## 9. Шейдеры
 
 Шейдеры создаются через `IGraphicsDevice.Shaders` из `ShaderDescription`.
 
@@ -305,7 +414,7 @@ var shader = graphics.Shaders.Create(
 
 Менеджер шейдеров также предоставляет `Exists`, `GetDescription` и `Destroy`. Handle после уничтожения использовать нельзя.
 
-## 9. Render Targets
+## 10. Render Targets
 
 Render target позволяет направлять результат прохода в off-screen цель вместо основной поверхности вывода. Менеджер доступен через `IGraphicsDevice.RenderTargets`.
 
@@ -341,7 +450,7 @@ graphics.RenderTargets.Destroy(target);
 
 `RenderTargetHandle.Invalid` обозначает основную поверхность вывода, а не пользовательскую off-screen цель.
 
-## 10. Шрифты
+## 11. Шрифты
 
 `IGraphicsDevice.Fonts` предоставляет `IFontManager`. Менеджер содержит `DefaultFont` и операции создания, проверки, получения метрик и уничтожения шрифтов.
 
@@ -366,7 +475,7 @@ FontTextMetrics metrics =
 
 Не уничтожай `DefaultFont`, если он является общим ресурсом менеджера. Для созданных приложением шрифтов освобождай ресурсы через тот же `IFontManager`.
 
-## 11. Backend и границы поддержки
+## 12. Backend и границы поддержки
 
 Контракты `Engine.Graphics` отделяют запросы приложения от конкретных графических вызовов. Реальный набор возможностей определяется backend и его render pass executor.
 
@@ -383,7 +492,7 @@ FontTextMetrics metrics =
 
 3D-структуры и команды расположены в отдельных графических проектах. Наличие общих ресурсов, 3D-команд или шейдерных стадий само по себе не подтверждает завершённость универсального 3D rendering workflow.
 
-## 12. Владение ресурсами и практические правила
+## 13. Владение ресурсами и практические правила
 
 1. Создавай ресурсы через менеджер соответствующего `IGraphicsDevice`.
 2. Освобождай их через тот же менеджер: `Textures.Destroy`, `Buffers.Destroy`, `Shaders.Destroy`, `RenderTargets.Destroy`, `Fonts.Destroy`.
@@ -394,7 +503,7 @@ FontTextMetrics metrics =
 7. Проверяй возможности backend до использования нестандартного shader language, stage или специализированной команды.
 8. Не считай наличие интерфейса в общем API доказательством поддержки всех его режимов каждым backend.
 
-## 13. Связанные документы
+## 14. Связанные документы
 
 - [Camera API](Camera.md) — 2D/3D-камеры, viewport и преобразование координат.
 - [Input API](Input.md) — ввод, pointer и текстовые события.

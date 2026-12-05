@@ -25,8 +25,8 @@
 | Engine.Memory | [Memory.md](Memory.md) | Управляемые и пуловые буферы, списки, арены, нативная память и статистика выделений |
 | Engine.Jobs | [Jobs.md](Jobs.md) | Планировщик задач, зависимости, ParallelFor, JobScope и интеграция с системным планировщиком/ECS |
 | Engine.Camera | [Camera.md](Camera.md) | 2D/3D-камеры, координатные преобразования, viewport, world limits, follow, shake, view/projection matrices и 3D controller |
-| Engine.Graphics | [Graphics.md](Graphics.md) | Общий graphics device, команды, render pipeline, текстуры, буферы, шейдеры, render targets и шрифты |
-| Engine.Graphics2D | [Graphics2D.md](Graphics2D.md) | Спрайты, материалы, ECS sprite rendering, texture atlas, tilemaps, animation bindings и 2D particle rendering |
+| Engine.Graphics | [Graphics.md](Graphics.md) | Общий graphics device, RenderGraph и pipeline extensions, команды, ресурсы, render targets, шейдеры и шрифты |
+| Engine.Graphics2D | [Graphics2D.md](Graphics2D.md) | Спрайты, материалы и normal maps, 2D lighting, ECS sprite rendering, texture atlas, tilemaps, animation bindings и 2D particle rendering |
 
 ## Документация в процессе переноса
 

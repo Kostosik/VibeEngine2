@@ -30,6 +30,8 @@
 
 Для физического тела используется компонент `PhysicsBody2D`. Для вычисления его движения необходима `WorldTransform2D`. Если объект должен участвовать в обнаружении столкновений, ему дополнительно требуется `Collider2D`.
 
+**Точный состав для основной симуляции:** `PhysicsSystem2D` собирает коллайдеры только среди сущностей с `PhysicsBody2D`, затем требует у них включённый `Collider2D` и `WorldTransform2D`. Следовательно, для участия в collision/trigger detection нужны все три компонента. Статический коллайдер также должен иметь `WorldTransform2D`. Один `Collider2D` без `PhysicsBody2D` не участвует в основной симуляции, хотя может обнаруживаться через отдельный `PhysicsQuery2D`.
+
 Физика читает и изменяет мировую трансформацию. Она не рассчитывает локальную иерархию самостоятельно — за неё отвечает `TransformHierarchySystem`.
 
 ### Создание динамического тела и статического пола
@@ -95,6 +97,8 @@ world.Add(
 | `Static` | Не интегрируется по скорости; имеет нулевую обратную массу и служит неподвижной частью окружения |
 | `Dynamic` | На тело действуют гравитация, силы и torque; интегрируются линейная и угловая скорости |
 | `Kinematic` | Перемещается по заданным скоростям, но не получает автоматическое ускорение от гравитации и сил |
+ 
+Только `Dynamic` получает гравитацию, накопленные силы и torque, damping и управление sleep-состоянием. `Kinematic` интегрирует заданные `Velocity` и `AngularVelocity`, но сила и torque не создают для него ускорение. `Static` не интегрируется. Система очищает накопленные Force/Torque в конце каждого fixed-step для всех тел.
 
 Удобные фабрики: `PhysicsBody2D.Dynamic(mass)`, `PhysicsBody2D.Dynamic(mass, inertia)`, `PhysicsBody2D.Static()`, `PhysicsBody2D.Kinematic()`.
 
@@ -390,13 +394,21 @@ var queries = new PhysicsQuery2D(runtime.EcsWorld);
 
 `OverlapPoint` и `OverlapBounds` очищают переданный список перед заполнением. Они также принимают фильтр слоя и флаг включения trigger-коллайдеров. Для запросов используй reusable `List<EntityId>`, если нужно избежать повторного создания списка.
 
-Индекс запросов обновляется при изменении версий доступа на запись `Collider2D` и `WorldTransform2D`. Запросы учитывают позицию, поворот, offset и геометрию коллайдера; текущий query index строит proxy непосредственно из shape и transform и не использует helper масштабирования `PhysicsColliderScale2D`. Не считай, что Raycast/Overlap автоматически повторяет все правила масштабирования, применяемые основной физической симуляцией.
+Индекс запросов обновляется, когда меняются write-access versions компонентов `Collider2D` или `WorldTransform2D`. Это версии доступа на запись ECS, а не сравнение фактического содержимого: доступ через изменяемый `Get<T>()` также приводит к изменению версии.
+
+Запросы учитывают позицию, поворот, offset и геометрию коллайдера, но query index не использует helper масштабирования `PhysicsColliderScale2D`. Поэтому `WorldTransform2D.Scale` не изменяет форму коллайдера для Raycast/Overlap, хотя основная физическая симуляция масштабирует её перед обнаружением столкновений.
+
+Есть отдельная оговорка для `OverlapBounds`: при narrow-phase проверке метод повторно вычисляет позицию коллайдера как `transform.Position + collider.Offset`, не поворачивая offset вместе с телом. Для коллайдера с ненулевым offset и поворотом тела результат может отличаться от `Raycast`, `OverlapPoint` и основной симуляции. Это ограничение текущей реализации.
+
+`OverlapPoint` и `OverlapBounds` сортируют найденные EntityId по индексу сущности. Не используй этот порядок как игровой приоритет — это только стабильный порядок результатов.
 
 ## 11. Broad phase и низкоуровневые API
 
 `PhysicsSystem2D` принимает необязательную реализацию `IPhysicsBroadPhase`. Если она не передана, используется `SpatialHashBroadPhase` с размером ячейки 1.
 
 `IPhysicsBroadPhase.FindPairs` получает список `PhysicsColliderProxy` и заполняет список потенциальных `CollisionPair`. Broad phase сокращает набор пар для узкого теста; фактическое столкновение проверяет `CollisionDetector2D`.
+
+Кроме стандартного `SpatialHashBroadPhase`, доступен `BruteForceBroadPhase`, который проверяет пары коллайдеров без пространственного разбиения. Собственную стратегию можно передать четвёртым аргументом конструктора `PhysicsSystem2D`.
 
 Внутри подсистемы также доступны отдельные типы detector/resolver. Для обычной игровой логики предпочитай ECS-компоненты, `PhysicsSystem2D`, contact events и `PhysicsQuery2D`, а не самостоятельное управление промежуточными proxy и manifolds.
 
@@ -462,5 +474,14 @@ var queries = new PhysicsQuery2D(runtime.EcsWorld);
 - Для raycast и overlap используй `PhysicsQuery2D`, не смешивая его с broad phase основной симуляции.
 - Динамические и кинематические 2D тела в текущем runtime должны быть корневыми, без `TransformParent2D`.
 - Не считай 3D-компоненты завершённой системой физической симуляции.
+
+## 15. Проверки реализации
+
+Основные тесты находятся в `Engine.Tests/Physics`:
+
+- `PhysicsSystem2DTests` — интеграция движения, столкновения, collision masks, масштабирование коллайдеров, импульсы, сон и фазы contact events. В наборе есть отдельный сценарий прохождения быстрого тела через тонкую поверхность; он не гарантирует отсутствие tunneling для произвольной геометрии и скорости.
+- `PhysicsQuery2DTests` и `PhysicsQueryOverlap2DTests` — Raycast, ближайшее попадание, фильтрация слоёв и trigger-коллайдеров, overlap-запросы и обновление внутреннего индекса.
+- `DistanceJoint2DTests` — коррекция длины, ограничение относительной скорости, пробуждение тела и валидация endpoint.
+- `SpatialHashBroadPhaseTests`, тесты форм, коллайдеров и `PhysicsSettings2D` — вспомогательные контракты.
 
 Связанные документы: [ECS World и компоненты](ECS/World-and-Components.md), [Transforms](ECS/Transforms.md), [Core API: SystemScheduler](Core.md#4-системы-и-планировщик), [Worlds API](Worlds.md), [Chunk Lifecycle и Persistence](Chunk-Lifecycle-Streaming-Persistence.md).

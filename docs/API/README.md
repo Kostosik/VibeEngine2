@@ -9,6 +9,7 @@
 | Подсистема | Документ | Содержание |
 |---|---|---|
 | Engine.Core | [Core.md](Core.md) | Игровой цикл, время, системный планировщик, команды, события, ресурсы, детерминизм, Replay, диагностика и математика |
+| Engine.ECS | [Обзор](ECS/README.md), [World и компоненты](ECS/World-and-Components.md), [Queries](ECS/Queries.md), [Commands](ECS/Commands.md), [Parallel processing](ECS/Parallel-Processing.md), [State and snapshots](ECS/State-and-Snapshots.md), [Prefabs](ECS/Prefabs.md), [Transforms](ECS/Transforms.md) | Сущности и компоненты, запросы, command buffer, dirty tracking, параллельная обработка, состояние и snapshots, prefab lifecycle и трансформации |
 | Engine.Navigation | [Navigation.md](Navigation.md) | Navigation grids и chunked maps, стоимость клеток, поиск пути, query results и выполнение через Jobs |
 | Engine.Worlds | [Worlds.md](Worlds.md), [Chunk-Lifecycle-Streaming-Persistence.md](Chunk-Lifecycle-Streaming-Persistence.md) | Spatial World, координаты и индекс сущностей, chunks, streaming, lifecycle и persistence |
 | Engine.Physics | [Physics.md](Physics.md) | Fixed-point 2D simulation, bodies, colliders, contacts, triggers, joints, queries, broad phase and current 3D limitations |
@@ -28,13 +29,6 @@
 | Engine.Graphics | [Graphics.md](Graphics.md) | Общий graphics device, RenderGraph и pipeline extensions, команды, ресурсы, render targets, шейдеры и шрифты |
 | Engine.Graphics2D | [Graphics2D.md](Graphics2D.md) | Спрайты, материалы и normal maps, 2D lighting, ECS sprite rendering, texture atlas, tilemaps, animation bindings и 2D particle rendering |
 | Engine.Input | [Input.md](Input.md) | Actions и bindings, update lifecycle, pointer и text input, cursor modes и ограничения SilkNet backend |
-
-## Документация в процессе переноса
-
-| Подсистема | Документы | Состояние |
-|---|---|---|
-| Engine.ECS | [Обзор](ECS/README.md), [World и компоненты](ECS/World-and-Components.md), [Queries](ECS/Queries.md), [Commands](ECS/Commands.md), [Parallel processing](ECS/Parallel-Processing.md), [State and snapshots](ECS/State-and-Snapshots.md), [Prefabs](ECS/Prefabs.md), [Transforms](ECS/Transforms.md) | Обзор, сущности/компоненты, Query API, отложенные команды, параллельная обработка, состояние, prefab lifecycle и трансформации подготовлены |
-
 
 Существующие материалы не удаляются до проверки и переноса их полезного содержания:
 

@@ -23,6 +23,8 @@
 - `Engine.Input.Cursors` — формы курсора и режим указателя.
 - `Engine.Input.SilkNet` — текущая desktop-реализация backend и cursor service.
 
+`ICursorService` в текущем исходнике объявлен в глобальном namespace, несмотря на расположение файла в `Engine.Input/Cursors`. Остальные перечисленные типы курсора (`CursorShape`, `PointerMode`) находятся в `Engine.Input.Cursors`.
+
 ## 2. Создание действий и карты
 
 `InputAction` — readonly record struct с именем:
@@ -66,6 +68,8 @@ actions.Bind(
 - `Clear()` очищает всю карту.
 
 Отдельного публичного метода удаления одного binding из действия сейчас нет. Для полной замены набора привязок можно вызвать `Unbind(action)`, а затем выполнить новые `Bind(...)`.
+
+Карту можно изменять во время работы: `ActionInput` увидит новые bindings при следующем `IInput.Update()`. `InputActionMap` не синхронизирует конкурентный доступ, поэтому не изменяй её из другого потока одновременно с обновлением ввода.
 
 ## 3. Подключение InputActionMap к DesktopGameHost
 
@@ -333,7 +337,7 @@ if (context.TextInput.IsPressed(TextInputKey.Backspace))
 }
 ~~~
 
-`ITextInput` предоставляет `Characters`, `IsPressed(TextInputKey)` и `IsDown(TextInputKey)`. Отдельного `IsReleased` для текстовых клавиш в интерфейсе сейчас нет.
+`ITextInput` предоставляет `Characters`, `IsPressed(TextInputKey)` и `IsDown(TextInputKey)`. Отдельного `IsReleased` для текстовых клавиш в интерфейсе сейчас нет. В самом интерфейсе `IsDown` имеет реализацию по умолчанию, которая вызывает `IsPressed`; собственный backend должен переопределить этот метод, если ему нужно состояние удержания. Стандартный `SilkNetInputBackend` переопределяет `IsDown` и возвращает фактическое состояние удерживаемой клавиши.
 
 Обычный текст и специальные клавиши — разные каналы. Для получения символов используй `Characters`, для обработки специальных клавиш — `TextInputKey`.
 
@@ -342,12 +346,12 @@ if (context.TextInput.IsPressed(TextInputKey.Backspace))
 SilkNet backend получает изменение фокуса окна и сбрасывает ввод при его потере.
 
 При потере фокуса:
-- чтение bindings клавиатуры и мыши возвращает ноль;
+- backend сразу начинает возвращать ноль для keyboard/mouse bindings;
 - состояния кнопок указателя переводятся в отпущенное состояние;
-- relative delta и scroll delta сбрасываются;
-- накопленные символы и состояния специальных клавиш очищаются.
+- накопленный scroll и текстовые события/состояния специальных клавиш очищаются;
+- `RelativeDelta` становится нулевым при следующем `IInput.Update()`, когда backend публикует состояние очередного обновления.
 
-Поэтому удерживаемая клавиша не должна оставаться активной после переключения на другое окно. Для action input переход к нулевому значению обнаруживается при очередном обновлении ввода.
+`ActionInput` хранит значения действий между обновлениями. Поэтому переход активного действия к нулю и `IsReleased` становятся видны после следующего `IInput.Update()`, а не в момент системного события потери фокуса.
 
 ## 10. Управление курсором
 
@@ -423,5 +427,7 @@ context.Cursor.SetMode(PointerMode.Normal);
 - Проверяй nullable `PointerInput` и не считай его координаты мировыми без преобразования.
 - Копируй `Characters`, если текст нужно хранить дольше одного обновления.
 - Не полагайся на gamepad bindings при использовании текущего SilkNet backend.
+
+Проверки общего action input находятся в `Engine.Tests/Input/ActionInputTests.cs` и `InputActionMapTests.cs`: переходы состояний, несколько bindings, выбор максимального значения по модулю и изменение карты. Эти тесты используют искусственный backend. Отдельных автоматических тестов `SilkNetInputBackend`, pointer/text events и `SilkNetCursorService` в текущем наборе тестов нет; их поведение описано по реализации платформенного backend.
 
 Связанные документы: [Core API: игровой цикл](Core.md), [Camera API](Camera.md), [UI API](../API.md#15-ui), [EngineRuntime и Runtime services](Core.md).

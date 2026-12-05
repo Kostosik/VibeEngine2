@@ -27,6 +27,7 @@
 | Engine.Camera | [Camera.md](Camera.md) | 2D/3D-камеры, координатные преобразования, viewport, world limits, follow, shake, view/projection matrices и 3D controller |
 | Engine.Graphics | [Graphics.md](Graphics.md) | Общий graphics device, RenderGraph и pipeline extensions, команды, ресурсы, render targets, шейдеры и шрифты |
 | Engine.Graphics2D | [Graphics2D.md](Graphics2D.md) | Спрайты, материалы и normal maps, 2D lighting, ECS sprite rendering, texture atlas, tilemaps, animation bindings и 2D particle rendering |
+| Engine.Input | [Input.md](Input.md) | Actions и bindings, update lifecycle, pointer и text input, cursor modes и ограничения SilkNet backend |
 
 ## Документация в процессе переноса
 
@@ -34,8 +35,6 @@
 |---|---|---|
 | Engine.ECS | [Обзор](ECS/README.md), [World и компоненты](ECS/World-and-Components.md), [Queries](ECS/Queries.md), [Commands](ECS/Commands.md), [Parallel processing](ECS/Parallel-Processing.md), [State and snapshots](ECS/State-and-Snapshots.md), [Prefabs](ECS/Prefabs.md), [Transforms](ECS/Transforms.md) | Обзор, сущности/компоненты, Query API, отложенные команды, параллельная обработка, состояние, prefab lifecycle и трансформации подготовлены |
 
-
-| Engine.Input | [Input API](Input.md) | Действия и bindings, обновление состояний, desktop keyboard/mouse, указатель, текстовый ввод, cursor modes и ограничения SilkNet backend |
 
 Существующие материалы не удаляются до проверки и переноса их полезного содержания:
 

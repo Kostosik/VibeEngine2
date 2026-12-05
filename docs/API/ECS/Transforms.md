@@ -48,6 +48,53 @@
 - `TransformPoint` учитывает масштаб, поворот и положение трансформации.
 - `TransformDirection` в 3D учитывает только поворот. Положение и масштаб не применяются.
 
+### 2D: обычные и fixed-point операции
+
+`TransformOperations2D` предоставляет только `Combine` и `TransformPoint`: для простого `Transform2D` позицию, угол и масштаб изменяй через свойства структуры. Конструктор принимает позицию, а угол и масштаб инициализируются нулём и единицей соответственно.
+
+`FixedTransformOperations2D` дополнительно предоставляет операции, возвращающие новое значение трансформации:
+
+- `Translate(transform, offset)` прибавляет смещение к позиции;
+- `Rotate(transform, angle)` прибавляет угол к текущему углу;
+- `Scale(transform, scale)` покомпонентно умножает текущий масштаб;
+- `Create(position, rotation, scale)` создаёт значение с заданными тремя составляющими.
+
+Эти методы не изменяют входную структуру: результат нужно присвоить обратно или сохранить в отдельную переменную. Для fixed-point углов также используются радианы.
+
+~~~csharp
+using Engine.Core.Math;
+using Engine.Transform;
+
+var transform = new Transform2D(new Vector2(10, 20))
+{
+    Rotation = MathF.PI / 2f,
+    Scale = new Vector2(2, 2)
+};
+
+var point = TransformOperations2D.TransformPoint(
+    transform,
+    new Vector2(1, 0));
+
+// Fixed-point вариант: каждую операцию присваиваем обратно.
+var fixedTransform = FixedTransform2D.Identity;
+
+fixedTransform = FixedTransformOperations2D.Translate(
+    fixedTransform,
+    new FixedVector2(Fixed32.FromInt(10), Fixed32.FromInt(20)));
+
+fixedTransform = FixedTransformOperations2D.Rotate(
+    fixedTransform,
+    Fixed32.HalfPi);
+
+fixedTransform = FixedTransformOperations2D.Scale(
+    fixedTransform,
+    new FixedVector2(Fixed32.FromInt(2), Fixed32.FromInt(2)));
+
+var fixedPoint = FixedTransformOperations2D.TransformPoint(
+    fixedTransform,
+    new FixedVector2(Fixed32.One, Fixed32.Zero));
+~~~
+
 Пример обычной 3D-математики:
 
 ~~~csharp

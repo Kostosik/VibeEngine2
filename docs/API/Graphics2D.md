@@ -172,7 +172,80 @@ world.Add(
 
 Если компонент отсутствует, SpriteRenderSystem использует SpriteMaterial.AlbedoOnly. Пустые пути в SpriteMaterialComponent означают, что соответствующий канал не загружается.
 
-## 4. ECS SpriteRenderSystem и Runtime
+## 4. 2D Lighting
+
+Освещение 2D-сцены находится в `Engine.Graphics2D.Lighting`. Модель вкладов в освещение отделена от GPU-рендеринга: providers собирают данные, `LightingCore2D` формирует результат, а render-graph extension добавляет необходимые проходы в граф кадра.
+
+### Каналы и providers
+
+`LightingChannel2D` определяет четыре канала: `Direct`, `Ambient`, `Indirect` и `Emission`. Каждый `ILightingContribution2D` принадлежит одному каналу. `ILightingContributionProvider2D` объявляет поддерживаемые каналы и добавляет вклады через `LightingContributionWriter2D`.
+
+Встроенные providers:
+
+- `PointLightingProvider2D` хранит список `Light2D` и поддерживает добавление, замену, удаление и полную замену источников.
+- `AmbientLightingProvider2D` предоставляет один `AmbientLight2D`, конфигурацию которого можно менять во время работы.
+
+`LightingProviderRegistry2D` хранит providers в порядке регистрации и предоставляет потокобезопасные snapshots. `LightingCore2D.Collect(context)` вызывает providers и возвращает `LightingResult2D` с вкладами, сгруппированными по каналам. Для игровых систем можно реализовать собственный provider; готового ECS-компонента источника света в текущем API нет.
+
+`Light2D` задаёт мировую позицию, RGB-цвет, радиус и интенсивность. Цвет должен быть в linear RGB и в диапазоне [0, 1]; радиус должен быть положительным, интенсивность — конечной и неотрицательной. `AmbientLight2D` задаёт linear RGB и интенсивность без позиции и радиуса.
+
+### Включение в граф кадра
+
+`LightingRenderGraphExtension2D` реализует `IRenderGraphExtension` и вставляется после pipeline pass с именем `World`. Она добавляет сбор вкладов, проход normal buffer, проходы lighting channels и composite pass. Итоговый composite output помечается как post-process source, поэтому стандартная цепочка post-processing применяется после освещения.
+
+Пример подключения:
+
+~~~csharp
+using Engine.Graphics2D.Lighting;
+
+var providers = new LightingProviderRegistry2D();
+var pointLights = new PointLightingProvider2D();
+pointLights.AddLight(
+    new Light2D(
+        camera.Position,
+        new Vector3(1.0f, 0.75f, 0.5f),
+        radius: 8.0f,
+        intensity: 1.0f));
+
+providers.Register(pointLights);
+providers.Register(
+    new AmbientLightingProvider2D(
+        new AmbientLight2D(
+            new Vector3(0.18f, 0.18f, 0.20f))));
+
+var lightingCore = new LightingCore2D(providers);
+var pointShader = graphics.Shaders.Create(
+    LightingShaderSource2D.CreatePointLightingDescription());
+var ambientShader = graphics.Shaders.Create(
+    LightingShaderSource2D.CreateAmbientLightingDescription());
+var compositeShader = graphics.Shaders.Create(
+    LightingCompositeShaderSource2D.CreateDescription());
+
+var extension = new LightingRenderGraphExtension2D(
+    lightingCore,
+    () => camera,
+    new FullscreenLightingPassRenderer2D(
+        pointShader, ambientShader),
+    new FullscreenLightingCompositeRenderer2D(
+        compositeShader));
+
+graphics.RenderGraphExtensions.Register(extension);
+~~~
+
+Точка вставки `World` должна существовать ровно один раз в `RenderPipeline`. Стандартный OpenGL pipeline содержит такой проход через `RenderPass2D.World`; при собственном pipeline это имя необходимо сохранить или изменить точку вставки в собственной реализации расширения. Регистрация расширения увеличивает revision реестра, и OpenGL backend перестраивает граф перед следующим исполнением кадра.
+
+**Освобождение ресурсов:** сначала вызови `graphics.RenderGraphExtensions.Unregister(extension.Name)`, затем уничтожь созданные shader handles через `graphics.Shaders.Destroy(...)`. Не оставляй расширение зарегистрированным после уничтожения шейдеров, на которые ссылаются его renderer-ы.
+
+### Ограничения встроенных renderer-ов
+
+- Встроенный `FullscreenLightingPassRenderer2D` обрабатывает `Direct` и `Ambient`. `Indirect` и `Emission` поддержаны моделью каналов и composite shader, но при наличии вкладов в них стандартный pass renderer выбрасывает `NotSupportedException`; для этих каналов нужны собственные реализации `ILightingPassRenderer2D`.
+- Встроенный point-light shader поддерживает не более 64 источников за кадр.
+- Отсутствие активного ambient-вклада даёт нейтральный ambient multiplier, сохраняющий исходный цвет сцены.
+- Освещение не включается автоматически через `EngineGame` или ECS. Приложение создаёт providers, renderer-ы и extension, регистрирует extension и обновляет собственные данные источников света.
+
+Проверки находятся в `Engine.Tests/Graphics2D/Lighting2D` и `Engine.Tests/Graphics2D/Lighting2DContractTests.cs`.
+
+## 5. ECS SpriteRenderSystem и Runtime
 
 SpriteComponent хранит описание albedo-ресурса и размеры спрайта:
 
@@ -205,7 +278,7 @@ SpriteRenderSystem находится в namespace Engine.Graphics.Sprites. Он
 
 **Граница автоматизации:** этот путь относится к базовому EngineGame. При самостоятельной реализации IApplication не следует рассчитывать, что EngineRuntime автоматически выполнит внутреннюю sprite rendering фазу. В таком приложении можно использовать SpriteRenderer непосредственно.
 
-## 5. TextureResourceManager и TextureAtlas
+## 6. TextureResourceManager и TextureAtlas
 
 ### Загрузка текстур
 
@@ -257,7 +330,7 @@ TextureAtlas предоставляет Texture, Count, IsGrid, Columns, Rows, T
 
 Для atlas с произвольными регионами используется конструктор TextureAtlas(texture, description, regions). Каждый AtlasRegion хранит нормализованные UV-координаты; AtlasRegion.FromPixels(...) позволяет создать регион из пиксельных координат и проверить его границы.
 
-## 6. Tilemap API
+## 7. Tilemap API
 
 Tilemap-механизм разделяет три объекта:
 
@@ -352,7 +425,7 @@ TilemapRenderSystem выполняет запрос TilemapComponent + WorldTran
 
 **Важно:** TilemapRenderer не является системой хранения и стриминга Engine.World. Он получает готовые definitions или данные чанка и отправляет команды отрисовки. Жизненный цикл игровых данных карты и загрузка мира относятся к World/Content API.
 
-## 7. Animation и спрайты
+## 8. Animation и спрайты
 
 Engine.Animation — отдельная общая keyframe-система, не специализированная под спрайты. Её основные типы:
 
@@ -421,7 +494,7 @@ AnimationPlayer.Update() вызывается игровым кодом. Сам 
 
 **Текущая граница:** `SpriteAnimation` — самостоятельный объект, а не ECS-компонент. `SpriteComponent` не содержит ссылки на анимацию, а EngineRuntime не обновляет экземпляры `SpriteAnimation` автоматически. Игровой код должен хранить экземпляр, вызывать `Update(float)` и сам использовать `Current` в своём пути отображения. Общая модель клипов, дорожек, bindings и ограничений сериализации описана в [Animation API](Animation.md).
 
-## 8. Particles и 2D rendering
+## 9. Particles и 2D rendering
 
 Симуляция частиц находится в Engine.Particles, а визуализация — в Engine.Graphics2D.Particles.ParticleRenderer. Runtime orchestration предоставляется Engine.Runtime.Particles.ParticleRuntime.
 
@@ -460,7 +533,7 @@ ParticleRenderer.Render(particleSystem, texturePath, layer) загружает �
 
 В текущем renderer не используются Particle.Rotation и Z-координата позиции. В модели Particle пока нет цветового канала, поэтому renderer не применяет цвет или alpha variation к отдельным частицам. Это ограничения именно текущего 2D particle renderer, а не общей модели графических материалов.
 
-## 9. Порядок Runtime-отрисовки
+## 10. Порядок Runtime-отрисовки
 
 Базовый EngineGame.Render() выполняет следующую последовательность:
 
@@ -473,7 +546,7 @@ ParticleRenderer.Render(particleSystem, texturePath, layer) загружает �
 
 Этот порядок относится к EngineGame. Другой IApplication должен самостоятельно вызывать подходящие renderer APIs в своём render callback.
 
-## 10. Управление ресурсами
+## 11. Управление ресурсами
 
 - Используй один общий TextureResourceManager для нескольких систем, если они должны разделять загруженные текстуры и atlas resources.
 - Для Runtime-managed Sprite/Tilemap/Particle systems ресурсами владеет Runtime и освобождает их при shutdown.
@@ -482,7 +555,7 @@ ParticleRenderer.Render(particleSystem, texturePath, layer) загружает �
 - SpriteRenderer сам текстуры не загружает и не освобождает.
 - ParticleRenderer и ParticleRuntime освобождают texture resources только тогда, когда владеют переданным менеджером.
 
-## 11. Связанные документы
+## 12. Связанные документы
 
 - [Graphics API](Graphics.md) — общие графические контракты, render commands, resources и pipeline.
 - [Particles API](Particles.md) — модель симуляции частиц, эффекты и Runtime lifecycle.

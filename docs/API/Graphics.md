@@ -2,7 +2,7 @@
 
 Практическое руководство по общим графическим контрактам, RenderGraph, управлению ресурсами, командам отрисовки и render pipeline.
 
-## 2. Границы графической подсистемы
+## 1. Границы графической подсистемы
 
 Базовые графические контракты находятся в проекте `Engine.Graphics`. Они предоставляют общий API для графического устройства и его ресурсов, не требуя использовать напрямую конкретный backend.
 
@@ -32,7 +32,7 @@
 
 **Особенность текущего API:** `IGraphicsDevice` объявлен без namespace, хотя остальные основные контракты используют `Engine.Graphics` или вложенные пространства имён. Поэтому для его типа не существует `using Engine.Graphics`; это фактическое состояние исходника, а не рекомендуемый шаблон для новых типов.
 
-## 3. Получение графического устройства
+## 2. Получение графического устройства
 
 В стандартном desktop-приложении устройство предоставляется через `DesktopGameHostContext.Graphics`. Runtime также предоставляет тот же сервис через `EngineRuntimeServices.Graphics`.
 
@@ -57,7 +57,7 @@ IGraphicsDevice graphics = context.Graphics;
 
 Игровая логика должна использовать эти контракты и менеджеры. Конкретный backend выбирается конфигурацией host или приложения.
 
-## 4. Жизненный цикл графического кадра
+## 3. Жизненный цикл графического кадра
 
 `IGraphicsDevice` предоставляет:
 
@@ -85,7 +85,7 @@ graphics.Resize(
 
 Устройство поддерживает `Submit(DrawWorldTextureData)` как дополнительную возможность. Стандартная реализация этого метода в интерфейсе выбрасывает `NotSupportedException`, если backend не переопределил его. Не считай прямую отправку world texture data обязательной возможностью любого `IGraphicsDevice`.
 
-## 5. Render commands
+## 4. Render commands
 
 Команда отрисовки реализует `IRenderCommand` из `Engine.Graphics.Commands` и предоставляет целочисленный `Layer`.
 
@@ -123,7 +123,7 @@ public interface IRenderCommand
 
 Это означает, что две команды одного слоя не переупорядочиваются по материалу или текстуре самой очередью. Специализированный renderer может выполнять собственную группировку до отправки команд, но базовый контракт очереди сохраняет layer/order.
 
-## 6. RenderPipeline и RenderPass
+## 5. RenderPipeline и RenderPass
 
 `IGraphicsDevice.Pipeline` предоставляет экземпляр `RenderPipeline`. Pipeline содержит список проходов `Passes`, их количество `Count`, ревизию изменений `Revision` и цепочку `PostProcessing`.
 
@@ -247,6 +247,8 @@ var plan = new RenderGraphCompiler().Compile(builder.Build());
 `Build(builder, context)` вызывается при построении графа, а не для каждой отрисовки. В `RenderGraphExtensionContext` передаются размеры, исходный `PipelinePass`, его текущий `PipelineOutput`, `SceneColor`, `Backbuffer` и `PreviousPass`. Первый проход расширения должен явно вызвать `DependsOn(context.PreviousPass)`. Если расширение заменяет результат post-process source pass, его последний проход, производящий новый output, должен вызвать `SetPostProcessSource()`. Внешне наблюдаемые проходы должны вызывать `SetSideEffect()`.
 
 Возвращаемый `RenderGraphExtensionResult` содержит `LastPass` и необязательный `Output`. `Output` передаёт следующему этапу pipeline новый ресурс; это позволяет применить post-processing уже к результату расширения.
+
+Сокращённый каркас ниже показывает только объявление ресурсов и зависимостей; фактическую графическую операцию добавь через `SetExecute(...)`.
 
 ~~~csharp
 public sealed class ExampleRenderGraphExtension : IRenderGraphExtension

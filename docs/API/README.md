@@ -10,6 +10,8 @@
 |---|---|---|
 | Engine.Core | [Core.md](Core.md) | Игровой цикл, время, системный планировщик, команды, события, ресурсы, детерминизм, Replay, диагностика и математика |
 | Engine.Navigation | [Navigation.md](Navigation.md) | Navigation grids и chunked maps, стоимость клеток, поиск пути, query results и выполнение через Jobs |
+| Engine.Worlds | [Worlds.md](Worlds.md), [Chunk-Lifecycle-Streaming-Persistence.md](Chunk-Lifecycle-Streaming-Persistence.md) | Spatial World, координаты и индекс сущностей, chunks, streaming, lifecycle и persistence |
+| Engine.Physics | [Physics.md](Physics.md) | Fixed-point 2D simulation, bodies, colliders, contacts, triggers, joints, queries, broad phase and current 3D limitations |
 | Engine.Networking | [Networking.md](Networking.md) | Transports, sessions, connections, topologies, authority, typed messaging and simulation channels; ECS replication remains separate |
 | Engine.Networking.Replication | [Networking-Replication.md](Networking-Replication.md) | Network identities, ECS entity mapping, replicated component serializers, snapshots, spawn/update/despawn messages and authority-to-client channel |
 | Engine.Localization | [Localization.md](Localization.md) | Locale and translation keys, tables, language/region fallback, formatted strings and integration boundaries |
@@ -31,8 +33,8 @@
 | Подсистема | Документы | Состояние |
 |---|---|---|
 | Engine.ECS | [Обзор](ECS/README.md), [World и компоненты](ECS/World-and-Components.md), [Queries](ECS/Queries.md), [Commands](ECS/Commands.md), [Parallel processing](ECS/Parallel-Processing.md), [State and snapshots](ECS/State-and-Snapshots.md), [Prefabs](ECS/Prefabs.md), [Transforms](ECS/Transforms.md) | Обзор, сущности/компоненты, Query API, отложенные команды, параллельная обработка, состояние, prefab lifecycle и трансформации подготовлены |
-| Engine.Worlds | [World и пространственные сущности](Worlds.md), [Chunk Lifecycle, Streaming и Persistence](Chunk-Lifecycle-Streaming-Persistence.md) | Описаны пространственный World, координаты, чанки, пространственный индекс, три независимых состояния чанка, streaming policy/service и сохранение/восстановление World |
-| Engine.Physics | [Physics API](Physics.md) | Описаны 2D fixed-point физическая симуляция, тела, коллайдеры, формы, контакты, triggers, joints, queries и текущие ограничения 3D-части |
+
+
 | Engine.Input | [Input API](Input.md) | Действия и bindings, обновление состояний, desktop keyboard/mouse, указатель, текстовый ввод, cursor modes и ограничения SilkNet backend |
 
 Существующие материалы не удаляются до проверки и переноса их полезного содержания:

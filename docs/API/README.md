@@ -11,6 +11,7 @@
 | Engine.Core | [Core.md](Core.md) | Игровой цикл, время, системный планировщик, команды, события, ресурсы, детерминизм, Replay, диагностика и математика |
 | Engine.Navigation | [Navigation.md](Navigation.md) | Navigation grids и chunked maps, стоимость клеток, поиск пути, query results и выполнение через Jobs |
 | Engine.Networking | [Networking.md](Networking.md) | Transports, sessions, connections, topologies, authority, typed messaging and simulation channels; ECS replication remains separate |
+| Engine.Networking.Replication | [Networking-Replication.md](Networking-Replication.md) | Network identities, ECS entity mapping, replicated component serializers, snapshots, spawn/update/despawn messages and authority-to-client channel |
 | Engine.Localization | [Localization.md](Localization.md) | Locale and translation keys, tables, language/region fallback, formatted strings and integration boundaries |
 | Engine.Particles | [Particles.md](Particles.md) | Particle model, emitters, deterministic effect simulation, JSON definitions, ECS/Runtime integration and 2D rendering |
 | Engine.AI | [AI.md](AI.md) | ECS-агенты, Behavior Trees, Utility AI, Perception, типизированная память, планирование и диагностика |

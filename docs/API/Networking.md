@@ -19,7 +19,7 @@
 
 Engine.Networking непосредственно зависит от Engine.Core и Engine.Serialization. Проект не зависит от Engine.ECS.
 
-**Репликация ECS — отдельная подсистема.** Она находится в проекте Engine.Networking.Replication и непосредственно зависит от Engine.ECS, Engine.Networking и Engine.Serialization. Базовая NetworkSession сама не обнаруживает ECS-компоненты и не реплицирует состояние сущностей. Описание транспортного API здесь не следует трактовать как описание ReplicationChannel или ReplicatedComponentRegistry.
+**Репликация ECS — отдельная подсистема.** Она находится в проекте Engine.Networking.Replication и непосредственно зависит от Engine.ECS, Engine.Networking и Engine.Serialization. Базовая NetworkSession сама не обнаруживает ECS-компоненты и не реплицирует состояние сущностей. Описание транспортного API здесь не следует трактовать как описание [ReplicationChannel и ReplicatedComponentRegistry](Networking-Replication.md).
 
 ## 2. Endpoints, IDs и пакеты
 
@@ -305,7 +305,7 @@ NetworkMessage<T> переносит PacketId, NetworkChannel и типизир�
 
 ### NetworkMessageChannel
 
-NetworkMessageChannel подключается к событиям NetworkSession.PacketReceived. На одной NetworkSession идентификаторы пакетов являются частью общего прикладного протокола: не переиспользуй PacketId 1 и 2 для пользовательских сообщений, если на той же сессии работают встроенные NetworkCommandChannel или NetworkStateHashChannel.
+NetworkMessageChannel подключается к событиям NetworkSession.PacketReceived. На одной NetworkSession идентификаторы пакетов являются частью общего прикладного протокола: не переиспользуй PacketId 1 и 2, если работают встроенные NetworkCommandChannel или NetworkStateHashChannel, и PacketId 3, если создан [ReplicationChannel](Networking-Replication.md).
 
 Основные операции:
 
@@ -423,5 +423,6 @@ NetworkCommandChannel.Update() и NetworkStateHashChannel.Update() делеги�
 
 - [Serialization API](Serialization.md) — BinarySerializer и SerializationContext для типизированных сетевых сообщений.
 - [Core API](Core.md) — Tick, Replay registry и deterministic state hash.
+- [Networking Replication API](Networking-Replication.md) — сетевые идентификаторы ECS, карта сущностей, реплицируемые компоненты и Spawn/Update/Despawn.
 - [ECS API](ECS/README.md) — ECS World и компоненты; сетевое отображение сущностей находится в отдельном Engine.Networking.Replication.
 - [API README](README.md) — индекс практической API-документации.

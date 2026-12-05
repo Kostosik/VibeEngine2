@@ -228,6 +228,8 @@ WorldPosition position =
 
 `SetPosition` автоматически добавляет `WorldPositionComponent`, если его ещё нет. При перемещении в другой чанк индексная запись переносится. Повторный вызов для той же позиции также восстанавливает отсутствующую запись индекса.
 
+**Особенность dirty tracking:** `GetPosition` и `SetPosition` получают существующий `WorldPositionComponent` через изменяемый `EcsWorld.Get<T>()`. Поэтому даже чтение через `GetPosition` и повторный `SetPosition` с той же координатой отмечают компонент как dirty. Для чтения без побочного эффекта dirty tracking используй `EcsWorld.GetReadOnly<WorldPositionComponent>()`.
+
 `Contains` проверяет наличие компонента позиции в ECS, а не напрямую наличие записи в индексе. `GetPosition` выбрасывает `InvalidOperationException` для несуществующей ECS-сущности и `KeyNotFoundException`, если у сущности нет `WorldPositionComponent`.
 
 Сущность можно уничтожить напрямую через ECS-мир: `SpatialEntityManager` подписан на событие уничтожения сущности и удаляет её индексные записи. Тем не менее для пространственных операций предпочтительно использовать `SpatialEntities.DestroyEntity`.
@@ -268,6 +270,8 @@ foreach (var item in world.Query<Health>(
 ## 7. Синхронизация Transform и пространственной позиции в Runtime
 
 В стандартном `EngineRuntime` зарегистрирована система `SpatialSyncSystem` для фазы `FixedUpdate`. Она читает все `WorldTransform2D`, преобразует fixed-point X/Y в целочисленную `WorldPosition` через округление вниз (`FloorToInt`) и вызывает `SpatialEntities.SetPosition`.
+
+Поскольку `SetPosition` обращается к компоненту через изменяемый `Get<T>()`, такое синхронизирующее обновление отмечает `WorldPositionComponent` как dirty при каждом fixed update для каждой сущности с `WorldTransform2D`, даже если целочисленная позиция не изменилась.
 
 В текущем порядке fixed-систем эта синхронизация выполняется после 2D Transform hierarchy, Physics и `PhysicsTransformSyncSystem`. Поэтому после шага Runtime позиция в пространственном индексе соответствует рассчитанной 2D мировой трансформации.
 

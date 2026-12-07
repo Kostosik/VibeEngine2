@@ -5,7 +5,7 @@
 **Проект:** `Engine.UI/Engine.UI.csproj`  
 **Целевая платформа:** .NET 8
 
-Документ описывает runtime UI toolkit: дерево виджетов, layout, отрисовку, маршрутизацию ввода, фокус, экраны, overlays, контролы и загрузку UI Assets. Редакторское authoring-приложение относится к отдельному проекту `Engine.Editor.UI`.
+Документ описывает runtime UI toolkit: дерево виджетов, layout, отрисовку, маршрутизацию ввода, фокус, экраны, overlays, контролы и загрузку UI Assets. Редакторское authoring-приложение относится к проектам `Engine.Editor` и `Engine.Editor.UI` и не является частью игрового API.
 
 ---
 
@@ -429,7 +429,7 @@ ui.Root.AddChild(menu.Root);
 
 Подробности формата и примеры сохранения см. в [Serialization API — UI asset serialization](Serialization.md#9-ui-asset-serialization).
 
-Редакторское создание, инспекция и визуальное редактирование UI assets относятся к `Engine.Editor` и `Engine.Editor.UI` и не являются частью runtime API `Engine.UI`. Модель документа, commands и converter, а также Canvas Preview и workspace описаны в [Engine.Editor.UI Authoring API](Editor-UI.md).
+Редакторское создание, инспекция и визуальное редактирование UI assets относятся к `Engine.Editor` и `Engine.Editor.UI` и не являются частью runtime API `Engine.UI`. Модель документа, commands и converter, а также Canvas Preview и workspace описаны в [внутренней документации UI authoring редактора](../editor/UI-Authoring.md).
 
 ---
 

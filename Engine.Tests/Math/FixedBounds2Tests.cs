@@ -5,6 +5,24 @@ namespace Engine.Tests.Math;
 public sealed class FixedBounds2Tests
 {
     [Fact]
+    public void Center_DoesNotOverflowForLargeCoordinates()
+    {
+        var bounds = new FixedBounds2(
+            new FixedVector2(
+                Fixed32.FromInt(20_000),
+                Fixed32.FromInt(-30_000)),
+            new FixedVector2(
+                Fixed32.FromInt(30_000),
+                Fixed32.FromInt(-20_000)));
+
+        Assert.Equal(
+            new FixedVector2(
+                Fixed32.FromInt(25_000),
+                Fixed32.FromInt(-25_000)),
+            bounds.Center);
+    }
+
+    [Fact]
     public void Contains_Point()
     {
         var bounds =

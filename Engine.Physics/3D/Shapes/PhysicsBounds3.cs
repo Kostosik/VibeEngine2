@@ -37,7 +37,15 @@ public readonly struct PhysicsBounds3 :
     public bool IsInfinite { get; }
 
     public FixedVector3 Center =>
-        (Min + Max) * Fixed32.FromRatio(1, 2);
+        new(
+            Fixed32.FromRaw(
+                checked((int)(((long)Min.X.RawValue + Max.X.RawValue) >> 1))),
+
+            Fixed32.FromRaw(
+                checked((int)(((long)Min.Y.RawValue + Max.Y.RawValue) >> 1))),
+
+            Fixed32.FromRaw(
+                checked((int)(((long)Min.Z.RawValue + Max.Z.RawValue) >> 1))));
 
     public FixedVector3 Size =>
         Max - Min;

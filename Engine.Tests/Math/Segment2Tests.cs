@@ -6,6 +6,90 @@ namespace Engine.Tests.Math;
 public sealed class Segment2Tests
 {
     [Fact]
+    public void GetClosestPoints_HandlesIntersectingSegments()
+    {
+        var first = new Segment2(
+            Vector2.Zero,
+            new Vector2(4, 0));
+
+        var second = new Segment2(
+            new Vector2(2, -2),
+            new Vector2(2, 2));
+
+        first.GetClosestPoints(
+            second,
+            out var pointOnFirst,
+            out var pointOnSecond);
+
+        Assert.Equal(new Vector2(2, 0), pointOnFirst);
+        Assert.Equal(pointOnFirst, pointOnSecond);
+        Assert.Equal(0.0, first.DistanceSquaredTo(second));
+    }
+
+    [Fact]
+    public void GetClosestPoints_HandlesParallelSegments()
+    {
+        var first = new Segment2(
+            Vector2.Zero,
+            new Vector2(4, 0));
+
+        var second = new Segment2(
+            new Vector2(2, 1),
+            new Vector2(6, 1));
+
+        first.GetClosestPoints(
+            second,
+            out var pointOnFirst,
+            out var pointOnSecond);
+
+        Assert.Equal(new Vector2(4, 0), pointOnFirst);
+        Assert.Equal(new Vector2(4, 1), pointOnSecond);
+        Assert.Equal(1.0, first.DistanceSquaredTo(second));
+    }
+
+    [Fact]
+    public void GetClosestPoints_HandlesCollinearOverlap()
+    {
+        var first = new Segment2(
+            Vector2.Zero,
+            new Vector2(4, 0));
+
+        var second = new Segment2(
+            new Vector2(6, 0),
+            new Vector2(2, 0));
+
+        first.GetClosestPoints(
+            second,
+            out var pointOnFirst,
+            out var pointOnSecond);
+
+        Assert.Equal(new Vector2(2, 0), pointOnFirst);
+        Assert.Equal(pointOnFirst, pointOnSecond);
+        Assert.Equal(0.0, first.DistanceSquaredTo(second));
+    }
+
+    [Fact]
+    public void GetClosestPoints_HandlesDegenerateSegment()
+    {
+        var pointSegment = new Segment2(
+            new Vector2(1, 2),
+            new Vector2(1, 2));
+
+        var segment = new Segment2(
+            new Vector2(0, 0),
+            new Vector2(2, 0));
+
+        pointSegment.GetClosestPoints(
+            segment,
+            out var pointOnFirst,
+            out var pointOnSecond);
+
+        Assert.Equal(new Vector2(1, 2), pointOnFirst);
+        Assert.Equal(new Vector2(1, 0), pointOnSecond);
+        Assert.Equal(4.0, pointSegment.DistanceSquaredTo(segment));
+    }
+
+    [Fact]
     public void LengthMidpointAndBounds_ReturnExpectedValues()
     {
         var segment = new Segment2(

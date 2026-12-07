@@ -97,6 +97,35 @@ public readonly record struct Segment2
         return System.Math.Sqrt(DistanceSquaredTo(point));
     }
 
+    /// <summary>
+    /// Gets the closest points between this segment and another segment.
+    /// For intersecting segments, both points are the intersection point.
+    /// For overlapping segments, both points are the start of the overlap.
+    /// </summary>
+    public void GetClosestPoints(
+        Segment2 other,
+        out Vector2 pointOnThis,
+        out Vector2 pointOnOther)
+    {
+        _ = GetClosestPair(
+            other,
+            out pointOnThis,
+            out pointOnOther);
+    }
+
+    public double DistanceSquaredTo(Segment2 other)
+    {
+        return GetClosestPair(
+            other,
+            out _,
+            out _);
+    }
+
+    public double DistanceTo(Segment2 other)
+    {
+        return System.Math.Sqrt(DistanceSquaredTo(other));
+    }
+
 
     /// <summary>
     /// Calculates the intersection with another segment.
@@ -329,6 +358,119 @@ public readonly record struct Segment2
         return new Segment2(
             TranslatePoint(Start, offset),
             TranslatePoint(End, offset));
+    }
+
+    private double GetClosestPair(
+    Segment2 other,
+    out Vector2 pointOnThis,
+    out Vector2 pointOnOther)
+    {
+        // Handle intersections and collinear overlaps first.
+        var intersectionType = Intersect(
+            other,
+            out var intersectionPoint,
+            out var overlap);
+
+        if (intersectionType == SegmentIntersectionType.Point)
+        {
+            pointOnThis = intersectionPoint;
+            pointOnOther = intersectionPoint;
+            return 0.0;
+        }
+
+        if (intersectionType == SegmentIntersectionType.Overlap)
+        {
+            pointOnThis = overlap.Start;
+            pointOnOther = overlap.Start;
+            return 0.0;
+        }
+
+        var bestDistanceSquared = double.PositiveInfinity;
+        var bestThisAmount = 0.0;
+        var bestOtherAmount = 0.0;
+
+        // First segment endpoints projected onto the second segment.
+        ConsiderClosestCandidate(
+            other,
+            0.0,
+            other.GetClosestAmount(Start),
+            ref bestDistanceSquared,
+            ref bestThisAmount,
+            ref bestOtherAmount);
+
+        ConsiderClosestCandidate(
+            other,
+            1.0,
+            other.GetClosestAmount(End),
+            ref bestDistanceSquared,
+            ref bestThisAmount,
+            ref bestOtherAmount);
+
+        // Second segment endpoints projected onto the first segment.
+        ConsiderClosestCandidate(
+            other,
+            GetClosestAmount(other.Start),
+            0.0,
+            ref bestDistanceSquared,
+            ref bestThisAmount,
+            ref bestOtherAmount);
+
+        ConsiderClosestCandidate(
+            other,
+            GetClosestAmount(other.End),
+            1.0,
+            ref bestDistanceSquared,
+            ref bestThisAmount,
+            ref bestOtherAmount);
+
+        pointOnThis = GetPoint(bestThisAmount);
+        pointOnOther = other.GetPoint(bestOtherAmount);
+
+        return bestDistanceSquared;
+    }
+
+    private void ConsiderClosestCandidate(
+        Segment2 other,
+        double thisAmount,
+        double otherAmount,
+        ref double bestDistanceSquared,
+        ref double bestThisAmount,
+        ref double bestOtherAmount)
+    {
+        var distanceSquared = GetDistanceSquaredAt(
+            other,
+            thisAmount,
+            otherAmount);
+
+        if (distanceSquared >= bestDistanceSquared)
+            return;
+
+        bestDistanceSquared = distanceSquared;
+        bestThisAmount = thisAmount;
+        bestOtherAmount = otherAmount;
+    }
+
+    private double GetDistanceSquaredAt(
+        Segment2 other,
+        double thisAmount,
+        double otherAmount)
+    {
+        var thisX = (double)Start.X +
+                    ((double)End.X - Start.X) * thisAmount;
+
+        var thisY = (double)Start.Y +
+                    ((double)End.Y - Start.Y) * thisAmount;
+
+        var otherX = (double)other.Start.X +
+                     ((double)other.End.X - other.Start.X) * otherAmount;
+
+        var otherY = (double)other.Start.Y +
+                     ((double)other.End.Y - other.Start.Y) * otherAmount;
+
+        var dx = thisX - otherX;
+        var dy = thisY - otherY;
+
+        return dx * dx + dy * dy;
     }
 
     private double GetClosestAmount(Vector2 point)

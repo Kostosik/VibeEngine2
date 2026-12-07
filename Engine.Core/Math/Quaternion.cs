@@ -200,14 +200,21 @@ public readonly record struct Quaternion(
 
         var dot = Dot(start, end);
 
-        // Always choose the shortest rotation path.
-        if (dot < 0.0f)
+        // At 180 degrees both interpolation paths are equally short.
+        // Ignore tiny negative values caused by floating-point error.
+        const float shortestPathDotEpsilon = 1e-7f;
+
+        if (dot < -shortestPathDotEpsilon)
         {
             end = -end;
             dot = -dot;
         }
+        else if (dot < 0.0f)
+        {
+            dot = 0.0f;
+        }
 
-        dot = System.Math.Clamp(dot, -1.0f, 1.0f);
+        dot = System.Math.Clamp(dot, 0.0f, 1.0f);
 
         if (dot > 0.9995f)
         {

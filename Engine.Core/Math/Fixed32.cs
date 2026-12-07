@@ -23,6 +23,11 @@ public readonly struct Fixed32 :
         _raw = raw;
     }
 
+    public static Fixed32 FromRaw(int rawValue)
+    {
+        return new Fixed32(rawValue);
+    }
+
     public static Fixed32 Zero =>
         new(0);
 
@@ -150,12 +155,16 @@ public readonly struct Fixed32 :
             checked(value * (int)Scale));
     }
 
-    public static Fixed32 FromFloat(
-        float value)
+    public static Fixed32 FromFloat(float value)
     {
-        return new(
-            checked((int)MathF.Round(
-                value * Scale)));
+        if (!float.IsFinite(value))
+            throw new ArgumentOutOfRangeException(nameof(value));
+
+        var raw = System.Math.Round(
+            (double)value * Scale,
+            MidpointRounding.AwayFromZero);
+
+        return new Fixed32(checked((int)raw));
     }
 
     public int ToInt()
@@ -188,12 +197,10 @@ public readonly struct Fixed32 :
         Fixed32 left,
         Fixed32 right)
     {
-        var value =
-            (long)left._raw *
-            right._raw;
+        var value = (long)left._raw * right._raw;
 
-        return new(
-            checked((int)(value >> FractionBits)));
+        return new Fixed32(
+            checked((int)DivideRounded(value, Scale)));
     }
 
     public static Fixed32 operator /(
@@ -201,16 +208,12 @@ public readonly struct Fixed32 :
         Fixed32 right)
     {
         if (right._raw == 0)
-        {
             throw new DivideByZeroException();
-        }
 
-        var value =
-            ((long)left._raw << FractionBits) /
-            right._raw;
+        var numerator = (long)left._raw * Scale;
 
-        return new(
-            checked((int)value));
+        return new Fixed32(
+            checked((int)DivideRounded(numerator, right._raw)));
     }
 
     public static Fixed32 operator -(
@@ -392,22 +395,45 @@ public readonly struct Fixed32 :
         return value;
     }
 
-    public static Fixed32 FromRatio(
-    int numerator,
-    int denominator)
+    private static long DivideRounded(
+    long numerator,
+    long denominator)
     {
         if (denominator == 0)
-        {
             throw new DivideByZeroException();
-        }
 
-        var raw =
-            (long)numerator *
-            Scale /
-            denominator;
+        var negative =
+            (numerator < 0) != (denominator < 0);
 
-        return new(
-            checked((int)raw));
+        var absoluteNumerator =
+            numerator < 0 ? -numerator : numerator;
+
+        var absoluteDenominator =
+            denominator < 0 ? -denominator : denominator;
+
+        var quotient =
+            absoluteNumerator / absoluteDenominator;
+
+        var remainder =
+            absoluteNumerator % absoluteDenominator;
+
+        if (remainder * 2 >= absoluteDenominator)
+            quotient++;
+
+        return negative ? -quotient : quotient;
+    }
+
+    public static Fixed32 FromRatio(
+        int numerator,
+        int denominator)
+    {
+        if (denominator == 0)
+            throw new DivideByZeroException();
+
+        var scaledNumerator = (long)numerator * Scale;
+
+        return new Fixed32(
+            checked((int)DivideRounded(scaledNumerator, denominator)));
     }
 
     public int FloorToInt()

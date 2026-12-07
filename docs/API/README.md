@@ -8,7 +8,8 @@
 
 | Подсистема | Документ | Содержание |
 |---|---|---|
-| Engine.Core | [Core.md](Core.md) | Игровой цикл, время, системный планировщик, команды, события, ресурсы, детерминизм, Replay, диагностика и математика |
+| Engine.Core | [Core.md](Core.md) | Игровой цикл, время, системный планировщик, команды, события, ресурсы, детерминизм, Replay, диагностика и базовые коллекции |
+| Engine.Core.Math | [Math.md](Math.md) | Векторы, кватернионы, матрицы, геометрические примитивы 2D/3D и fixed-point математика |
 | Engine.Runtime | [Runtime.md](Runtime.md) | Состав Runtime, встроенные системы, жизненный цикл, EngineGame, Runtime Services и необязательный SceneManager |
 | Engine.Tooling | [Tooling.md](Tooling.md) | Validation, profiling, debug console, entity inspection и debug visualization |
 | Engine.Simulations | [Simulations.md](Simulations.md) | Simulation lifecycle, deterministic state, lockstep, network lockstep и ECS rollback snapshots |

@@ -63,7 +63,6 @@ dotnet test .\VibeEngine2.sln --configuration Release
 
 - [Справочник API](docs/API/README.md) — навигация по документации публичного API, разбитой по подсистемам.
 - [Документация редактора](docs/editor/UI-Authoring.md) — внутренняя реализация UI authoring; не часть игрового API.
-- [Сводное API-руководство](docs/API.md) — прежний объединённый документ; его разделы переносятся в отдельные файлы поэтапно.
 - [AI Guide](docs/AI.md) — подключение AI, агенты, Behavior Trees, Utility AI, восприятие и память.
 - [Архитектура движка](docs/ENGINE.md) — устройство Engine, Runtime и границы ответственности.
 - [Индекс проектов и типов](docs/PROJECT_INDEX.md) — где искать проекты, типы и зависимости.

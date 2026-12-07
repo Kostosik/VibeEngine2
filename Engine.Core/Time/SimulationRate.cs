@@ -13,14 +13,12 @@ public readonly record struct SimulationRate
                 nameof(ticksPerSecond));
         }
 
-        var simulationDelta =
-    Fixed32.FromRatio(1, ticksPerSecond);
-
-        if (simulationDelta == Fixed32.Zero)
+        if (ticksPerSecond > Fixed32.One.RawValue)
         {
             throw new ArgumentOutOfRangeException(
                 nameof(ticksPerSecond),
-                "Simulation rate is too high for Fixed32 time precision.");
+                ticksPerSecond,
+                "Simulation rate exceeds Fixed32 time resolution.");
         }
 
         TicksPerSecond = ticksPerSecond;

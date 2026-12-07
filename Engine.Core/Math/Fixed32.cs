@@ -160,9 +160,9 @@ public readonly struct Fixed32 :
         if (!float.IsFinite(value))
             throw new ArgumentOutOfRangeException(nameof(value));
 
-        var raw = System.Math.Round(
-            (double)value * Scale,
-            MidpointRounding.AwayFromZero);
+        var raw = MathF.Round(
+            value * Scale,
+            MidpointRounding.ToEven);
 
         return new Fixed32(checked((int)raw));
     }
@@ -197,10 +197,12 @@ public readonly struct Fixed32 :
         Fixed32 left,
         Fixed32 right)
     {
-        var value = (long)left._raw * right._raw;
+        var value =
+            (long)left._raw *
+            right._raw;
 
-        return new Fixed32(
-            checked((int)DivideRounded(value, Scale)));
+        return new(
+            checked((int)(value >> FractionBits)));
     }
 
     public static Fixed32 operator /(
@@ -210,10 +212,12 @@ public readonly struct Fixed32 :
         if (right._raw == 0)
             throw new DivideByZeroException();
 
-        var numerator = (long)left._raw * Scale;
+        var value =
+            ((long)left._raw << FractionBits) /
+            right._raw;
 
-        return new Fixed32(
-            checked((int)DivideRounded(numerator, right._raw)));
+        return new(
+            checked((int)value));
     }
 
     public static Fixed32 operator -(
@@ -423,6 +427,60 @@ public readonly struct Fixed32 :
         return negative ? -quotient : quotient;
     }
 
+    internal static Fixed32 SqrtSumSquares(
+    Fixed32 x,
+    Fixed32 y,
+    Fixed32 z = default,
+    Fixed32 w = default)
+    {
+        var squaredSum =
+            SquareRaw(x._raw) +
+            SquareRaw(y._raw) +
+            SquareRaw(z._raw) +
+            SquareRaw(w._raw);
+
+        var result = IntegerSqrtWide(squaredSum);
+
+        return new Fixed32(
+            checked((int)result));
+    }
+
+    private static UInt128 SquareRaw(int raw)
+    {
+        var absolute = (ulong)(
+            raw < 0
+                ? -(long)raw
+                : raw);
+
+        return (UInt128)absolute * absolute;
+    }
+
+    private static UInt128 IntegerSqrtWide(UInt128 value)
+    {
+        UInt128 result = 0;
+        UInt128 bit = (UInt128)1 << 126;
+
+        while (bit > value)
+            bit >>= 2;
+
+        while (bit != 0)
+        {
+            if (value >= result + bit)
+            {
+                value -= result + bit;
+                result = (result >> 1) + bit;
+            }
+            else
+            {
+                result >>= 1;
+            }
+
+            bit >>= 2;
+        }
+
+        return result;
+    }
+
     public static Fixed32 FromRatio(
         int numerator,
         int denominator)
@@ -430,10 +488,13 @@ public readonly struct Fixed32 :
         if (denominator == 0)
             throw new DivideByZeroException();
 
-        var scaledNumerator = (long)numerator * Scale;
+        var raw =
+            (long)numerator *
+            Scale /
+            denominator;
 
-        return new Fixed32(
-            checked((int)DivideRounded(scaledNumerator, denominator)));
+        return new(
+            checked((int)raw));
     }
 
     public int FloorToInt()

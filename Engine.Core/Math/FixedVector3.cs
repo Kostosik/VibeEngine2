@@ -124,7 +124,7 @@ public readonly struct FixedVector3 :
 
     public Fixed32 Length()
     {
-        return Fixed32.Sqrt(LengthSquared());
+        return Fixed32.SqrtSumSquares(X, Y, Z);
     }
 
     public Fixed32 Dot(FixedVector3 other)

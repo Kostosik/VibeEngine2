@@ -85,7 +85,7 @@ public readonly struct FixedQuaternion :
 
     public Fixed32 Length()
     {
-        return Fixed32.Sqrt(LengthSquared());
+        return Fixed32.SqrtSumSquares(X, Y, Z, W);
     }
 
     public FixedQuaternion Normalize()

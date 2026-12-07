@@ -5,6 +5,18 @@ namespace Engine.Tests.Math;
 public sealed class FixedVector2Tests
 {
     [Fact]
+    public void Normalize_PreservesSmallNonZeroVector()
+    {
+        var value = new FixedVector2(
+            Fixed32.FromRaw(1),
+            Fixed32.Zero);
+
+        Assert.Equal(
+            new FixedVector2(Fixed32.One, Fixed32.Zero),
+            value.Normalize());
+    }
+
+    [Fact]
     public void Addition_IsCorrect()
     {
         var first =

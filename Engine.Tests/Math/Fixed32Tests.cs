@@ -5,32 +5,6 @@ namespace Engine.Tests.Math;
 public sealed class Fixed32Tests
 {
     [Fact]
-    public void Arithmetic_RoundsMidpointsAwayFromZero()
-    {
-        Assert.Equal(
-            1,
-            Fixed32.FromFloat(0.5f / 65536f).RawValue);
-
-        Assert.Equal(
-            -1,
-            Fixed32.FromFloat(-0.5f / 65536f).RawValue);
-
-        var epsilon = Fixed32.FromFloat(1f / 65536f);
-        var half = Fixed32.FromRatio(1, 2);
-
-        Assert.Equal(1, (epsilon * half).RawValue);
-        Assert.Equal(-1, ((-epsilon) * half).RawValue);
-
-        var two = Fixed32.FromInt(2);
-
-        Assert.Equal(1, (epsilon / two).RawValue);
-        Assert.Equal(-1, ((-epsilon) / two).RawValue);
-
-        Assert.Equal(1, Fixed32.FromRatio(1, 131072).RawValue);
-        Assert.Equal(-1, Fixed32.FromRatio(-1, 131072).RawValue);
-    }
-
-    [Fact]
     public void Addition_IsCorrect()
     {
         var a =

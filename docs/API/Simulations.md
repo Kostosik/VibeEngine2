@@ -47,8 +47,8 @@ using var simulation = new Simulation(
     commands,
     events);
 
-// Зарегистрируй обработчики команд и deterministic state
-// до запуска симуляции.
+// Настрой обработчики команд и зарегистрируй deterministic state.
+// Состояние обязательно регистрируется до Initialize().
 simulation.Initialize();
 ~~~
 

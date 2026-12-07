@@ -138,7 +138,7 @@ Callbacks конфигурации вызываются до создания с
 2. Создаёт platform window через выбранные backend registries и инициализирует его.
 3. Создаёт файловые AssetSource и ContentCatalog.
 4. Регистрирует стандартные Content loaders: image textures, JSON particle effects, tile sets и tilemaps. Затем вызывает `ConfigureContentLoaders`.
-5. Создаёт файловые `FileAssetSource` и `FileContentCatalog`, затем ContentManager и AudioManager с `OpenALAudioDevice`. Текущие options позволяют выбрать каталог Assets и добавить Content loaders, но не позволяют заменить AssetSource, ContentCatalog или аудиоустройство. Стандартный desktop Host жёстко использует OpenAL; для другой аудиореализации или собственного источника ресурсов нужна собственная композиция сервисов/окна, а не только замена graphics/platform backend.
+5. Создаёт ContentManager и AudioManager с `OpenALAudioDevice`. Текущие options позволяют выбрать каталог Assets и добавить Content loaders, но не позволяют заменить AssetSource, ContentCatalog или аудиоустройство. Стандартный desktop Host жёстко использует OpenAL; для другой аудиореализации или собственного источника ресурсов нужна собственная композиция сервисов/окна, а не только замена graphics/platform backend.
 6. Создаёт InputActionMap, если карта не была передана в options, и строит ActionInput на основе platform input backend.
 7. Создаёт EngineRuntimeServices из graphics device, input, camera, audio, content и карты действий.
 8. Создаёт EngineRuntime и DesktopGameHostContext.

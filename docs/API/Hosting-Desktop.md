@@ -55,6 +55,16 @@ SilkNetDesktopHost.Run(
 
 Низкоуровневые контракты `IPlatformWindow`, `IPlatformGraphicsContext` и реализация Silk.NET описаны отдельно в [Engine.Platform API](Platform.md).
 
+### 1.4. Отдельный контракт Engine.Hosting.IGameHost
+
+В проекте `Engine.Hosting` находится интерфейс `IGameHost` с доступом к `IGraphicsDevice`, `IInputBackend`, `Camera2D` и методом `Run(GameLoop)`. Он не является частью описанной выше стандартной desktop-композиции:
+
+- `DesktopGameHost` и `SilkNetDesktopHost` — статические точки входа, они не реализуют `IGameHost`;
+- `DesktopWindow` реализует `IDesktopWindow`, а не `IGameHost`;
+- `Engine.Runtime` не принимает `IGameHost` и не использует его для запуска игрового цикла.
+
+Поэтому `IGameHost` не требуется игре, которая запускается через `SilkNetDesktopHost` или `DesktopGameHost`. Рассматривать его стоит только при создании собственной host-интеграции; готовой реализации этого интерфейса в стандартном Desktop Host нет.
+
 ---
 
 ## 2. DesktopGameHostOptions
@@ -84,7 +94,7 @@ SilkNetDesktopHost.Run(
 - `ConfigureContentLoaders` добавляет загрузчики до создания ContentManager.
 - `InputActions` позволяет передать заранее настроенную карту действий.
 
-Callbacks конфигурации вызываются до создания соответствующих сервисов.
+Callbacks конфигурации вызываются до создания соответствующих сервисов. При прямом вызове `DesktopGameHost.Run` registries изначально пусты: callback должен зарегистрировать и platform backend, и graphics backend, соответствующие выбранным ключам. `Register` не заменяет существующую запись: повторная регистрация того же `Kind` вызывает `InvalidOperationException`. При запуске через `SilkNetDesktopHost` стандартные SilkNet/OpenGL backend уже зарегистрированы до вызова пользовательского callback, поэтому callback предназначен для добавления других backend, а не переопределения этих же ключей.
 
 ---
 
@@ -128,7 +138,7 @@ Callbacks конфигурации вызываются до создания с
 2. Создаёт platform window через выбранные backend registries и инициализирует его.
 3. Создаёт файловые AssetSource и ContentCatalog.
 4. Регистрирует стандартные Content loaders: image textures, JSON particle effects, tile sets и tilemaps. Затем вызывает `ConfigureContentLoaders`.
-5. Создаёт ContentManager и AudioManager с OpenAL audio device.
+5. Создаёт файловые `FileAssetSource` и `FileContentCatalog`, затем ContentManager и AudioManager с `OpenALAudioDevice`. Текущие options позволяют выбрать каталог Assets и добавить Content loaders, но не позволяют заменить AssetSource, ContentCatalog или аудиоустройство. Стандартный desktop Host жёстко использует OpenAL; для другой аудиореализации или собственного источника ресурсов нужна собственная композиция сервисов/окна, а не только замена graphics/platform backend.
 6. Создаёт InputActionMap, если карта не была передана в options, и строит ActionInput на основе platform input backend.
 7. Создаёт EngineRuntimeServices из graphics device, input, camera, audio, content и карты действий.
 8. Создаёт EngineRuntime и DesktopGameHostContext.

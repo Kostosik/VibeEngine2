@@ -294,7 +294,7 @@ EditorUiDocument restored =
     EditorUiAssetConverter.ConvertToDocument(asset);
 ~~~
 
-Для runtime загрузки используй `UiAssetLoader` или `UiActionRuntime` из [Engine.UI API](UI.md). Converter не создаёт runtime widgets, не разрешает named actions и не загружает текстуры самостоятельно.
+Для runtime загрузки используй `UiAssetLoader` или `UiActionRuntime` из [Engine.UI API](../API/UI.md). Converter не создаёт runtime widgets, не разрешает named actions и не загружает текстуры самостоятельно.
 
 ---
 
@@ -339,4 +339,4 @@ Save service поддерживает `EditorUiDocument`:
 
 Основные проверки находятся в `Engine.Tests/Editor/Authoring` и `Engine.Tests/Editor`: document hierarchy, command undo/redo, converter round-trip, file save/load, viewport transform, hit testing и layout. Это покрывает основные authoring operations, но не заменяет runtime UI tests из `Engine.Tests/UI`.
 
-Связанные документы: [Engine.UI API](UI.md), [Serialization API](Serialization.md), [Core API](../API/Core.md).
+Связанные документы: [Engine.UI API](../API/UI.md), [Serialization API](../API/Serialization.md), [Core API](../API/Core.md).

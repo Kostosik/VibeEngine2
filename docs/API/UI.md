@@ -237,7 +237,7 @@ button.Height = 42.0f;
 - `PushClip(rect)` / `PopClip()`;
 - `PushRotation(pivot, degrees)` / `PopRotation()`.
 
-Родительский и дочерний ZIndex суммируются через LayerOffset. Более высокий ZIndex отрисовывается поверх меньшего; hit testing использует обратный приоритет. Повороты учитываются при отрисовке и при преобразовании координат pointer hit testing.
+Контейнер добавляет собственный ZIndex к LayerOffset для своих draw commands и дочернего поддерева. Непосредственные дети контейнера обходятся при отрисовке по возрастанию ZIndex; hit testing проверяет их в обратном порядке, а при равенстве — более поздний элемент первым. Повороты учитываются при отрисовке и при преобразовании координат pointer hit testing.
 
 `UiTheme` хранит DefaultFont, цвета панели и текста, а также базовые размеры, отступы и цвета кнопок. Если переданная тема не содержит валидный DefaultFont, UiSystem берёт `graphics.Fonts.DefaultFont`.
 
@@ -328,7 +328,7 @@ Overlay слой рисуется над screen root и hit-test проверя�
 
 `UiModal` создаётся с `UiOverlayLayer` и `UiFocusManager`. Он предоставляет ContentHost, SetContent, SetSize, Show и Close. При Show добавляет себя в overlay и, если уже находится в root, вводит focus scope. По умолчанию Escape закрывает modal; это поведение можно отключить через CloseOnEscape.
 
-`UiWindow` — перемещаемый оконный контейнер с заголовком, content, настраиваемым размером и опцией Resizable. Для его жизненного цикла используй Show/Close и методы управления Content согласно конкретной модели приложения.
+`UiWindow` создаётся с `UiOverlayLayer` и заголовком. `Show(position)` добавляет окно в overlay либо обновляет его позицию; `Close()` закрывает его и вызывает Closed. Окно можно перемещать за header, а размер — менять через resize handles, если `Resizable = true`. `SetContent(widget)` задаёт единственный элемент содержимого; доступны `Title`, `Content`, `HeaderHeight`, `MinWidth` и `MinHeight`.
 
 ---
 

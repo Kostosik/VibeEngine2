@@ -13,7 +13,7 @@
 | Engine.Simulations | [Simulations.md](Simulations.md) | Simulation lifecycle, deterministic state, lockstep, network lockstep и ECS rollback snapshots |
 | Engine.UI | [UI.md](UI.md) | Виджеты, layout, rendering, input routing, focus, screens, UI Assets и actions |
 | Engine.Editor.UI | [Editor-UI.md](Editor-UI.md) | UI authoring document, hierarchy/Inspector, undo-redo, canvas preview, transforms, converter и файлы .ui |
-| Desktop Hosting | [Hosting-Desktop.md](Hosting-Desktop.md) | DesktopGameHost, SilkNetDesktopHost, backend registries, контекст приложения и владение ресурсами |
+| Desktop Hosting | [Hosting-Desktop.md](Hosting-Desktop.md) | Практический desktop entry point, EngineGame/IApplication lifecycle, backend registries, состав сервисов и владение ресурсами |
 | Engine.Platform | [Platform.md](Platform.md) | Платформенное окно, graphics context contracts, Silk.NET/GLFW backend и ограничения поддерживаемых context kinds |
 | Engine.ECS | [Обзор](ECS/README.md), [World и компоненты](ECS/World-and-Components.md), [Queries](ECS/Queries.md), [Commands](ECS/Commands.md), [Parallel processing](ECS/Parallel-Processing.md), [State and snapshots](ECS/State-and-Snapshots.md), [Prefabs](ECS/Prefabs.md) | Сущности и компоненты, запросы, command buffer, dirty tracking, параллельная обработка, состояние и snapshots, prefab lifecycle |
 | Engine.Transform | [Transforms](ECS/Transforms.md) | Математические трансформации, fixed-point варианты, композиция TRS и интеграция иерархий с ECS |

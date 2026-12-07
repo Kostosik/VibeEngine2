@@ -106,8 +106,149 @@ public readonly record struct Segment3
         return System.Math.Sqrt(DistanceSquaredTo(point));
     }
 
+    public void GetClosestPoints(
+    Segment3 other,
+    out Vector3 pointOnThis,
+    out Vector3 pointOnOther)
+    {
+        GetClosestAmounts(
+            other,
+            out var thisAmount,
+            out var otherAmount);
 
+        pointOnThis = GetPoint(thisAmount);
+        pointOnOther = other.GetPoint(otherAmount);
+    }
 
+    public double DistanceSquaredTo(Segment3 other)
+    {
+        GetClosestAmounts(
+            other,
+            out var thisAmount,
+            out var otherAmount);
+
+        return GetDistanceSquaredAt(
+            other,
+            thisAmount,
+            otherAmount);
+    }
+
+    public double DistanceTo(Segment3 other)
+    {
+        return System.Math.Sqrt(DistanceSquaredTo(other));
+    }
+
+    private void GetClosestAmounts(
+    Segment3 other,
+    out double thisAmount,
+    out double otherAmount)
+    {
+        if (!IsValid || !other.IsValid)
+            throw new InvalidOperationException("Segment is not initialized.");
+
+        var bestDistanceSquared = double.PositiveInfinity;
+        var bestThisAmount = 0.0;
+        var bestOtherAmount = 0.0;
+
+        // Boundary candidates.
+        ConsiderClosestCandidate(
+            other,
+            0.0,
+            other.GetClosestAmount(Start),
+            ref bestDistanceSquared,
+            ref bestThisAmount,
+            ref bestOtherAmount);
+
+        ConsiderClosestCandidate(
+            other,
+            1.0,
+            other.GetClosestAmount(End),
+            ref bestDistanceSquared,
+            ref bestThisAmount,
+            ref bestOtherAmount);
+
+        ConsiderClosestCandidate(
+            other,
+            GetClosestAmount(other.Start),
+            0.0,
+            ref bestDistanceSquared,
+            ref bestThisAmount,
+            ref bestOtherAmount);
+
+        ConsiderClosestCandidate(
+            other,
+            GetClosestAmount(other.End),
+            1.0,
+            ref bestDistanceSquared,
+            ref bestThisAmount,
+            ref bestOtherAmount);
+
+        // Interior candidate, when it exists within both segments.
+        if (GeometryPredicates.TryGetSegmentClosestParameters(
+                this,
+                other,
+                out var interiorThisAmount,
+                out var interiorOtherAmount))
+        {
+            ConsiderClosestCandidate(
+                other,
+                interiorThisAmount,
+                interiorOtherAmount,
+                ref bestDistanceSquared,
+                ref bestThisAmount,
+                ref bestOtherAmount);
+        }
+
+        thisAmount = bestThisAmount;
+        otherAmount = bestOtherAmount;
+    }
+
+    private void ConsiderClosestCandidate(
+        Segment3 other,
+        double thisAmount,
+        double otherAmount,
+        ref double bestDistanceSquared,
+        ref double bestThisAmount,
+        ref double bestOtherAmount)
+    {
+        var distanceSquared = GetDistanceSquaredAt(
+            other,
+            thisAmount,
+            otherAmount);
+
+        if (distanceSquared >= bestDistanceSquared)
+            return;
+
+        bestDistanceSquared = distanceSquared;
+        bestThisAmount = thisAmount;
+        bestOtherAmount = otherAmount;
+    }
+
+    private double GetDistanceSquaredAt(
+        Segment3 other,
+        double thisAmount,
+        double otherAmount)
+    {
+        var thisX = (double)Start.X +
+                    ((double)End.X - Start.X) * thisAmount;
+        var thisY = (double)Start.Y +
+                    ((double)End.Y - Start.Y) * thisAmount;
+        var thisZ = (double)Start.Z +
+                    ((double)End.Z - Start.Z) * thisAmount;
+
+        var otherX = (double)other.Start.X +
+                     ((double)other.End.X - other.Start.X) * otherAmount;
+        var otherY = (double)other.Start.Y +
+                     ((double)other.End.Y - other.Start.Y) * otherAmount;
+        var otherZ = (double)other.Start.Z +
+                     ((double)other.End.Z - other.Start.Z) * otherAmount;
+
+        var dx = thisX - otherX;
+        var dy = thisY - otherY;
+        var dz = thisZ - otherZ;
+
+        return dx * dx + dy * dy + dz * dz;
+    }
 
     /// <summary>
     /// Calculates the intersection with another segment.

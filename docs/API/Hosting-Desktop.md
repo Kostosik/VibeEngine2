@@ -53,6 +53,8 @@ SilkNetDesktopHost.Run(
 
 `SilkNetDesktopHost` перед запуском регистрирует стандартные `OpenGLDesktopGraphicsBackend` и `SilkNetDesktopPlatformBackend`, а затем вызывает пользовательские callbacks регистрации. Поэтому для стандартного запуска Silk.NET + OpenGL обычно используется именно эта обёртка.
 
+Низкоуровневые контракты `IPlatformWindow`, `IPlatformGraphicsContext` и реализация Silk.NET описаны отдельно в [Engine.Platform API](Platform.md).
+
 ---
 
 ## 2. DesktopGameHostOptions
@@ -135,6 +137,8 @@ Callbacks конфигурации вызываются до создания с
 11. Инициализирует GameLoop и запускает platform window.
 
 Graphics device создаётся на этапе загрузки окна. DesktopWindow начинает и завершает графический кадр вокруг вызова `GameLoop.Render()`.
+
+**Ограничение текущей SilkNet-конфигурации:** `SilkNetDesktopPlatformBackend` объявляет `GraphicsContextKind.None` поддерживаемым, но `SilkNetGraphicsContextFactory` создаёт только OpenGL context. Поскольку `DesktopWindow` всегда вызывает эту фабрику при загрузке, режим `None` через стандартный Desktop Host сейчас не работает. Используй согласованную конфигурацию SilkNet + OpenGL.
 
 ---
 

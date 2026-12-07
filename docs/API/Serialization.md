@@ -19,7 +19,7 @@ Engine.Serialization предоставляет явные сериализат�
 | **Engine.Serialization.Content** | Binary Content loader и JSON-сериализаторы ресурсов |
 | **Engine.Serialization.UI** | Сериализация UiAsset |
 
-Сериализаторы работают с моделями данных соответствующих подсистем. Например, Engine.ECS предоставляет EcsWorldState, а файловый формат и registry его компонентов находятся в Engine.Serialization.
+Сериализаторы работают с моделями данных соответствующих подсистем. Например, Engine.ECS предоставляет EcsWorldState, а файловый формат и registry его компонентов находятся в Engine.Serialization. UI runtime model и layout описаны в [Engine.UI API](UI.md); этот документ охватывает только бинарный формат UiAsset.
 
 ## 2. Базовый бинарный контракт
 
@@ -368,6 +368,8 @@ BinaryContentImporter<T> и BinaryContentLoader<T> связывают IBinarySer
 
 ## 9. UI asset serialization
 
+Подробности runtime-дерева виджетов, UiAssetLoader, UiActionRuntime и интеграции с игровым циклом приведены в [Engine.UI API](UI.md).
+
 UiAssetSerializer реализует IBinarySerializer<UiAsset>. Он сохраняет имя ассета, размер canvas, иерархию элементов, layout и свойства элементов UI.
 
 Текущая версия структуры UiAsset.CurrentVersion равна 9. Serializer записывает текущую версию и читает версии от 1 до текущей, применяя defaults для полей, добавленных в последующих версиях. Неизвестная или более новая версия отвергается.
@@ -427,4 +429,4 @@ UiAsset loaded = UiAssetFileSerializer.Load(
 
 Тесты охватывают бинарный round-trip, неверные версии/длины, превышение лимитов, trailing bytes, файловую замену, ECS component registration, Game Save и миграции, World/chunk round-trip, prefab и UI asset serialization. Этот перечень описывает расположение существующих проверок, а не утверждение о покрытии всех возможных форматов и пользовательских схем.
 
-Связанные документы: [Content API](Content.md), [ECS State and Snapshots](ECS/State-and-Snapshots.md), [ECS Prefabs](ECS/Prefabs.md), [Worlds API](Worlds.md), [Chunk Lifecycle, Streaming и Persistence](Chunk-Lifecycle-Streaming-Persistence.md).
+Связанные документы: [Engine.UI API](UI.md), [Content API](Content.md), [ECS State and Snapshots](ECS/State-and-Snapshots.md), [ECS Prefabs](ECS/Prefabs.md), [Worlds API](Worlds.md), [Chunk Lifecycle, Streaming и Persistence](Chunk-Lifecycle-Streaming-Persistence.md).

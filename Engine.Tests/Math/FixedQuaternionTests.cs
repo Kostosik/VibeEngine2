@@ -9,6 +9,26 @@ public sealed class FixedQuaternionTests
         Fixed32.FromFloat(0.002f);
 
     [Fact]
+    public void Inverse_PreservesSmallNonZeroQuaternion()
+    {
+        var value = new FixedQuaternion(
+            Fixed32.FromRaw(3),
+            Fixed32.Zero,
+            Fixed32.Zero,
+            Fixed32.Zero);
+
+        var inverse = value.Inverse();
+
+        Assert.Equal(
+            Fixed32.FromRaw(-1_431_655_765),
+            inverse.X);
+
+        Assert.Equal(
+            FixedQuaternion.Identity,
+            value * inverse);
+    }
+
+    [Fact]
     public void Identity_IsCorrect()
     {
         var value = FixedQuaternion.Identity;

@@ -5,6 +5,19 @@ namespace Engine.Tests.Math;
 public sealed class FixedVector2Tests
 {
     [Fact]
+    public void Distance_PreservesSmallNonZeroDifference()
+    {
+        var first = FixedVector2.Zero;
+        var second = new FixedVector2(
+            Fixed32.FromRaw(1),
+            Fixed32.Zero);
+
+        Assert.Equal(
+            Fixed32.FromRaw(1),
+            FixedVector2.Distance(first, second));
+    }
+
+    [Fact]
     public void Normalize_PreservesSmallNonZeroVector()
     {
         var value = new FixedVector2(

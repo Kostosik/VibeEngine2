@@ -105,12 +105,39 @@ public readonly struct FixedQuaternion :
 
     public FixedQuaternion Inverse()
     {
-        var lengthSquared = LengthSquared();
+        var squaredMagnitude =
+            (Int128)X.RawValue * X.RawValue +
+            (Int128)Y.RawValue * Y.RawValue +
+            (Int128)Z.RawValue * Z.RawValue +
+            (Int128)W.RawValue * W.RawValue;
 
-        if (lengthSquared == Fixed32.Zero)
+        if (squaredMagnitude == 0)
             return Identity;
 
-        return Conjugate() / lengthSquared;
+        return new FixedQuaternion(
+            GetInverseComponent(X.RawValue, true, squaredMagnitude),
+            GetInverseComponent(Y.RawValue, true, squaredMagnitude),
+            GetInverseComponent(Z.RawValue, true, squaredMagnitude),
+            GetInverseComponent(W.RawValue, false, squaredMagnitude));
+    }
+
+    private static Fixed32 GetInverseComponent(
+        int componentRaw,
+        bool negate,
+        Int128 squaredMagnitude)
+    {
+        const long scaleSquared = 1L << 32;
+
+        var component = (Int128)componentRaw;
+
+        if (negate)
+            component = -component;
+
+        var numerator = component * scaleSquared;
+        var inverseRaw = numerator / squaredMagnitude;
+
+        return Fixed32.FromRaw(
+            checked((int)inverseRaw));
     }
 
     public Fixed32 Dot(FixedQuaternion other)

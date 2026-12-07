@@ -163,7 +163,7 @@ public readonly struct FixedVector3 :
         FixedVector3 left,
         FixedVector3 right)
     {
-        return Fixed32.Sqrt(DistanceSquared(left, right));
+        return (left - right).Length();
     }
 
     public static FixedVector3 Lerp(

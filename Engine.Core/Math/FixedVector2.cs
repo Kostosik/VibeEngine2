@@ -148,10 +148,7 @@ public readonly struct FixedVector2 :
         FixedVector2 left,
         FixedVector2 right)
     {
-        return Fixed32.Sqrt(
-            DistanceSquared(
-                left,
-                right));
+        return (left - right).Length();
     }
 
     public FixedVector2 Normalize()

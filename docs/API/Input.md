@@ -430,4 +430,4 @@ context.Cursor.SetMode(PointerMode.Normal);
 
 Проверки общего action input находятся в `Engine.Tests/Input/ActionInputTests.cs` и `InputActionMapTests.cs`: переходы состояний, несколько bindings, выбор максимального значения по модулю и изменение карты. Эти тесты используют искусственный backend. Отдельных автоматических тестов `SilkNetInputBackend`, pointer/text events и `SilkNetCursorService` в текущем наборе тестов нет; их поведение описано по реализации платформенного backend.
 
-Связанные документы: [Core API: игровой цикл](Core.md), [Camera API](Camera.md), [UI API](../API.md#15-ui), [EngineRuntime и Runtime services](Core.md).
+Связанные документы: [Core API: игровой цикл](Core.md), [Engine.Runtime API](Runtime.md), [Desktop Hosting API](Hosting-Desktop.md), [Platform API](Platform.md), [Camera API](Camera.md), [UI API](../API.md#15-ui).

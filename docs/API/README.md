@@ -9,6 +9,8 @@
 | Подсистема | Документ | Содержание |
 |---|---|---|
 | Engine.Core | [Core.md](Core.md) | Игровой цикл, время, системный планировщик, команды, события, ресурсы, детерминизм, Replay, диагностика и математика |
+| Engine.Runtime | [Runtime.md](Runtime.md) | Состав Runtime, встроенные системы, жизненный цикл, EngineGame, Runtime Services и необязательный SceneManager |
+| Desktop Hosting | [Hosting-Desktop.md](Hosting-Desktop.md) | DesktopGameHost, SilkNetDesktopHost, backend registries, контекст приложения и владение ресурсами |
 | Engine.ECS | [Обзор](ECS/README.md), [World и компоненты](ECS/World-and-Components.md), [Queries](ECS/Queries.md), [Commands](ECS/Commands.md), [Parallel processing](ECS/Parallel-Processing.md), [State and snapshots](ECS/State-and-Snapshots.md), [Prefabs](ECS/Prefabs.md), [Transforms](ECS/Transforms.md) | Сущности и компоненты, запросы, command buffer, dirty tracking, параллельная обработка, состояние и snapshots, prefab lifecycle и трансформации |
 | Engine.Navigation | [Navigation.md](Navigation.md) | Navigation grids и chunked maps, стоимость клеток, поиск пути, query results и выполнение через Jobs |
 | Engine.Worlds | [Worlds.md](Worlds.md), [Chunk-Lifecycle-Streaming-Persistence.md](Chunk-Lifecycle-Streaming-Persistence.md) | Spatial World, координаты и индекс сущностей, chunks, streaming, lifecycle и persistence |

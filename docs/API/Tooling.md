@@ -178,6 +178,8 @@ Namespace: `Engine.Tooling.Debugging`; модели сообщений и ист
 | `IDebugCommand` | Контракт пользовательской debug-команды |
 | `DebugCommandResult` | Результат выполнения команды |
 | `DebugConsole` | Исполнение команд, история, сообщения и output sinks |
+| `EngineConsole` | Упрощённая facade для выполнения команд и записи сообщений; Runtime использует вариант, перенаправляющий вызовы в DebugConsole |
+| `ConsoleMessage`, `ConsoleHistory` | Модель сообщения и ограниченная история команд |
 | `DebugConsoleOverlay` | Необязательная экранная консоль на базе text input и graphics |
 | `IConsoleSink` | Приёмник сообщений консоли |
 | `SystemConsoleSink` | Вывод сообщений в системную консоль |
@@ -218,7 +220,7 @@ var result = runtime.Console?.Execute("game.status");
 
 `DebugConsole.Execute` возвращает `DebugCommandResult`. Исключение, выброшенное пользовательской командой, преобразуется в неуспешный результат и сообщение консоли.
 
-DebugConsole хранит ограниченный буфер сообщений (по умолчанию 5000) и историю команд (по умолчанию 100). Sink получает каждое новое сообщение; стандартный `SystemConsoleSink` выводит его в `System.Console`.
+DebugConsole хранит ограниченный буфер сообщений (по умолчанию 5000) и историю команд (по умолчанию 100). `ConsoleMessage` содержит UTC timestamp, уровень, текст, необязательный code и exception. Sink получает каждое новое сообщение; стандартный `SystemConsoleSink` выводит его в `System.Console`. `EngineConsole` предоставляет аналогичные операции записи и выполнения и может работать как самостоятельная консоль с registry либо перенаправлять вызовы в существующий `DebugConsole`.
 
 ### 4.2. Встроенные команды Runtime
 

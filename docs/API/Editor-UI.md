@@ -135,7 +135,7 @@ Root нельзя использовать как дочерний элемен�
 position = parentSize * Anchor + Offset - Size * Anchor
 ```
 
-Конструктор проверяет диапазон anchor, неотрицательный Size и конечный RotationDegrees. Для сериализации/конвертации runtime `UiAnchor` выполняет дополнительную проверку своих координат.
+Конструктор проверяет границы anchor, неотрицательный Size и конечный RotationDegrees, но сам по себе не гарантирует конечность Anchor/Offset/Size (например, NaN в отдельных полях может пройти эти проверки). При конвертации в runtime `UiAsset` типы `UiAnchor` и `UiAssetLayout` проверяют конечность координат, Offset и Size, поэтому некорректные значения будут отвергнуты на границе конвертации/сохранения. Inspector нормализует часть числовых полей, но Offset X/Y преобразуются напрямую.
 
 ### 4.2. Layout commands
 
@@ -240,7 +240,7 @@ Runtime UI asset loader поддерживает Action для Expander, и conv
 - smart alignment guides;
 - middle-button panning и wheel zoom.
 
-SnapToGrid включён по умолчанию. Grid step по умолчанию 20 UI units; минимальный шаг — 1. Размер элемента при resize ограничен минимумом 1 unit.
+SnapToGrid включён по умолчанию для перемещения и resize. Grid step по умолчанию 20 UI units; минимальный шаг — 1. Вращение не привязывается к grid. Размер элемента при resize ограничен минимумом 1 unit.
 
 Hit tester:
 - игнорирует невидимые элементы;

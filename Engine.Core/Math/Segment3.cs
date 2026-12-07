@@ -114,6 +114,7 @@ public readonly record struct Segment3
     /// Collinear overlapping segments return Overlap.
     /// The overlap follows this segment's direction.
     /// </summary>
+
     public SegmentIntersectionType Intersect(
         Segment3 other,
         out Vector3 point,
@@ -125,193 +126,161 @@ public readonly record struct Segment3
         if (!IsValid || !other.IsValid)
             throw new InvalidOperationException("Segment is not initialized.");
 
-        var ux = (double)End.X - Start.X;
-        var uy = (double)End.Y - Start.Y;
-        var uz = (double)End.Z - Start.Z;
-
-        var vx = (double)other.End.X - other.Start.X;
-        var vy = (double)other.End.Y - other.Start.Y;
-        var vz = (double)other.End.Z - other.Start.Z;
-
-        var uu = Dot(ux, uy, uz, ux, uy, uz);
-        var vv = Dot(vx, vy, vz, vx, vy, vz);
-
-        // Both segments are points.
-        if (uu == 0.0 && vv == 0.0)
+        if (IsDegenerate)
         {
-            if (Start != other.Start)
+            if (!GeometryPredicates.IsPointOnSegment(Start, other))
                 return SegmentIntersectionType.None;
 
             point = Start;
             return SegmentIntersectionType.Point;
         }
 
-        // This segment is a point.
-        if (uu == 0.0)
+        if (other.IsDegenerate)
         {
-            if (!IsPointOnSegment(Start, other))
-                return SegmentIntersectionType.None;
-
-            point = Start;
-            return SegmentIntersectionType.Point;
-        }
-
-        // The other segment is a point.
-        if (vv == 0.0)
-        {
-            if (!IsPointOnSegment(other.Start, this))
+            if (!GeometryPredicates.IsPointOnSegment(other.Start, this))
                 return SegmentIntersectionType.None;
 
             point = other.Start;
             return SegmentIntersectionType.Point;
         }
 
-        var rx = (double)other.Start.X - Start.X;
-        var ry = (double)other.Start.Y - Start.Y;
-        var rz = (double)other.Start.Z - Start.Z;
-
-        Cross(
-            ux, uy, uz,
-            vx, vy, vz,
-            out var nx, out var ny, out var nz);
-
-        var normalSquared = Dot(nx, ny, nz, nx, ny, nz);
-
-        if (normalSquared != 0.0)
+        if (GeometryPredicates.AreParallel(this, other))
         {
-            // Non-parallel lines must be coplanar to intersect.
-            if (Dot(rx, ry, rz, nx, ny, nz) != 0.0)
+            if (!GeometryPredicates.AreCollinear(other.Start, this))
                 return SegmentIntersectionType.None;
 
-            Cross(
-                rx, ry, rz,
-                vx, vy, vz,
-                out var firstCrossX,
-                out var firstCrossY,
-                out var firstCrossZ);
+            return IntersectCollinear(
+                other,
+                out point,
+                out overlap);
+        }
 
-            Cross(
-                rx, ry, rz,
-                ux, uy, uz,
-                out var secondCrossX,
-                out var secondCrossY,
-                out var secondCrossZ);
-
-            var firstAmount =
-                Dot(firstCrossX, firstCrossY, firstCrossZ,
-                    nx, ny, nz) / normalSquared;
-
-            var secondAmount =
-                Dot(secondCrossX, secondCrossY, secondCrossZ,
-                    nx, ny, nz) / normalSquared;
-
-            if (firstAmount < 0.0 || firstAmount > 1.0 ||
-                secondAmount < 0.0 || secondAmount > 1.0)
-            {
-                return SegmentIntersectionType.None;
-            }
-
-            point = GetPoint(firstAmount);
+        // Preserve exact shared endpoint coordinates.
+        if (GeometryPredicates.IsPointOnSegment(other.Start, this))
+        {
+            point = other.Start;
             return SegmentIntersectionType.Point;
         }
 
-        // Parallel segments: check collinearity.
-        Cross(
-            rx, ry, rz,
-            ux, uy, uz,
-            out var collinearX,
-            out var collinearY,
-            out var collinearZ);
+        if (GeometryPredicates.IsPointOnSegment(other.End, this))
+        {
+            point = other.End;
+            return SegmentIntersectionType.Point;
+        }
 
-        if (collinearX != 0.0 ||
-            collinearY != 0.0 ||
-            collinearZ != 0.0)
+        if (GeometryPredicates.IsPointOnSegment(Start, other))
+        {
+            point = Start;
+            return SegmentIntersectionType.Point;
+        }
+
+        if (GeometryPredicates.IsPointOnSegment(End, other))
+        {
+            point = End;
+            return SegmentIntersectionType.Point;
+        }
+
+        if (!GeometryPredicates.TryGetSegmentIntersectionParameters(
+                this, other, out var firstAmount, out _))
         {
             return SegmentIntersectionType.None;
         }
 
-        // Project the other segment onto this segment.
-        var otherEndX = (double)other.End.X - Start.X;
-        var otherEndY = (double)other.End.Y - Start.Y;
-        var otherEndZ = (double)other.End.Z - Start.Z;
+        point = GetPoint(firstAmount);
+        return SegmentIntersectionType.Point;
+    }
 
-        var t0 = Dot(rx, ry, rz, ux, uy, uz) / uu;
-        var t1 = Dot(otherEndX, otherEndY, otherEndZ,
-                     ux, uy, uz) / uu;
+    private SegmentIntersectionType IntersectCollinear(
+        Segment3 other,
+        out Vector3 point,
+        out Segment3 overlap)
+    {
+        point = default;
+        overlap = default;
 
-        var overlapStart = System.Math.Max(
-            0.0,
-            System.Math.Min(t0, t1));
+        var dx = System.Math.Abs((double)End.X - Start.X);
+        var dy = System.Math.Abs((double)End.Y - Start.Y);
+        var dz = System.Math.Abs((double)End.Z - Start.Z);
 
-        var overlapEnd = System.Math.Min(
-            1.0,
-            System.Math.Max(t0, t1));
+        var axis = dx >= dy && dx >= dz
+            ? 0
+            : dy >= dz
+                ? 1
+                : 2;
 
-        if (overlapStart > overlapEnd)
+        var firstStart = GetProjection(Start, axis);
+        var firstEnd = GetProjection(End, axis);
+        var secondStart = GetProjection(other.Start, axis);
+        var secondEnd = GetProjection(other.End, axis);
+
+        var minimum = System.Math.Max(
+            System.Math.Min(firstStart, firstEnd),
+            System.Math.Min(secondStart, secondEnd));
+
+        var maximum = System.Math.Min(
+            System.Math.Max(firstStart, firstEnd),
+            System.Math.Max(secondStart, secondEnd));
+
+        if (minimum > maximum)
             return SegmentIntersectionType.None;
 
-        if (overlapStart == overlapEnd)
+        var minimumPoint = GetEndpointAtProjection(
+            this, other, axis, minimum);
+
+        if (minimum == maximum)
         {
-            point = GetPoint(overlapStart);
+            point = minimumPoint;
             return SegmentIntersectionType.Point;
         }
 
-        overlap = new Segment3(
-            GetPoint(overlapStart),
-            GetPoint(overlapEnd));
+        var maximumPoint = GetEndpointAtProjection(
+            this, other, axis, maximum);
+
+        overlap = firstStart < firstEnd
+            ? new Segment3(minimumPoint, maximumPoint)
+            : new Segment3(maximumPoint, minimumPoint);
 
         return SegmentIntersectionType.Overlap;
     }
+
+    private static float GetProjection(Vector3 point, int axis)
+    {
+        return axis switch
+        {
+            0 => point.X,
+            1 => point.Y,
+            _ => point.Z
+        };
+    }
+
+    private static Vector3 GetEndpointAtProjection(
+        Segment3 first,
+        Segment3 second,
+        int axis,
+        float projection)
+    {
+        if (GetProjection(first.Start, axis) == projection)
+            return first.Start;
+
+        if (GetProjection(first.End, axis) == projection)
+            return first.End;
+
+        if (GetProjection(second.Start, axis) == projection)
+            return second.Start;
+
+        if (GetProjection(second.End, axis) == projection)
+            return second.End;
+
+        throw new InvalidOperationException(
+            "Collinear overlap endpoint could not be resolved.");
+    }
+
 
     public bool Intersects(Segment3 other)
     {
         return Intersect(other, out _, out _) !=
                SegmentIntersectionType.None;
     }
-
-    private static bool IsPointOnSegment(
-        Vector3 point,
-        Segment3 segment)
-    {
-        var dx = (double)segment.End.X - segment.Start.X;
-        var dy = (double)segment.End.Y - segment.Start.Y;
-        var dz = (double)segment.End.Z - segment.Start.Z;
-
-        var px = (double)point.X - segment.Start.X;
-        var py = (double)point.Y - segment.Start.Y;
-        var pz = (double)point.Z - segment.Start.Z;
-
-        Cross(
-            px, py, pz,
-            dx, dy, dz,
-            out var cx, out var cy, out var cz);
-
-        if (cx != 0.0 || cy != 0.0 || cz != 0.0)
-            return false;
-
-        var dot = Dot(px, py, pz, dx, dy, dz);
-        var lengthSquared = Dot(dx, dy, dz, dx, dy, dz);
-
-        return dot >= 0.0 && dot <= lengthSquared;
-    }
-
-    private static double Dot(
-        double ax, double ay, double az,
-        double bx, double by, double bz)
-    {
-        return ax * bx + ay * by + az * bz;
-    }
-
-    private static void Cross(
-        double ax, double ay, double az,
-        double bx, double by, double bz,
-        out double x, out double y, out double z)
-    {
-        x = ay * bz - az * by;
-        y = az * bx - ax * bz;
-        z = ax * by - ay * bx;
-    }
-
 
     /// <summary>
     /// Returns true when the segment intersects or touches the sphere.

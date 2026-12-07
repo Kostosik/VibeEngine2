@@ -86,6 +86,44 @@ public sealed class Segment2Tests
             overlap);
     }
 
+
+    [Fact]
+    public void Intersect_RecognizesSharedEndpointWithNonSimpleCoordinates()
+    {
+        var shared = new Vector2(-4.8f, -6.8f);
+
+        var first = new Segment2(
+            new Vector2(0.1f, -2.4f),
+            shared);
+
+        var second = new Segment2(
+            new Vector2(-7.1f, 2.2f),
+            shared);
+
+        Assert.Equal(
+            SegmentIntersectionType.Point,
+            first.Intersect(second, out var point, out _));
+
+        Assert.Equal(shared, point);
+    }
+
+    [Fact]
+    public void Intersect_DistinguishesParallelSegmentsAtSubnormalSeparation()
+    {
+        var first = new Segment2(
+            Vector2.Zero,
+            new Vector2(4, 0));
+
+        var second = new Segment2(
+            new Vector2(1, float.Epsilon),
+            new Vector2(3, float.Epsilon));
+
+        Assert.Equal(
+            SegmentIntersectionType.None,
+            first.Intersect(second, out _, out _));
+    }
+
+
     [Fact]
     public void Intersect_HandlesTouchingDisjointAndDegenerateSegments()
     {

@@ -104,6 +104,44 @@ public sealed class Segment3Tests
             overlap);
     }
 
+
+    [Fact]
+    public void Intersect_RecognizesSharedEndpointWithNonSimpleCoordinates()
+    {
+        var shared = new Vector3(4.3f, 3.4f, 3.6f);
+
+        var first = new Segment3(
+            new Vector3(0.6f, 1.2f, -9.8f),
+            shared);
+
+        var second = new Segment3(
+            new Vector3(0.2f, -4.8f, -1.1f),
+            shared);
+
+        Assert.Equal(
+            SegmentIntersectionType.Point,
+            first.Intersect(second, out var point, out _));
+
+        Assert.Equal(shared, point);
+    }
+
+    [Fact]
+    public void Intersect_RejectsNearlyCoplanarButDistinctSegments()
+    {
+        var first = new Segment3(
+            Vector3.Zero,
+            new Vector3(4, 0, 0));
+
+        var second = new Segment3(
+            new Vector3(2, -2, float.Epsilon),
+            new Vector3(2, 2, float.Epsilon));
+
+        Assert.Equal(
+            SegmentIntersectionType.None,
+            first.Intersect(second, out _, out _));
+    }
+
+
     [Fact]
     public void Intersect_HandlesTouchingAndDegenerateSegments()
     {

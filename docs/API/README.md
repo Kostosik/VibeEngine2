@@ -11,6 +11,7 @@
 | Engine.Core | [Core.md](Core.md) | Игровой цикл, время, системный планировщик, команды, события, ресурсы, детерминизм, Replay, диагностика и математика |
 | Engine.Runtime | [Runtime.md](Runtime.md) | Состав Runtime, встроенные системы, жизненный цикл, EngineGame, Runtime Services и необязательный SceneManager |
 | Engine.UI | [UI.md](UI.md) | Виджеты, layout, rendering, input routing, focus, screens, UI Assets и actions |
+| Engine.Editor.UI | [Editor-UI.md](Editor-UI.md) | UI authoring document, hierarchy/Inspector, undo-redo, canvas preview, transforms, converter и файлы .ui |
 | Desktop Hosting | [Hosting-Desktop.md](Hosting-Desktop.md) | DesktopGameHost, SilkNetDesktopHost, backend registries, контекст приложения и владение ресурсами |
 | Engine.Platform | [Platform.md](Platform.md) | Платформенное окно, graphics context contracts, Silk.NET/GLFW backend и ограничения поддерживаемых context kinds |
 | Engine.ECS | [Обзор](ECS/README.md), [World и компоненты](ECS/World-and-Components.md), [Queries](ECS/Queries.md), [Commands](ECS/Commands.md), [Parallel processing](ECS/Parallel-Processing.md), [State and snapshots](ECS/State-and-Snapshots.md), [Prefabs](ECS/Prefabs.md), [Transforms](ECS/Transforms.md) | Сущности и компоненты, запросы, command buffer, dirty tracking, параллельная обработка, состояние и snapshots, prefab lifecycle и трансформации |

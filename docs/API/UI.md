@@ -429,7 +429,7 @@ ui.Root.AddChild(menu.Root);
 
 Подробности формата и примеры сохранения см. в [Serialization API — UI asset serialization](Serialization.md#9-ui-asset-serialization).
 
-Редакторское создание, инспекция и визуальное редактирование UI assets относятся к `Engine.Editor.UI` и не являются частью runtime API `Engine.UI`.
+Редакторское создание, инспекция и визуальное редактирование UI assets относятся к `Engine.Editor` и `Engine.Editor.UI` и не являются частью runtime API `Engine.UI`. Модель документа, commands и converter, а также Canvas Preview и workspace описаны в [Engine.Editor.UI Authoring API](Editor-UI.md).
 
 ---
 

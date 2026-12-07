@@ -304,5 +304,8 @@ scenes.Start(new MainMenuScene());
 | Приложение имеет собственный жизненный цикл и само решает, когда обновлять Simulation | Реализовать `IApplication` и управлять Runtime вручную |
 | Нужны ECS/Simulation без графики и сервисов Host | Создать headless Runtime с `ToolingEnabled = false` |
 | Нужны переходы между сценами | Подключить `SceneManager<TContext>` явно |
+| Нужен retained-mode UI | Создать `UiSystem` и явно обновлять/отрисовывать его из приложения |
+
+`Engine.UI` — отдельная подсистема. Runtime не создаёт `UiSystem`, не управляет его layout/input/render lifecycle и не освобождает UI assets автоматически. Интеграция описана в [Engine.UI API](UI.md).
 
 Core-контракты `IApplication`, `GameLoop`, Scheduler и Simulation описаны в [Core API](Core.md). Стандартная desktop-композиция и способы запуска представлены в [Desktop Hosting API](Hosting-Desktop.md).

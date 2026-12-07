@@ -10,6 +10,7 @@
 |---|---|---|
 | Engine.Core | [Core.md](Core.md) | Игровой цикл, время, системный планировщик, команды, события, ресурсы, детерминизм, Replay, диагностика и математика |
 | Engine.Runtime | [Runtime.md](Runtime.md) | Состав Runtime, встроенные системы, жизненный цикл, EngineGame, Runtime Services и необязательный SceneManager |
+| Engine.Simulations | [Simulations.md](Simulations.md) | Simulation lifecycle, deterministic state, lockstep, network lockstep и ECS rollback snapshots |
 | Engine.UI | [UI.md](UI.md) | Виджеты, layout, rendering, input routing, focus, screens, UI Assets и actions |
 | Engine.Editor.UI | [Editor-UI.md](Editor-UI.md) | UI authoring document, hierarchy/Inspector, undo-redo, canvas preview, transforms, converter и файлы .ui |
 | Desktop Hosting | [Hosting-Desktop.md](Hosting-Desktop.md) | DesktopGameHost, SilkNetDesktopHost, backend registries, контекст приложения и владение ресурсами |

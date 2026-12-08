@@ -6,6 +6,19 @@ namespace Engine.Tests.Math;
 public sealed class FixedVector3Tests
 {
     [Fact]
+    public void Distance_PreservesSmallNonZeroDifference()
+    {
+        var second = new FixedVector3(
+            Fixed32.FromRaw(1),
+            Fixed32.Zero,
+            Fixed32.Zero);
+
+        Assert.Equal(
+            Fixed32.FromRaw(1),
+            FixedVector3.Distance(FixedVector3.Zero, second));
+    }
+
+    [Fact]
     public void Addition_IsCorrect()
     {
         var first = new FixedVector3(

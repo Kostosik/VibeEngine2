@@ -127,10 +127,8 @@ public sealed class Camera3D
         _rotation.Transform(Vector3.UnitX);
 
     public Matrix4x4 ViewMatrix =>
-        Matrix4x4.CreateLookAt(
-            _position,
-            _position + Forward,
-            Up);
+        Matrix4x4.CreateTranslation(-_position) *
+        Matrix4x4.CreateRotation(_rotation.Conjugate());
 
     public Matrix4x4 ProjectionMatrix =>
         Matrix4x4.CreatePerspectiveFieldOfView(

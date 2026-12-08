@@ -6,6 +6,72 @@ namespace Engine.Tests.Math;
 public sealed class Matrix3x2Tests
 {
     [Fact]
+    public void Multiply_UsesDoubleIntermediatesForLargeCancellation()
+    {
+        var first = new Matrix3x2(
+            float.MaxValue, float.MaxValue,
+            0, 1,
+            float.MaxValue, float.MaxValue);
+
+        var second = new Matrix3x2(
+            2, 0,
+            -2, 0,
+            10, 20);
+
+        var result = first * second;
+
+        Assert.Equal(
+            new Matrix3x2(0, 0, -2, 0, 10, 20),
+            result);
+    }
+
+    [Fact]
+    public void TransformDirection_UsesDoubleIntermediatesForLargeCancellation()
+    {
+        var matrix = new Matrix3x2(
+            float.MaxValue, 0,
+            -float.MaxValue, 1,
+            100, 200);
+
+        var result = matrix.TransformDirection(
+            new Vector2(2, 2));
+
+        Assert.Equal(Vector2.UnitY * 2, result);
+    }
+
+    [Fact]
+    public void TransformDirection_RejectsNonFiniteResults()
+    {
+        var matrix = Matrix3x2.CreateScale(float.MaxValue);
+
+        Assert.Throws<InvalidOperationException>(() =>
+            matrix.TransformDirection(new Vector2(2, 0)));
+    }
+
+    [Fact]
+    public void TransformPoint_UsesDoubleIntermediatesForLargeCancellation()
+    {
+        var matrix = new Matrix3x2(
+            float.MaxValue, 0,
+            -float.MaxValue, 1,
+            10, 20);
+
+        var result = matrix.TransformPoint(
+            new Vector2(2, 2));
+
+        Assert.Equal(new Vector2(10, 22), result);
+    }
+
+    [Fact]
+    public void TransformPoint_RejectsNonFiniteResults()
+    {
+        var matrix = Matrix3x2.CreateScale(float.MaxValue);
+
+        Assert.Throws<InvalidOperationException>(() =>
+            matrix.TransformPoint(new Vector2(2, 0)));
+    }
+
+    [Fact]
     public void TryInvert_HandlesLargeDeterminant()
     {
         var matrix = Matrix3x2.CreateScale(1e20f);

@@ -7,6 +7,28 @@ namespace Engine.Tests.Graphics;
 public sealed class Camera3DTests
 {
     [Fact]
+    public void ViewMatrix_PreservesOrientationAtLargeWorldCoordinates()
+    {
+        var camera = new Camera3D
+        {
+            Position = new Vector3(100_000_000f, 0, 0),
+            Rotation = Quaternion.CreateFromAxisAngle(
+                Vector3.UnitY,
+                -MathF.PI / 2.0f)
+        };
+
+        var view = camera.ViewMatrix;
+
+        Assert.True(view.IsFinite);
+
+        var viewForward = view.TransformDirection(camera.Forward);
+
+        Assert.Equal(0.0f, viewForward.X, 5);
+        Assert.Equal(0.0f, viewForward.Y, 5);
+        Assert.Equal(-1.0f, viewForward.Z, 5);
+    }
+
+    [Fact]
     public void DefaultCamera_HasIdentityOrientation()
     {
         var camera = new Camera3D();

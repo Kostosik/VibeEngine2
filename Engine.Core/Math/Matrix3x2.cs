@@ -73,24 +73,50 @@ public readonly record struct Matrix3x2(
 
     public Vector2 TransformPoint(Vector2 point)
     {
-        return new Vector2(
-            point.X * M11 +
-            point.Y * M21 +
-            M31,
+        var x =
+            (double)point.X * M11 +
+            (double)point.Y * M21 +
+            M31;
 
-            point.X * M12 +
-            point.Y * M22 +
-            M32);
+        var y =
+            (double)point.X * M12 +
+            (double)point.Y * M22 +
+            M32;
+
+        var result = new Vector2(
+            (float)x,
+            (float)y);
+
+        if (!result.IsFinite)
+        {
+            throw new InvalidOperationException(
+                "Point transformation produced non-finite coordinates.");
+        }
+
+        return result;
     }
 
     public Vector2 TransformDirection(Vector2 direction)
     {
-        return new Vector2(
-            direction.X * M11 +
-            direction.Y * M21,
+        var x =
+            (double)direction.X * M11 +
+            (double)direction.Y * M21;
 
-            direction.X * M12 +
-            direction.Y * M22);
+        var y =
+            (double)direction.X * M12 +
+            (double)direction.Y * M22;
+
+        var result = new Vector2(
+            (float)x,
+            (float)y);
+
+        if (!result.IsFinite)
+        {
+            throw new InvalidOperationException(
+                "Direction transformation produced non-finite coordinates.");
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -135,14 +161,35 @@ public readonly record struct Matrix3x2(
         Matrix3x2 a,
         Matrix3x2 b)
     {
+        var m11 =
+            (double)a.M11 * b.M11 +
+            (double)a.M12 * b.M21;
+
+        var m12 =
+            (double)a.M11 * b.M12 +
+            (double)a.M12 * b.M22;
+
+        var m21 =
+            (double)a.M21 * b.M11 +
+            (double)a.M22 * b.M21;
+
+        var m22 =
+            (double)a.M21 * b.M12 +
+            (double)a.M22 * b.M22;
+
+        var m31 =
+            (double)a.M31 * b.M11 +
+            (double)a.M32 * b.M21 +
+            b.M31;
+
+        var m32 =
+            (double)a.M31 * b.M12 +
+            (double)a.M32 * b.M22 +
+            b.M32;
+
         return new Matrix3x2(
-            a.M11 * b.M11 + a.M12 * b.M21,
-            a.M11 * b.M12 + a.M12 * b.M22,
-
-            a.M21 * b.M11 + a.M22 * b.M21,
-            a.M21 * b.M12 + a.M22 * b.M22,
-
-            a.M31 * b.M11 + a.M32 * b.M21 + b.M31,
-            a.M31 * b.M12 + a.M32 * b.M22 + b.M32);
+            (float)m11, (float)m12,
+            (float)m21, (float)m22,
+            (float)m31, (float)m32);
     }
 }

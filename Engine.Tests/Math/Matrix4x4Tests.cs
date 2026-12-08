@@ -5,6 +5,54 @@ namespace Engine.Tests.Math;
 public sealed class Matrix4x4Tests
 {
     [Fact]
+    public void TransformDirection_UsesDoubleIntermediatesForLargeCancellation()
+    {
+        var matrix = new Matrix4x4(
+            float.MaxValue, 0, 0, 0,
+            -float.MaxValue, 1, 0, 0,
+            0, 0, 1, 0,
+            100, 200, 300, 1);
+
+        var result = matrix.TransformDirection(
+            new Vector3(2, 2, 3));
+
+        Assert.Equal(new Vector3(0, 2, 3), result);
+    }
+
+    [Fact]
+    public void TransformDirection_RejectsNonFiniteResults()
+    {
+        var matrix = Matrix4x4.CreateScale(float.MaxValue);
+
+        Assert.Throws<InvalidOperationException>(() =>
+            matrix.TransformDirection(new Vector3(2, 0, 0)));
+    }
+
+    [Fact]
+    public void ProjectionFactories_UseDoubleIntermediatesForLargeClipPlanes()
+    {
+        var perspective =
+            Matrix4x4.CreatePerspectiveFieldOfView(
+                1.0f,
+                1.0f,
+                1e30f,
+                2e30f);
+
+        Assert.True(perspective.IsFinite);
+        Assert.Equal(-4e30f, perspective.M43);
+
+        var orthographic =
+            Matrix4x4.CreateOrthographic(
+                10.0f,
+                10.0f,
+                2e38f,
+                2.5e38f);
+
+        Assert.True(orthographic.IsFinite);
+        Assert.Equal(-9.0f, orthographic.M43, 5);
+    }
+
+    [Fact]
     public void PerspectiveProjection_RejectsNonFiniteParameters()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>

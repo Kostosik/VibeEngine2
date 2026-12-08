@@ -383,10 +383,10 @@ public readonly record struct Matrix4x4(
 
 
     public static Matrix4x4 CreatePerspectiveFieldOfView(
-        float fieldOfView,
-        float aspectRatio,
-        float nearPlane,
-        float farPlane)
+     float fieldOfView,
+     float aspectRatio,
+     float nearPlane,
+     float farPlane)
     {
         if (!float.IsFinite(fieldOfView) ||
             fieldOfView <= 0 ||
@@ -402,45 +402,72 @@ public readonly record struct Matrix4x4(
 
         ValidateClipPlanes(nearPlane, farPlane);
 
-        var yScale = 1.0f / MathF.Tan(fieldOfView * 0.5f);
-        var xScale = yScale / aspectRatio;
+        var yScale =
+            1.0 / System.Math.Tan((double)fieldOfView * 0.5);
 
-        return new Matrix4x4(
-            xScale, 0, 0, 0,
-            0, yScale, 0, 0,
-            0, 0,
-            -(farPlane + nearPlane) / (farPlane - nearPlane),
-            -1,
-            0, 0,
-            -(2.0f * farPlane * nearPlane) / (farPlane - nearPlane),
-            0);
+        var xScale =
+            yScale / aspectRatio;
+
+        var depthRange =
+            (double)farPlane - nearPlane;
+
+        var depthScale =
+            -((double)farPlane + nearPlane) / depthRange;
+
+        var depthTranslation =
+            -(2.0 * farPlane * nearPlane) / depthRange;
+
+        var result = new Matrix4x4(
+            (float)xScale, 0, 0, 0,
+            0, (float)yScale, 0, 0,
+            0, 0, (float)depthScale, -1,
+            0, 0, (float)depthTranslation, 0);
+
+        if (!result.IsFinite ||
+            result.M11 <= 0 ||
+            result.M22 <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(aspectRatio),
+                "Projection parameters produce unrepresentable coefficients.");
+        }
+
+        return result;
     }
 
     public static Matrix4x4 CreateOrthographic(
-        float width,
-        float height,
-        float nearPlane,
-        float farPlane)
+    float width,
+    float height,
+    float nearPlane,
+    float farPlane)
     {
         if (!float.IsFinite(width) || width <= 0)
-        {
             throw new ArgumentOutOfRangeException(nameof(width));
-        }
 
         if (!float.IsFinite(height) || height <= 0)
-        {
             throw new ArgumentOutOfRangeException(nameof(height));
-        }
 
         ValidateClipPlanes(nearPlane, farPlane);
 
-        return new Matrix4x4(
-            2.0f / width, 0, 0, 0,
-            0, 2.0f / height, 0, 0,
-            0, 0, -2.0f / (farPlane - nearPlane), 0,
+        var depthRange =
+            (double)farPlane - nearPlane;
+
+        var result = new Matrix4x4(
+            (float)(2.0 / width), 0, 0, 0,
+            0, (float)(2.0 / height), 0, 0,
+            0, 0, (float)(-2.0 / depthRange), 0,
             0, 0,
-            -(farPlane + nearPlane) / (farPlane - nearPlane),
+            (float)(-((double)farPlane + nearPlane) / depthRange),
             1);
+
+        if (!result.IsFinite)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(farPlane),
+                "Projection parameters produce unrepresentable coefficients.");
+        }
+
+        return result;
     }
 
     public Vector3 TransformPoint(Vector3 point)
@@ -502,18 +529,33 @@ public readonly record struct Matrix4x4(
 
     public Vector3 TransformDirection(Vector3 direction)
     {
-        return new Vector3(
-            direction.X * M11 +
-            direction.Y * M21 +
-            direction.Z * M31,
+        var x =
+            (double)direction.X * M11 +
+            (double)direction.Y * M21 +
+            (double)direction.Z * M31;
 
-            direction.X * M12 +
-            direction.Y * M22 +
-            direction.Z * M32,
+        var y =
+            (double)direction.X * M12 +
+            (double)direction.Y * M22 +
+            (double)direction.Z * M32;
 
-            direction.X * M13 +
-            direction.Y * M23 +
-            direction.Z * M33);
+        var z =
+            (double)direction.X * M13 +
+            (double)direction.Y * M23 +
+            (double)direction.Z * M33;
+
+        var result = new Vector3(
+            (float)x,
+            (float)y,
+            (float)z);
+
+        if (!result.IsFinite)
+        {
+            throw new InvalidOperationException(
+                "Direction transformation produced non-finite coordinates.");
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -552,24 +594,24 @@ public readonly record struct Matrix4x4(
         Matrix4x4 b)
     {
         return new Matrix4x4(
-            a.M11 * b.M11 + a.M12 * b.M21 + a.M13 * b.M31 + a.M14 * b.M41,
-            a.M11 * b.M12 + a.M12 * b.M22 + a.M13 * b.M32 + a.M14 * b.M42,
-            a.M11 * b.M13 + a.M12 * b.M23 + a.M13 * b.M33 + a.M14 * b.M43,
-            a.M11 * b.M14 + a.M12 * b.M24 + a.M13 * b.M34 + a.M14 * b.M44,
+            (float)((double)a.M11 * b.M11 + (double)a.M12 * b.M21 + (double)a.M13 * b.M31 + (double)a.M14 * b.M41),
+            (float)((double)a.M11 * b.M12 + (double)a.M12 * b.M22 + (double)a.M13 * b.M32 + (double)a.M14 * b.M42),
+            (float)((double)a.M11 * b.M13 + (double)a.M12 * b.M23 + (double)a.M13 * b.M33 + (double)a.M14 * b.M43),
+            (float)((double)a.M11 * b.M14 + (double)a.M12 * b.M24 + (double)a.M13 * b.M34 + (double)a.M14 * b.M44),
 
-            a.M21 * b.M11 + a.M22 * b.M21 + a.M23 * b.M31 + a.M24 * b.M41,
-            a.M21 * b.M12 + a.M22 * b.M22 + a.M23 * b.M32 + a.M24 * b.M42,
-            a.M21 * b.M13 + a.M22 * b.M23 + a.M23 * b.M33 + a.M24 * b.M43,
-            a.M21 * b.M14 + a.M22 * b.M24 + a.M23 * b.M34 + a.M24 * b.M44,
+            (float)((double)a.M21 * b.M11 + (double)a.M22 * b.M21 + (double)a.M23 * b.M31 + (double)a.M24 * b.M41),
+            (float)((double)a.M21 * b.M12 + (double)a.M22 * b.M22 + (double)a.M23 * b.M32 + (double)a.M24 * b.M42),
+            (float)((double)a.M21 * b.M13 + (double)a.M22 * b.M23 + (double)a.M23 * b.M33 + (double)a.M24 * b.M43),
+            (float)((double)a.M21 * b.M14 + (double)a.M22 * b.M24 + (double)a.M23 * b.M34 + (double)a.M24 * b.M44),
 
-            a.M31 * b.M11 + a.M32 * b.M21 + a.M33 * b.M31 + a.M34 * b.M41,
-            a.M31 * b.M12 + a.M32 * b.M22 + a.M33 * b.M32 + a.M34 * b.M42,
-            a.M31 * b.M13 + a.M32 * b.M23 + a.M33 * b.M33 + a.M34 * b.M43,
-            a.M31 * b.M14 + a.M32 * b.M24 + a.M33 * b.M34 + a.M34 * b.M44,
+            (float)((double)a.M31 * b.M11 + (double)a.M32 * b.M21 + (double)a.M33 * b.M31 + (double)a.M34 * b.M41),
+            (float)((double)a.M31 * b.M12 + (double)a.M32 * b.M22 + (double)a.M33 * b.M32 + (double)a.M34 * b.M42),
+            (float)((double)a.M31 * b.M13 + (double)a.M32 * b.M23 + (double)a.M33 * b.M33 + (double)a.M34 * b.M43),
+            (float)((double)a.M31 * b.M14 + (double)a.M32 * b.M24 + (double)a.M33 * b.M34 + (double)a.M34 * b.M44),
 
-            a.M41 * b.M11 + a.M42 * b.M21 + a.M43 * b.M31 + a.M44 * b.M41,
-            a.M41 * b.M12 + a.M42 * b.M22 + a.M43 * b.M32 + a.M44 * b.M42,
-            a.M41 * b.M13 + a.M42 * b.M23 + a.M43 * b.M33 + a.M44 * b.M43,
-            a.M41 * b.M14 + a.M42 * b.M24 + a.M43 * b.M34 + a.M44 * b.M44);
+            (float)((double)a.M41 * b.M11 + (double)a.M42 * b.M21 + (double)a.M43 * b.M31 + (double)a.M44 * b.M41),
+            (float)((double)a.M41 * b.M12 + (double)a.M42 * b.M22 + (double)a.M43 * b.M32 + (double)a.M44 * b.M42),
+            (float)((double)a.M41 * b.M13 + (double)a.M42 * b.M23 + (double)a.M43 * b.M33 + (double)a.M44 * b.M43),
+            (float)((double)a.M41 * b.M14 + (double)a.M42 * b.M24 + (double)a.M43 * b.M34 + (double)a.M44 * b.M44));
     }
 }

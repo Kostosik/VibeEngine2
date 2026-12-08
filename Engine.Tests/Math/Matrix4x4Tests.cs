@@ -5,6 +5,32 @@ namespace Engine.Tests.Math;
 public sealed class Matrix4x4Tests
 {
     [Fact]
+    public void Multiply_UsesDoubleIntermediatesForLargeCancellation()
+    {
+        var first = new Matrix4x4(
+            float.MaxValue, float.MaxValue, 0, 0,
+            0, 1, 0, 0,
+            0, 0, 1, 0,
+            float.MaxValue, float.MaxValue, 0, 1);
+
+        var second = new Matrix4x4(
+            2, 0, 0, 0,
+            -2, 1, 0, 0,
+            0, 0, 1, 0,
+            10, 20, 30, 1);
+
+        var result = first * second;
+
+        var expected = new Matrix4x4(
+            0, float.MaxValue, 0, 0,
+            -2, 1, 0, 0,
+            0, 0, 1, 0,
+            10, float.MaxValue, 30, 1);
+
+        Assert.Equal(expected, result);
+    }
+
+    [Fact]
     public void TransformDirection_UsesDoubleIntermediatesForLargeCancellation()
     {
         var matrix = new Matrix4x4(

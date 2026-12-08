@@ -62,6 +62,13 @@ public readonly record struct Matrix3x2(
     /// </summary>
     public static Matrix3x2 CreateRotation(float radians)
     {
+        if (!float.IsFinite(radians))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(radians),
+                "Rotation angle must be finite.");
+        }
+
         var cosine = MathF.Cos(radians);
         var sine = MathF.Sin(radians);
 

@@ -239,12 +239,14 @@ internal static class PhysicsNarrowPhaseBenchmark
             first[i] = CreateProxy(
                 new EntityId(entityIndex, 1),
                 firstCollider,
-                firstPosition);
+                firstPosition,
+                rotation);
 
             second[i] = CreateProxy(
                 new EntityId(entityIndex + 1, 1),
                 secondCollider,
-                secondPosition);
+                secondPosition,
+                rotation);
         }
 
         return (first, second);
@@ -253,10 +255,9 @@ internal static class PhysicsNarrowPhaseBenchmark
     private static PhysicsColliderProxy CreateProxy(
         EntityId entity,
         Collider2D collider,
-        FixedVector2 position)
+        FixedVector2 position,
+        Fixed32 rotation)
     {
-        var rotation = Fixed32.Zero;
-
         var hasPolygon =
     collider.Shape.Type == PhysicsShapeType.Polygon;
 

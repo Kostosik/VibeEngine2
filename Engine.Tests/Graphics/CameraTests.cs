@@ -5,6 +5,29 @@ namespace Engine.Tests.Graphics;
 
 public sealed class CameraTests
 {
+    [Fact]
+    public void IsVisible_UsesBounds2()
+    {
+        var camera = new Camera2D(new Vector2(100, 100));
+
+        Assert.Equal(
+            new Bounds2(
+                new Vector2(-50, -50),
+                new Vector2(50, 50)),
+            camera.WorldBounds2);
+
+        Assert.True(
+            camera.IsVisible(
+                new Bounds2(
+                    new Vector2(40, 0),
+                    new Vector2(60, 10))));
+
+        Assert.False(
+            camera.IsVisible(
+                new Bounds2(
+                    new Vector2(51, 0),
+                    new Vector2(60, 10))));
+    }
 
     [Fact]
     public void Position_RejectsNonFiniteValues()

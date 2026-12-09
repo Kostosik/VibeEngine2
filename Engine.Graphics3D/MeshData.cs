@@ -1,4 +1,6 @@
 ﻿
+using Engine.Core.Math;
+
 namespace Engine.Graphics3D;
 
 /// <summary>
@@ -7,6 +9,7 @@ namespace Engine.Graphics3D;
 /// </summary>
 public sealed class MeshData
 {
+    public Bounds3 LocalBounds { get; }
     private readonly Vertex3D[] _vertices;
     private readonly uint[] _indices;
     public VertexLayout Layout => Vertex3D.Layout;
@@ -35,15 +38,25 @@ public sealed class MeshData
                 nameof(indices));
         }
 
+        var min = vertices[0].Position;
+        var max = min;
+
         for (var i = 0; i < vertices.Length; i++)
         {
-            if (!vertices[i].IsFinite)
+            var vertex = vertices[i];
+
+            if (!vertex.IsFinite)
             {
                 throw new ArgumentException(
                     $"Vertex at index {i} contains non-finite values.",
                     nameof(vertices));
             }
+
+            min = Vector3.Min(min, vertex.Position);
+            max = Vector3.Max(max, vertex.Position);
         }
+
+        LocalBounds = new Bounds3(min, max);
 
         for (var i = 0; i < indices.Length; i++)
         {

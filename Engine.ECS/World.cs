@@ -30,6 +30,8 @@ public sealed class World :
         IComponentStorage> _componentStorages =
         new();
 
+    private ulong _componentStorageVersion;
+
     private readonly List<IComponentStorage>
         _deterministicStorages =
         new();
@@ -215,7 +217,7 @@ public sealed class World :
 
         _entities.RestoreState(
             state.Entities);
-
+        AdvanceComponentStorageVersion();
         foreach (var storage in
                  _componentStorages.Values)
         {
@@ -912,6 +914,7 @@ public sealed class World :
                     out var storage))
             {
                 storage.Dispose();
+                AdvanceComponentStorageVersion();
             }
         }
 
@@ -1063,12 +1066,43 @@ public sealed class World :
             type,
             storage);
 
+        AdvanceComponentStorageVersion();
+
         if (storage.IsDeterministic)
         {
             RebuildDeterministicStorages();
         }
 
         return storage;
+    }
+
+    internal ulong ComponentStorageVersion =>
+    _componentStorageVersion;
+
+    internal bool TryGetStorage(
+        Type componentType,
+        out IComponentStorage? storage)
+    {
+        ArgumentNullException.ThrowIfNull(
+            componentType);
+
+        return _componentStorages.TryGetValue(
+            componentType,
+            out storage);
+    }
+
+    internal void EnsureQueryAccess()
+    {
+        EnsureNotDisposed();
+        EnsureNoActiveJobs();
+    }
+
+    private void AdvanceComponentStorageVersion()
+    {
+        unchecked
+        {
+            _componentStorageVersion++;
+        }
     }
 
     private bool TryGetStorage<T>(

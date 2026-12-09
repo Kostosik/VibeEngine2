@@ -264,6 +264,18 @@ public sealed class Camera2D
         }
     }
 
+    public Bounds2 WorldBounds2
+    {
+        get
+        {
+            var bounds = WorldBounds;
+
+            return Bounds2.FromPositionSize(
+                new Vector2(bounds.X, bounds.Y),
+                new Vector2(bounds.Width, bounds.Height));
+        }
+    }
+
     public bool IsVisible(Rectangle bounds)
     {
         var view = WorldBounds;
@@ -273,6 +285,11 @@ public sealed class Camera2D
             bounds.X + bounds.Width > view.X &&
             bounds.Y < view.Y + view.Height &&
             bounds.Y + bounds.Height > view.Y;
+    }
+
+    public bool IsVisible(Bounds2 bounds)
+    {
+        return WorldBounds2.Intersects(bounds);
     }
 
     public Vector2 WorldToScreen(Vector2 worldPosition)

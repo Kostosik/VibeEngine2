@@ -54,15 +54,11 @@ public sealed class SpriteRenderer
             return;
         }
 
-        var bounds = GetRotatedBounds(
-            position,
-            sprite.Size,
-            rotationDegrees);
-
-        if (!float.IsFinite(bounds.X) ||
-            !float.IsFinite(bounds.Y) ||
-            !float.IsFinite(bounds.Width) ||
-            !float.IsFinite(bounds.Height))
+        if (!TryGetRotatedBounds(
+                position,
+                sprite.Size,
+                rotationDegrees,
+                out var bounds))
         {
             return;
         }
@@ -183,11 +179,14 @@ public sealed class SpriteRenderer
             });
     }
 
-    private static Rectangle GetRotatedBounds(
-        Vector2 position,
-        Vector2 size,
-        float rotationDegrees)
+    private static bool TryGetRotatedBounds(
+    Vector2 position,
+    Vector2 size,
+    float rotationDegrees,
+    out Bounds2 bounds)
     {
+        bounds = default;
+
         var width = MathF.Abs(size.X);
         var height = MathF.Abs(size.Y);
 
@@ -204,14 +203,21 @@ public sealed class SpriteRenderer
         var halfHeight =
             (sin * width + cos * height) * 0.5f;
 
-        // Вращение выполняется вокруг центра спрайта.
         var centerX = position.X + size.X * 0.5f;
         var centerY = position.Y + size.Y * 0.5f;
 
-        return new Rectangle(
+        var min = new Vector2(
             centerX - halfWidth,
-            centerY - halfHeight,
-            halfWidth * 2.0f,
-            halfHeight * 2.0f);
+            centerY - halfHeight);
+
+        var max = new Vector2(
+            centerX + halfWidth,
+            centerY + halfHeight);
+
+        if (!min.IsFinite || !max.IsFinite)
+            return false;
+
+        bounds = new Bounds2(min, max);
+        return true;
     }
 }

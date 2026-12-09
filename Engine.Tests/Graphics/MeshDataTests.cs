@@ -28,6 +28,37 @@ public sealed class MeshDataTests
     }
 
     [Fact]
+    public void Constructor_CalculatesLocalBounds()
+    {
+        var vertices = CreateTriangleVertices();
+
+        vertices[0] = vertices[0] with
+        {
+            Position = new Vector3(-2, 3, 1)
+        };
+
+        vertices[1] = vertices[1] with
+        {
+            Position = new Vector3(4, -1, 5)
+        };
+
+        vertices[2] = vertices[2] with
+        {
+            Position = new Vector3(0, 2, -3)
+        };
+
+        var mesh = new MeshData(
+            vertices,
+            new uint[] { 0, 1, 2 });
+
+        Assert.Equal(
+            new Bounds3(
+                new Vector3(-2, -1, -3),
+                new Vector3(4, 3, 5)),
+            mesh.LocalBounds);
+    }
+
+    [Fact]
     public void Constructor_StoresTriangleGeometry()
     {
         var vertices = CreateTriangleVertices();

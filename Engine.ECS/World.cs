@@ -875,6 +875,14 @@ public sealed class World :
             componentStorages);
     }
 
+    public QueryBuilder QueryBuilder()
+    {
+        EnsureNotDisposed();
+        EnsureNoActiveJobs();
+
+        return new QueryBuilder(this);
+    }
+
     public void RestoreSnapshot(
         WorldSnapshot snapshot)
     {
@@ -1105,7 +1113,7 @@ public sealed class World :
         }
     }
 
-    private bool TryGetStorage<T>(
+    internal bool TryGetStorage<T>(
         [NotNullWhen(true)] out ComponentStorage<T>? storage)
         where T : struct
     {

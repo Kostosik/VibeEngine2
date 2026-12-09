@@ -4,6 +4,44 @@ using Engine.ECS.Entities;
 
 namespace Engine.ECS.Queries;
 
+internal readonly struct QueryExecution
+{
+    private readonly IComponentStorage[] _required;
+    private readonly IComponentStorage[] _excluded;
+
+    internal IComponentStorage? DriveStorage { get; }
+
+    internal QueryExecution(
+        IComponentStorage driveStorage,
+        IComponentStorage[] required,
+        IComponentStorage[] excluded)
+    {
+        DriveStorage = driveStorage;
+        _required = required;
+        _excluded = excluded;
+    }
+
+    internal bool Matches(EntityId entity)
+    {
+        foreach (var storage in _required)
+        {
+            if (ReferenceEquals(storage, DriveStorage))
+                continue;
+
+            if (!storage.Has(entity))
+                return false;
+        }
+
+        foreach (var storage in _excluded)
+        {
+            if (storage.Has(entity))
+                return false;
+        }
+
+        return true;
+    }
+}
+
 internal sealed class QueryPlan
 {
     private readonly World _world;
@@ -16,15 +54,9 @@ internal sealed class QueryPlan
     private IComponentStorage[] _excludedStorages =
         Array.Empty<IComponentStorage>();
 
-    private IComponentStorage? _driveStorage;
-
     private ulong _resolvedVersion;
-    private int _driveIndex = -1;
     private bool _hasResolved;
     private bool _isEmpty = true;
-
-    internal IComponentStorage? DriveStorage =>
-        _driveStorage;
 
     internal QueryPlan(
         World world,
@@ -36,62 +68,43 @@ internal sealed class QueryPlan
         _excludedTypes = excludedTypes;
     }
 
-    internal bool Prepare()
+    internal bool TryPrepare(
+        out QueryExecution execution)
     {
         _world.EnsureQueryAccess();
 
         var version = _world.ComponentStorageVersion;
 
-        if (!_hasResolved ||
-            _resolvedVersion != version)
-        {
+        if (!_hasResolved || _resolvedVersion != version)
             Resolve(version);
-        }
+
+        execution = default;
 
         if (_isEmpty)
-        {
             return false;
-        }
 
+        IComponentStorage? driveStorage = null;
         var smallestCount = int.MaxValue;
-        var selectedIndex = -1;
 
-        for (var i = 0; i < _requiredStorages.Length; i++)
+        foreach (var storage in _requiredStorages)
         {
-            var count = _requiredStorages[i].Count;
-
-            if (count >= smallestCount)
+            if (driveStorage is not null &&
+                storage.Count >= smallestCount)
+            {
                 continue;
+            }
 
-            smallestCount = count;
-            selectedIndex = i;
+            smallestCount = storage.Count;
+            driveStorage = storage;
         }
 
-        if (selectedIndex < 0)
+        if (driveStorage is null)
             return false;
 
-        _driveIndex = selectedIndex;
-        _driveStorage = _requiredStorages[selectedIndex];
-
-        return true;
-    }
-
-    internal bool Matches(EntityId entity)
-    {
-        for (var i = 0; i < _requiredStorages.Length; i++)
-        {
-            if (i == _driveIndex)
-                continue;
-
-            if (!_requiredStorages[i].Has(entity))
-                return false;
-        }
-
-        foreach (var storage in _excludedStorages)
-        {
-            if (storage.Has(entity))
-                return false;
-        }
+        execution = new QueryExecution(
+            driveStorage,
+            _requiredStorages,
+            _excludedStorages);
 
         return true;
     }
@@ -115,17 +128,12 @@ internal sealed class QueryPlan
         }
 
         var excluded =
-            new List<IComponentStorage>(
-                _excludedTypes.Length);
+            new List<IComponentStorage>(_excludedTypes.Length);
 
         foreach (var type in _excludedTypes)
         {
-            if (_world.TryGetStorage(
-                    type,
-                    out var storage))
-            {
+            if (_world.TryGetStorage(type, out var storage))
                 excluded.Add(storage!);
-            }
         }
 
         _requiredStorages = required;
@@ -143,9 +151,6 @@ internal sealed class QueryPlan
 
         _excludedStorages =
             Array.Empty<IComponentStorage>();
-
-        _driveStorage = null;
-        _driveIndex = -1;
 
         _isEmpty = true;
         _resolvedVersion = version;

@@ -47,6 +47,85 @@ public sealed class QueryBuilder
         return this;
     }
 
+    public Query<T1, T2, T3, T4> Build<T1, T2, T3, T4>()
+    where T1 : struct
+    where T2 : struct
+    where T3 : struct
+    where T4 : struct
+    {
+        return new Query<T1, T2, T3, T4>(
+            _world,
+            CreatePlan(
+                typeof(T1),
+                typeof(T2),
+                typeof(T3),
+                typeof(T4)));
+    }
+
+    public ReadOnlyQuery<T1, T2, T3, T4> BuildReadOnly<T1, T2, T3, T4>()
+        where T1 : struct
+        where T2 : struct
+        where T3 : struct
+        where T4 : struct
+    {
+        return new ReadOnlyQuery<T1, T2, T3, T4>(
+            _world,
+            CreatePlan(
+                typeof(T1),
+                typeof(T2),
+                typeof(T3),
+                typeof(T4)));
+    }
+
+    public Query<T1, T2, T3> Build<T1, T2, T3>()
+    where T1 : struct
+    where T2 : struct
+    where T3 : struct
+    {
+        return new Query<T1, T2, T3>(
+            _world,
+            CreatePlan(
+                typeof(T1),
+                typeof(T2),
+                typeof(T3)));
+    }
+
+    public ReadOnlyQuery<T1, T2, T3> BuildReadOnly<T1, T2, T3>()
+        where T1 : struct
+        where T2 : struct
+        where T3 : struct
+    {
+        return new ReadOnlyQuery<T1, T2, T3>(
+            _world,
+            CreatePlan(
+                typeof(T1),
+                typeof(T2),
+                typeof(T3)));
+    }
+
+    public Query<T1, T2> Build<T1, T2>()
+        where T1 : struct
+        where T2 : struct
+    {
+        return new Query<T1, T2>(
+            _world,
+            CreatePlan(
+                typeof(T1),
+                typeof(T2)));
+    }
+
+    public ReadOnlyQuery<T1, T2> BuildReadOnly<T1, T2>()
+        where T1 : struct
+        where T2 : struct
+    {
+        return new ReadOnlyQuery<T1, T2>(
+            _world,
+            CreatePlan(
+                typeof(T1),
+                typeof(T2)));
+    }
+
+
     public Query<T> Build<T>()
         where T : struct
     {

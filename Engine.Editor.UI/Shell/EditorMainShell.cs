@@ -78,12 +78,6 @@ public sealed class EditorMainShell :
     public bool CanUndo =>
     Editor.Session.ActiveEditorDocument switch
     {
-        EditorUiDocument document =>
-            document.CommandHistory.CanUndo,
-
-        EditorDocument document =>
-            document.CommandHistory.CanUndo,
-
         IEditorUndoRedoDocument document =>
             document.CanUndo,
         _ => false
@@ -92,12 +86,6 @@ public sealed class EditorMainShell :
     public bool CanRedo =>
         Editor.Session.ActiveEditorDocument switch
         {
-            EditorUiDocument document =>
-                document.CommandHistory.CanRedo,
-
-            EditorDocument document =>
-                document.CommandHistory.CanRedo,
-
             IEditorUndoRedoDocument document =>
                 document.CanRedo,
             _ => false
@@ -1132,10 +1120,6 @@ view,
     {
         switch (Editor.Session.ActiveEditorDocument)
         {
-            case EditorUiDocument uiDocument:
-                uiDocument.Undo();
-                break;
-
             case EditorDocument:
                 Editor.Actions.Execute(
                     "edit.undo",
@@ -1158,10 +1142,6 @@ view,
     {
         switch (Editor.Session.ActiveEditorDocument)
         {
-            case EditorUiDocument uiDocument:
-                uiDocument.Redo();
-                break;
-
             case EditorDocument:
                 Editor.Actions.Execute(
                     "edit.redo",

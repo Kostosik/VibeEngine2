@@ -8,6 +8,39 @@ namespace Engine.Tests.Editor;
 public sealed class EditorDocumentTests
 {
     [Fact]
+    public void ImplementsSharedUndoRedoContract()
+    {
+        using var ecsWorld = new Engine.ECS.World();
+
+        var world = new World(
+            new ChunkSize(16, 16),
+            ecsWorld);
+
+        using var document = new EditorDocument(world);
+
+        IEditorUndoRedoDocument undoRedo = document;
+
+        Assert.False(undoRedo.CanUndo);
+        Assert.False(undoRedo.CanRedo);
+
+        document.Execute(
+            new CreateEditorEntityCommand(document));
+
+        Assert.True(undoRedo.CanUndo);
+        Assert.False(undoRedo.CanRedo);
+
+        undoRedo.Undo();
+
+        Assert.False(undoRedo.CanUndo);
+        Assert.True(undoRedo.CanRedo);
+
+        undoRedo.Redo();
+
+        Assert.True(undoRedo.CanUndo);
+        Assert.False(undoRedo.CanRedo);
+    }
+
+    [Fact]
     public void ImplementsSharedDocumentContract()
     {
         using var ecsWorld = new Engine.ECS.World();

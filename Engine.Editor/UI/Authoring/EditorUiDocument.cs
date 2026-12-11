@@ -6,12 +6,15 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace Engine.Editor.UI.Authoring;
 
-public sealed class EditorUiDocument : IEditorDocument
+public sealed class EditorUiDocument :
+    IEditorDocument,
+    IEditorUndoRedoDocument
 {
     private readonly Dictionary<
         Guid,
         EditorUiElement> _elements = new();
-
+    public bool CanUndo => CommandHistory.CanUndo;
+    public bool CanRedo => CommandHistory.CanRedo;
     public EditorUiDocument(
     string name = "UI Document")
     : this(

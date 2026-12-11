@@ -8,6 +8,30 @@ namespace Engine.Tests.Editor.Authoring;
 public sealed class EditorUiDocumentTests
 {
     [Fact]
+    public void ImplementsSharedUndoRedoContract()
+    {
+        var document = new EditorUiDocument();
+
+        IEditorUndoRedoDocument undoRedo = document;
+
+        var panel = document.AddElement(
+            EditorUiElementType.Panel,
+            document.Root.Id);
+
+        Assert.True(undoRedo.CanUndo);
+
+        undoRedo.Undo();
+
+        Assert.False(document.ContainsElement(panel.Id));
+        Assert.True(undoRedo.CanRedo);
+
+        undoRedo.Redo();
+
+        Assert.True(document.ContainsElement(panel.Id));
+        Assert.False(undoRedo.CanRedo);
+    }
+
+    [Fact]
     public void AddElement_LeafCannotContainChildren()
     {
         var document = new EditorUiDocument();

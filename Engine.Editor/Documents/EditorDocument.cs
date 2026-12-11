@@ -13,7 +13,10 @@ using Engine.Worlds.Spatial;
 
 namespace Engine.Editor.Documents;
 
-public sealed class EditorDocument : IDisposable, IEditorDocument
+public sealed class EditorDocument :
+    IDisposable,
+    IEditorDocument,
+    IEditorUndoRedoDocument
 {
     private ValidationResult? _lastValidationResult;
 
@@ -120,6 +123,9 @@ OnEntityDestroyed;
     public SelectionSet<EntityId> EntitySelection { get; }
 
     public EditorCommandHistory CommandHistory { get; }
+
+    public bool CanUndo => CommandHistory.CanUndo;
+    public bool CanRedo => CommandHistory.CanRedo;
 
     public ValidationService Validation { get; }
 

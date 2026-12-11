@@ -6,6 +6,61 @@ namespace Engine.Tests.Editor;
 public sealed class SpriteAnimationDocumentTests
 {
     [Fact]
+    public void UpdateDefinition_SupportsUndoAndRedo()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+
+        try
+        {
+            var path = Path.Combine(
+                directory.FullName,
+                "Walk.sprite-animation.json");
+
+            var serializer =
+                new SpriteAnimationDefinitionJsonSerializer();
+
+            File.WriteAllText(
+                path,
+                serializer.Serialize(new SpriteAnimationDefinition()));
+
+            var document = SpriteAnimationDocument.Open(path);
+
+            var updated = new SpriteAnimationDefinition(
+                new[]
+                {
+                new SpriteAnimationFrameDefinition(
+                    "Textures/walk_0.png")
+                },
+                0.08f,
+                false);
+
+            document.UpdateDefinition(updated);
+
+            Assert.True(document.CanUndo);
+            Assert.False(document.CanRedo);
+            Assert.True(document.IsDirty);
+
+            document.Undo();
+
+            Assert.Empty(document.Definition.Frames);
+            Assert.False(document.IsDirty);
+            Assert.False(document.CanUndo);
+            Assert.True(document.CanRedo);
+
+            document.Redo();
+
+            Assert.Single(document.Definition.Frames);
+            Assert.True(document.IsDirty);
+            Assert.True(document.CanUndo);
+            Assert.False(document.CanRedo);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void Open_LoadsDefinitionAndStartsClean()
     {
         var directory = Directory.CreateTempSubdirectory();

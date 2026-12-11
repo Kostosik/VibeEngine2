@@ -87,6 +87,8 @@ public sealed class EditorMainShell :
             document.CanUndo,
         PrefabDocument document =>
             document.CommandHistory.CanUndo,
+        IEditorUndoRedoDocument document =>
+            document.CanUndo,
         _ => false
     };
 
@@ -102,6 +104,8 @@ public sealed class EditorMainShell :
                 document.CanRedo,
             PrefabDocument document =>
                 document.CommandHistory.CanRedo,
+            IEditorUndoRedoDocument document =>
+                document.CanRedo,
             _ => false
         };
 
@@ -1150,6 +1154,9 @@ view,
                 prefabDocument.Undo();
                 _prefabDocumentView?.Refresh();
                 break;
+            case IEditorUndoRedoDocument document:
+                document.Undo();
+                break;
         }
 
         Refresh();
@@ -1174,6 +1181,9 @@ view,
             case PrefabDocument prefabDocument:
                 prefabDocument.Redo();
                 _prefabDocumentView?.Refresh();
+                break;
+            case IEditorUndoRedoDocument document:
+                document.Redo();
                 break;
         }
 

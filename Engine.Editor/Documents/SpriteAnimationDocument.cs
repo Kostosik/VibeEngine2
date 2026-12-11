@@ -1,15 +1,21 @@
-﻿using System.Text;
+﻿using Engine.Editor.Commands;
 using Engine.Graphics2D.Sprites;
+using System.Text;
 
 namespace Engine.Editor.Documents;
 
-public sealed class SpriteAnimationDocument : IEditorDocument
+public sealed class SpriteAnimationDocument :
+    IEditorDocument,
+    IEditorUndoRedoDocument
 {
     public const string TypeId = "vibeengine.sprite-animation";
 
     private readonly SpriteAnimationDefinitionJsonSerializer _serializer;
     private string _savedSnapshot;
+    public EditorCommandHistory CommandHistory { get; }
 
+    public bool CanUndo => CommandHistory.CanUndo;
+    public bool CanRedo => CommandHistory.CanRedo;
     private SpriteAnimationDocument(
         string filePath,
         SpriteAnimationDefinition definition,
@@ -19,6 +25,9 @@ public sealed class SpriteAnimationDocument : IEditorDocument
         Definition = definition;
         _serializer = serializer;
         _savedSnapshot = _serializer.Serialize(definition);
+
+        CommandHistory = new EditorCommandHistory();
+        CommandHistory.Changed += OnCommandHistoryChanged;
     }
 
     public string DocumentTypeId => TypeId;
@@ -81,8 +90,40 @@ public sealed class SpriteAnimationDocument : IEditorDocument
             return;
         }
 
+        CommandHistory.Execute(
+            new ReplaceDocumentStateCommand<SpriteAnimationDefinition>(
+                Definition,
+                definition,
+                CloneDefinition,
+                ApplyDefinition));
+    }
+
+    private SpriteAnimationDefinition CloneDefinition(
+    SpriteAnimationDefinition definition)
+    {
+        return _serializer.Deserialize(
+            _serializer.Serialize(definition));
+    }
+
+    private void ApplyDefinition(
+        SpriteAnimationDefinition definition)
+    {
         Definition = definition;
+    }
+
+    private void OnCommandHistoryChanged()
+    {
         Changed?.Invoke();
+    }
+
+    public void Undo()
+    {
+        CommandHistory.Undo();
+    }
+
+    public void Redo()
+    {
+        CommandHistory.Redo();
     }
 
     public void Save()
@@ -128,12 +169,12 @@ public sealed class SpriteAnimationDocument : IEditorDocument
             }
         }
 
-        Changed?.Invoke();
+        CommandHistory.MarkSaved();
     }
 
     public void MarkSaved()
     {
         _savedSnapshot = _serializer.Serialize(Definition);
-        Changed?.Invoke();
+        CommandHistory.MarkSaved();
     }
 }

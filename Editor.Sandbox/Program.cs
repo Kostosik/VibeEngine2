@@ -130,6 +130,50 @@ editor.InitializeAssetBrowser(
     new Engine.Editor.Assets.FileSystemAssetSource(),
     editorAssetRoot);
 
+string? workspaceStatePath = null;
+
+var workspacePersistence =
+    new JsonEditorWorkspacePersistence();
+
+try
+{
+    var localAppData =
+        Environment.GetFolderPath(
+            Environment.SpecialFolder.LocalApplicationData);
+
+    if (string.IsNullOrWhiteSpace(localAppData))
+    {
+        throw new InvalidOperationException(
+            "Cannot determine the local application data directory.");
+    }
+
+    var editorStateDirectory =
+        Path.Combine(
+            localAppData,
+            "VibeEngine2",
+            "Editor");
+
+    workspaceStatePath =
+        Path.Combine(
+            editorStateDirectory,
+            "workspace.json");
+
+    Directory.CreateDirectory(editorStateDirectory);
+
+    if (File.Exists(workspaceStatePath))
+    {
+        editor.LoadWorkspace(
+            workspacePersistence,
+            workspaceStatePath);
+    }
+}
+catch (Exception exception)
+{
+    debugConsole.WriteException(
+        exception,
+        "Failed to restore editor workspace.");
+}
+
 var projectStateStore =
     new EditorProjectStateStore();
 
@@ -423,6 +467,22 @@ try
 {
     window.Run(
         gameLoop);
+
+    if (workspaceStatePath is not null)
+    {
+        try
+        {
+            editor.SaveWorkspace(
+                workspacePersistence,
+                workspaceStatePath);
+        }
+        catch (Exception exception)
+        {
+            debugConsole.WriteException(
+                exception,
+                "Failed to save editor workspace.");
+        }
+    }
 }
 finally
 {

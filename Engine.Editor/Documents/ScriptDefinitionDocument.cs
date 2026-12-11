@@ -1,15 +1,23 @@
 ﻿using Engine.Core.Assets;
+using Engine.Editor.Commands;
 using Engine.Scripting;
 using Engine.Serialization.Content;
 using System.Text;
 
 namespace Engine.Editor.Documents;
 
-public sealed class ScriptDefinitionDocument : IEditorDocument
+public sealed class ScriptDefinitionDocument :
+    IEditorDocument,
+    IEditorUndoRedoDocument
 {
     public const string TypeId = "vibeengine.script-definition";
 
-    private byte[] _savedSnapshot;
+    public EditorCommandHistory CommandHistory { get; }
+
+    public bool CanUndo => CommandHistory.CanUndo;
+    public bool CanRedo => CommandHistory.CanRedo;
+
+    public bool IsDirty => CommandHistory.IsDirty;
 
     private ScriptDefinitionDocument(
         string filePath,
@@ -18,8 +26,8 @@ public sealed class ScriptDefinitionDocument : IEditorDocument
         FilePath = filePath;
         Definition = definition;
 
-        _savedSnapshot =
-            JsonScriptDefinitionSerializer.Serialize(definition);
+        CommandHistory = new EditorCommandHistory();
+        CommandHistory.Changed += OnCommandHistoryChanged;
     }
 
     public string DocumentTypeId => TypeId;
@@ -30,12 +38,6 @@ public sealed class ScriptDefinitionDocument : IEditorDocument
         Path.GetFileName(FilePath);
 
     public ScriptDefinition Definition { get; private set; }
-
-    public bool IsDirty =>
-        !JsonScriptDefinitionSerializer
-            .Serialize(Definition)
-            .AsSpan()
-            .SequenceEqual(_savedSnapshot);
 
     public event Action? Changed;
 
@@ -106,8 +108,32 @@ public sealed class ScriptDefinitionDocument : IEditorDocument
             return;
         }
 
+        CommandHistory.Execute(
+            new ReplaceDocumentStateCommand<ScriptDefinition>(
+                Definition,
+                definition,
+                static value => value,
+                ApplyDefinition));
+    }
+
+    private void ApplyDefinition(ScriptDefinition definition)
+    {
         Definition = definition;
+    }
+
+    private void OnCommandHistoryChanged()
+    {
         Changed?.Invoke();
+    }
+
+    public void Undo()
+    {
+        CommandHistory.Undo();
+    }
+
+    public void Redo()
+    {
+        CommandHistory.Redo();
     }
 
     public void UpdateImplementation(
@@ -150,8 +176,6 @@ public sealed class ScriptDefinitionDocument : IEditorDocument
                 temporaryPath,
                 FilePath,
                 overwrite: true);
-
-            _savedSnapshot = contents;
         }
         finally
         {
@@ -166,6 +190,7 @@ public sealed class ScriptDefinitionDocument : IEditorDocument
             {
                 // Не маскируем первоначальную ошибку сохранения.
             }
+            CommandHistory.MarkSaved();
         }
 
         Changed?.Invoke();
@@ -173,9 +198,6 @@ public sealed class ScriptDefinitionDocument : IEditorDocument
 
     public void MarkSaved()
     {
-        _savedSnapshot =
-            JsonScriptDefinitionSerializer.Serialize(Definition);
-
-        Changed?.Invoke();
+        CommandHistory.MarkSaved();
     }
 }

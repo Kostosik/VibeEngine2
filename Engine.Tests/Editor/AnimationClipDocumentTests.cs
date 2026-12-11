@@ -6,6 +6,70 @@ namespace Engine.Tests.Editor;
 public sealed class AnimationClipDocumentTests
 {
     [Fact]
+    public void UpdateClip_SupportsUndoRedoAndSavedPosition()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+
+        try
+        {
+            var path = Path.Combine(
+                directory.FullName,
+                "Idle.animation.json");
+
+            File.WriteAllText(
+                path,
+                new AnimationClipJsonSerializer().Serialize(
+                    CreateClip(10.0f)));
+
+            var document = AnimationClipDocument.Open(path);
+
+            document.UpdateClip(CreateClip(20.0f));
+
+            Assert.True(document.CanUndo);
+            Assert.False(document.CanRedo);
+            Assert.True(document.IsDirty);
+
+            document.Undo();
+
+            Assert.Equal(
+                10.0f,
+                document.Clip.Sample<float>(
+                    new AnimationTrackId("opacity"),
+                    2.0));
+
+            Assert.False(document.IsDirty);
+            Assert.False(document.CanUndo);
+            Assert.True(document.CanRedo);
+
+            document.Redo();
+
+            Assert.Equal(
+                20.0f,
+                document.Clip.Sample<float>(
+                    new AnimationTrackId("opacity"),
+                    2.0));
+
+            Assert.True(document.IsDirty);
+
+            document.Save();
+
+            Assert.False(document.IsDirty);
+
+            document.Undo();
+
+            Assert.True(document.IsDirty);
+
+            document.Redo();
+
+            Assert.False(document.IsDirty);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void Open_LoadsClipAndStartsClean()
     {
         var directory = Directory.CreateTempSubdirectory();

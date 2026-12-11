@@ -6,13 +6,18 @@ using Engine.Serialization.SaveLoad.Prefabs;
 
 namespace Engine.Editor.Documents;
 
-public sealed class PrefabDocument : IEditorDocument
+public sealed class PrefabDocument :
+    IEditorDocument,
+    IEditorUndoRedoDocument
 {
     public const string TypeId = "vibeengine.prefab";
 
     private readonly PrefabAssetSaveLoadService _saveLoad;
     public bool IsDirty => CommandHistory.IsDirty;
+    public EditorCommandHistory CommandHistory { get; } = new();
 
+    public bool CanUndo => CommandHistory.CanUndo;
+    public bool CanRedo => CommandHistory.CanRedo;
     private PrefabDocument(
         string filePath,
         PrefabAsset asset,
@@ -418,8 +423,6 @@ public sealed class PrefabDocument : IEditorDocument
     {
         CommandHistory.MarkSaved();
     }
-
-    public EditorCommandHistory CommandHistory { get; } = new();
 
     public void Undo()
     {

@@ -1,15 +1,16 @@
 ﻿
 using Engine.Core.Assets;
+using Engine.Editor.Commands;
 using Engine.Particles;
 using Engine.Serialization.Content;
 
 namespace Engine.Editor.Documents;
 
-public sealed class ParticleEffectDocument : IEditorDocument
+public sealed class ParticleEffectDocument :
+    IEditorDocument,
+    IEditorUndoRedoDocument
 {
     public const string TypeId = "vibeengine.particle-effect";
-
-    private byte[] _savedSnapshot;
 
     private ParticleEffectDocument(
         string filePath,
@@ -17,8 +18,8 @@ public sealed class ParticleEffectDocument : IEditorDocument
     {
         FilePath = filePath;
         Definition = definition;
-        _savedSnapshot =
-            JsonParticleEffectDefinitionSerializer.Serialize(definition);
+        CommandHistory = new EditorCommandHistory();
+        CommandHistory.Changed += OnCommandHistoryChanged;
     }
 
     public string DocumentTypeId => TypeId;
@@ -30,11 +31,12 @@ public sealed class ParticleEffectDocument : IEditorDocument
 
     public ParticleEffectDefinition Definition { get; private set; }
 
-    public bool IsDirty =>
-        !JsonParticleEffectDefinitionSerializer
-            .Serialize(Definition)
-            .AsSpan()
-            .SequenceEqual(_savedSnapshot);
+    public EditorCommandHistory CommandHistory { get; }
+
+    public bool CanUndo => CommandHistory.CanUndo;
+    public bool CanRedo => CommandHistory.CanRedo;
+
+    public bool IsDirty => CommandHistory.IsDirty;
 
     public event Action? Changed;
 
@@ -87,8 +89,44 @@ public sealed class ParticleEffectDocument : IEditorDocument
             return;
         }
 
+        CommandHistory.Execute(
+            new ReplaceDocumentStateCommand<ParticleEffectDefinition>(
+                Definition,
+                definition,
+                CloneDefinition,
+                ApplyDefinition));
+    }
+
+    private ParticleEffectDefinition CloneDefinition(
+    ParticleEffectDefinition definition)
+    {
+        var contents =
+            JsonParticleEffectDefinitionSerializer.Serialize(definition);
+
+        return JsonParticleEffectDefinitionSerializer.Deserialize(
+            GetAssetPath(FilePath),
+            contents);
+    }
+
+    private void ApplyDefinition(
+        ParticleEffectDefinition definition)
+    {
         Definition = definition;
+    }
+
+    private void OnCommandHistoryChanged()
+    {
         Changed?.Invoke();
+    }
+
+    public void Undo()
+    {
+        CommandHistory.Undo();
+    }
+
+    public void Redo()
+    {
+        CommandHistory.Redo();
     }
 
     public void Save()
@@ -117,8 +155,6 @@ public sealed class ParticleEffectDocument : IEditorDocument
                 temporaryPath,
                 FilePath,
                 overwrite: true);
-
-            _savedSnapshot = contents;
         }
         finally
         {
@@ -136,17 +172,12 @@ public sealed class ParticleEffectDocument : IEditorDocument
                 // Не маскируем исходную ошибку сохранения.
             }
         }
-
-        Changed?.Invoke();
+        CommandHistory.MarkSaved();
     }
 
     public void MarkSaved()
     {
-        _savedSnapshot =
-            JsonParticleEffectDefinitionSerializer.Serialize(
-                Definition);
-
-        Changed?.Invoke();
+        CommandHistory.MarkSaved();
     }
 
     private static AssetPath GetAssetPath(string fullPath) =>

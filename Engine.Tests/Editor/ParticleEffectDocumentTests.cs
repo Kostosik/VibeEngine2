@@ -10,6 +10,76 @@ namespace Engine.Tests.Editor;
 public sealed class ParticleEffectDocumentTests
 {
     [Fact]
+    public void UpdateDefinition_SupportsUndoRedoAndSavedPosition()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+
+        try
+        {
+            var path = Path.Combine(
+                directory.FullName,
+                "Smoke.particle.json");
+
+            File.WriteAllBytes(
+                path,
+                JsonParticleEffectDefinitionSerializer.Serialize(
+                    CreateDefinition()));
+
+            var document = ParticleEffectDocument.Open(path);
+            var original = document.Definition;
+
+            var updated = new ParticleEffectDefinition(
+                original.FormatVersion,
+                original.TexturePath,
+                24.0f,
+                original.MaxParticles,
+                original.Layer,
+                original.LifetimeSeconds,
+                original.Size,
+                original.Velocity);
+
+            document.UpdateDefinition(updated);
+
+            Assert.True(document.CanUndo);
+            Assert.False(document.CanRedo);
+            Assert.True(document.IsDirty);
+
+            document.Undo();
+
+            Assert.Equal(
+                12.0f,
+                document.Definition.EmissionRatePerSecond);
+
+            Assert.False(document.IsDirty);
+            Assert.True(document.CanRedo);
+
+            document.Redo();
+
+            Assert.Equal(
+                24.0f,
+                document.Definition.EmissionRatePerSecond);
+
+            Assert.True(document.IsDirty);
+
+            document.Save();
+
+            Assert.False(document.IsDirty);
+
+            document.Undo();
+
+            Assert.True(document.IsDirty);
+
+            document.Redo();
+
+            Assert.False(document.IsDirty);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void Open_LoadsDefinitionAndStartsClean()
     {
         var directory = Directory.CreateTempSubdirectory();

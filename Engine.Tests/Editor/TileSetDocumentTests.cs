@@ -8,6 +8,71 @@ namespace Engine.Tests.Editor;
 public sealed class TileSetDocumentTests
 {
     [Fact]
+    public void UpdateDefinition_SupportsUndoRedoAndSavedPosition()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+
+        try
+        {
+            var path = Path.Combine(
+                directory.FullName,
+                "World.tileset.json");
+
+            File.WriteAllBytes(
+                path,
+                JsonTileSetDefinitionSerializer.Serialize(
+                    CreateDefinition()));
+
+            var document = TileSetDocument.Open(path);
+            var original = document.Definition;
+
+            var updated = new TileSetDefinition(
+                original.FormatVersion,
+                original.Atlases,
+                original.Tiles.Append(
+                    new TileSetTileDefinition(
+                        2,
+                        "terrain",
+                        1,
+                        "Dirt")).ToArray());
+
+            document.UpdateDefinition(updated);
+
+            Assert.True(document.CanUndo);
+            Assert.False(document.CanRedo);
+            Assert.True(document.IsDirty);
+
+            document.Undo();
+
+            Assert.Single(document.Definition.Tiles);
+            Assert.Equal("Grass", document.Definition.Tiles[0].Name);
+            Assert.False(document.IsDirty);
+            Assert.True(document.CanRedo);
+
+            document.Redo();
+
+            Assert.Equal(2, document.Definition.Tiles.Count);
+            Assert.True(document.IsDirty);
+
+            document.Save();
+
+            Assert.False(document.IsDirty);
+
+            document.Undo();
+
+            Assert.True(document.IsDirty);
+
+            document.Redo();
+
+            Assert.False(document.IsDirty);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void Open_LoadsDefinitionAndStartsClean()
     {
         var directory = Directory.CreateTempSubdirectory();

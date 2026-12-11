@@ -1,15 +1,21 @@
-﻿using System.Text;
-using Engine.Animation;
+﻿using Engine.Animation;
+using Engine.Editor.Commands;
+using System.Text;
 
 namespace Engine.Editor.Documents;
 
-public sealed class AnimationClipDocument : IEditorDocument
+public sealed class AnimationClipDocument :
+    IEditorDocument,
+    IEditorUndoRedoDocument
 {
     public const string TypeId = "vibeengine.animation-clip";
 
     private readonly AnimationClipJsonSerializer _serializer;
     private string _savedSnapshot;
+    public EditorCommandHistory CommandHistory { get; }
 
+    public bool CanUndo => CommandHistory.CanUndo;
+    public bool CanRedo => CommandHistory.CanRedo;
     private AnimationClipDocument(
         string filePath,
         AnimationClip clip,
@@ -18,6 +24,8 @@ public sealed class AnimationClipDocument : IEditorDocument
         FilePath = filePath;
         Clip = clip;
         _serializer = serializer;
+        CommandHistory = new EditorCommandHistory();
+        CommandHistory.Changed += OnCommandHistoryChanged;
         _savedSnapshot = _serializer.Serialize(clip);
     }
 
@@ -81,8 +89,38 @@ public sealed class AnimationClipDocument : IEditorDocument
             return;
         }
 
+        CommandHistory.Execute(
+            new ReplaceDocumentStateCommand<AnimationClip>(
+                Clip,
+                clip,
+                CloneClip,
+                ApplyClip));
+    }
+
+    private AnimationClip CloneClip(AnimationClip clip)
+    {
+        return _serializer.Deserialize(
+            _serializer.Serialize(clip));
+    }
+
+    private void ApplyClip(AnimationClip clip)
+    {
         Clip = clip;
+    }
+
+    private void OnCommandHistoryChanged()
+    {
         Changed?.Invoke();
+    }
+
+    public void Undo()
+    {
+        CommandHistory.Undo();
+    }
+
+    public void Redo()
+    {
+        CommandHistory.Redo();
     }
 
     public void Save()
@@ -129,12 +167,12 @@ public sealed class AnimationClipDocument : IEditorDocument
             }
         }
 
-        Changed?.Invoke();
+        CommandHistory.MarkSaved();
     }
 
     public void MarkSaved()
     {
         _savedSnapshot = _serializer.Serialize(Clip);
-        Changed?.Invoke();
+        CommandHistory.MarkSaved();
     }
 }

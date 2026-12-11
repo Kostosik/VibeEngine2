@@ -4,7 +4,9 @@ using Engine.Serialization.Content;
 
 namespace Engine.Editor.Documents;
 
-public sealed class TilemapDocument : IEditorDocument
+public sealed class TilemapDocument :
+    IEditorDocument,
+    IEditorUndoRedoDocument
 {
     public const string TypeId = "vibeengine.tilemap";
 

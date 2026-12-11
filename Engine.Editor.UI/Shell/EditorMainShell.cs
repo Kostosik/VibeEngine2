@@ -83,10 +83,7 @@ public sealed class EditorMainShell :
 
         EditorDocument document =>
             document.CommandHistory.CanUndo,
-        TilemapDocument document =>
-            document.CanUndo,
-        PrefabDocument document =>
-            document.CommandHistory.CanUndo,
+
         IEditorUndoRedoDocument document =>
             document.CanUndo,
         _ => false
@@ -100,10 +97,7 @@ public sealed class EditorMainShell :
 
             EditorDocument document =>
                 document.CommandHistory.CanRedo,
-            TilemapDocument document =>
-                document.CanRedo,
-            PrefabDocument document =>
-                document.CommandHistory.CanRedo,
+
             IEditorUndoRedoDocument document =>
                 document.CanRedo,
             _ => false
@@ -1147,9 +1141,7 @@ view,
                     "edit.undo",
                     Editor.ActionContext);
                 break;
-            case TilemapDocument tilemapDocument:
-                tilemapDocument.Undo();
-                break;
+
             case PrefabDocument prefabDocument:
                 prefabDocument.Undo();
                 _prefabDocumentView?.Refresh();
@@ -1175,13 +1167,12 @@ view,
                     "edit.redo",
                     Editor.ActionContext);
                 break;
-            case TilemapDocument tilemapDocument:
-                tilemapDocument.Redo();
-                break;
+
             case PrefabDocument prefabDocument:
                 prefabDocument.Redo();
                 _prefabDocumentView?.Refresh();
                 break;
+
             case IEditorUndoRedoDocument document:
                 document.Redo();
                 break;

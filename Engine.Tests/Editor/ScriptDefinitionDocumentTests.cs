@@ -5,6 +5,70 @@ namespace Engine.Tests.Editor;
 public sealed class ScriptDefinitionDocumentTests
 {
     [Fact]
+    public void UpdateDefinition_SupportsUndoRedoAndSavedPosition()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+
+        try
+        {
+            var path = Path.Combine(
+                directory.FullName,
+                "Test.script.json");
+
+            File.WriteAllText(
+                path,
+                """
+            {
+              "formatVersion": 1,
+              "scriptId": "game.original",
+              "defaultConfiguration": {}
+            }
+            """);
+
+            var document = ScriptDefinitionDocument.Open(path);
+
+            document.UpdateScriptId("game.changed");
+
+            Assert.True(document.CanUndo);
+            Assert.False(document.CanRedo);
+            Assert.True(document.IsDirty);
+
+            document.Undo();
+
+            Assert.Equal(
+                "game.original",
+                document.Definition.ScriptId);
+
+            Assert.False(document.IsDirty);
+            Assert.True(document.CanRedo);
+
+            document.Redo();
+
+            Assert.Equal(
+                "game.changed",
+                document.Definition.ScriptId);
+
+            Assert.True(document.IsDirty);
+
+            document.Save();
+
+            Assert.False(document.IsDirty);
+
+            document.Undo();
+
+            Assert.True(document.IsDirty);
+
+            document.Redo();
+
+            Assert.False(document.IsDirty);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void UpdateScriptId_SaveAndReopen_PreservesImplementationAndConfiguration()
     {
         var path = Path.Combine(

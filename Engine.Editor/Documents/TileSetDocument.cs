@@ -1,14 +1,15 @@
 ﻿using Engine.Core.Assets;
+using Engine.Editor.Commands;
 using Engine.Graphics.Tilemaps;
 using Engine.Serialization.Content;
 
 namespace Engine.Editor.Documents;
 
-public sealed class TileSetDocument : IEditorDocument
+public sealed class TileSetDocument :
+    IEditorDocument,
+    IEditorUndoRedoDocument
 {
     public const string TypeId = "vibeengine.tile-set";
-
-    private byte[] _savedSnapshot;
 
     private TileSetDocument(
         string filePath,
@@ -17,8 +18,8 @@ public sealed class TileSetDocument : IEditorDocument
         FilePath = filePath;
         Definition = definition;
 
-        _savedSnapshot =
-            JsonTileSetDefinitionSerializer.Serialize(definition);
+        CommandHistory = new EditorCommandHistory();
+        CommandHistory.Changed += OnCommandHistoryChanged;
     }
 
     public string DocumentTypeId => TypeId;
@@ -30,11 +31,12 @@ public sealed class TileSetDocument : IEditorDocument
 
     public TileSetDefinition Definition { get; private set; }
 
-    public bool IsDirty =>
-        !JsonTileSetDefinitionSerializer
-            .Serialize(Definition)
-            .AsSpan()
-            .SequenceEqual(_savedSnapshot);
+    public EditorCommandHistory CommandHistory { get; }
+
+    public bool CanUndo => CommandHistory.CanUndo;
+    public bool CanRedo => CommandHistory.CanRedo;
+
+    public bool IsDirty => CommandHistory.IsDirty;
 
     public event Action? Changed;
 
@@ -84,8 +86,44 @@ public sealed class TileSetDocument : IEditorDocument
             return;
         }
 
+        CommandHistory.Execute(
+            new ReplaceDocumentStateCommand<TileSetDefinition>(
+                Definition,
+                definition,
+                CloneDefinition,
+                ApplyDefinition));
+    }
+
+    private TileSetDefinition CloneDefinition(
+    TileSetDefinition definition)
+    {
+        var contents =
+            JsonTileSetDefinitionSerializer.Serialize(definition);
+
+        return JsonTileSetDefinitionSerializer.Deserialize(
+            GetAssetPath(FilePath),
+            contents);
+    }
+
+    private void ApplyDefinition(
+        TileSetDefinition definition)
+    {
         Definition = definition;
+    }
+
+    private void OnCommandHistoryChanged()
+    {
         Changed?.Invoke();
+    }
+
+    public void Undo()
+    {
+        CommandHistory.Undo();
+    }
+
+    public void Redo()
+    {
+        CommandHistory.Redo();
     }
 
     public void Save()
@@ -113,8 +151,6 @@ public sealed class TileSetDocument : IEditorDocument
                 temporaryPath,
                 FilePath,
                 overwrite: true);
-
-            _savedSnapshot = contents;
         }
         finally
         {
@@ -132,15 +168,12 @@ public sealed class TileSetDocument : IEditorDocument
             }
         }
 
-        Changed?.Invoke();
+        CommandHistory.MarkSaved();
     }
 
     public void MarkSaved()
     {
-        _savedSnapshot =
-            JsonTileSetDefinitionSerializer.Serialize(Definition);
-
-        Changed?.Invoke();
+        CommandHistory.MarkSaved();
     }
 
     private static AssetPath GetAssetPath(string fullPath) =>

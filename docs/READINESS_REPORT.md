@@ -4,6 +4,20 @@
 **Ветка:** `master`  
 **Назначение:** зафиксировать готовность первой версии отдельно для Editor, Game.Sandbox и Engine. Статус относится к текущей целевой конфигурации Windows x64 / .NET 8 и не является заявлением о поддержке всех платформ или сценариев.
 
+## Дополнительная проверка Editor Session (2026-12-14)
+
+На master `0cf96fb` проверено подключение восстановления Editor Session к стандартному запуску `Editor.Sandbox`.
+
+- Последний активный игровой проект восстанавливается через `EditorProjectStateStore` до создания `EditorApplication`.
+- `EditorContext.CaptureSessionState` сохраняет пути открытых документов с `FilePath` и путь активного документа.
+- `EditorApplication.RestoreSession` повторно открывает сохранённые документы через `IEditorDocumentOpenService` и подключает обработчики изменений.
+- Workspace и Editor Session сохраняются при подтверждённом закрытии редактора до `EditorApplication.Shutdown`. Повторная запись после `window.Run` удалена, чтобы не перезаписывать состояние после очистки Session.
+- Разработчик подтвердил ручной сценарий: штатное закрытие Editor и повторный запуск восстанавливают открытые документы и активную вкладку.
+
+Автоматические тесты, присутствующие в репозитории: `EditorSessionPersistenceTests.CaptureSessionState_IncludesNonWorldDocuments`, `LoadSession_RestoresDocumentsAndActiveDocument`, `JsonPersistence_RoundTripsSessionState`, `CaptureSessionState_IgnoresUntitledDocument`. Они покрывают отдельные части захвата, сериализации и восстановления; отдельный автоматический end-to-end тест перезапуска Editor в этой проверке не заявляется.
+
+Ограничения: документы без сохранённого `FilePath` не входят в session state. В `EditorApplication.DiscardPendingDocument` ветка World при закрытии всего приложения пока удаляет документ из Session; восстановление вкладки в этом варианте требует отдельного исправления и проверки.
+
 ## Итоговые статусы
 
 | Область | Статус первой версии | Обоснование и границы |

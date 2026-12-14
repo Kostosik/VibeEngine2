@@ -171,7 +171,7 @@ public sealed class EditorContext
             new List<string>();
 
         foreach (var document in
-                 Session.Documents)
+                 Session.AllDocuments)
         {
             if (document.FilePath is null)
             {
@@ -184,7 +184,7 @@ public sealed class EditorContext
         }
 
         var activePath =
-            ActiveDocument?.FilePath is string filePath
+            Session.ActiveEditorDocument?.FilePath is string filePath
                 ? Path.GetFullPath(
                     filePath)
                 : null;
@@ -219,7 +219,7 @@ public sealed class EditorContext
 
     public void LoadSession(
     IEditorSessionPersistence persistence,
-    IEditorDocumentFileService files,
+    IEditorDocumentOpenService files,
     string path)
     {
         ArgumentNullException.ThrowIfNull(persistence);
@@ -236,10 +236,12 @@ public sealed class EditorContext
         }
 
         // Сохраняем текущую сессию до начала восстановления.
-        var previousDocuments = Session.Documents.ToArray();
+        var previousDocuments =
+            Session.AllDocuments.ToArray();
         var previousActiveDocument = Session.ActiveEditorDocument;
 
-        var restoredDocuments = new List<EditorDocument>();
+        var restoredDocuments =
+            new List<IEditorDocument>();
         var restoredPaths = new HashSet<string>(GetPathComparer());
 
         try
@@ -269,7 +271,7 @@ public sealed class EditorContext
         catch
         {
             // Удаляем только документы, появившиеся при неудачной попытке.
-            foreach (var document in Session.Documents.ToArray())
+            foreach (var document in Session.AllDocuments.ToArray())
             {
                 if (!previousDocuments.Contains(document))
                 {
@@ -289,7 +291,7 @@ public sealed class EditorContext
 
         // Новая сессия успешно восстановлена.
         // Теперь можно закрыть прежние документы, которые в неё не входят.
-        foreach (var document in Session.Documents.ToArray())
+        foreach (var document in Session.AllDocuments.ToArray())
         {
             if (!restoredDocuments.Contains(document))
             {

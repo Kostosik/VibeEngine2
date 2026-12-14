@@ -301,24 +301,6 @@ var documentFiles =
     editor.CreateDocumentFileService(
         documentPersistence);
 
-if (sessionStatePath is not null &&
-    File.Exists(sessionStatePath))
-{
-    try
-    {
-        editor.LoadSession(
-            sessionPersistence,
-            documentFiles,
-            sessionStatePath);
-    }
-    catch (Exception exception)
-    {
-        debugConsole.WriteException(
-            exception,
-            "Failed to restore editor session.");
-    }
-}
-
 var inspection =
     new WorldInspectionService(
         () =>
@@ -347,6 +329,23 @@ var application =
         documentFiles,
         debugConsole: debugConsole, filePreviewTextureManager:
     window.GraphicsDevice.Textures, clipboard: new WindowsClipboardService());
+
+if (sessionStatePath is not null &&
+    File.Exists(sessionStatePath))
+{
+    try
+    {
+        application.RestoreSession(
+            sessionPersistence,
+            sessionStatePath);
+    }
+    catch (Exception exception)
+    {
+        debugConsole.WriteException(
+            exception,
+            "Failed to restore editor session.");
+    }
+}
 
 
 window.CloseRequested +=

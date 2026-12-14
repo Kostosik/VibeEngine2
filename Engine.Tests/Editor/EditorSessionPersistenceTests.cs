@@ -10,6 +10,83 @@ namespace Engine.Tests.Editor;
 public sealed class EditorSessionPersistenceTests
 {
     [Fact]
+    public void LoadSession_RestoresMixedDocumentsAndActiveDocument()
+    {
+        var editor = new EditorContext();
+
+        var staleDocument = new TestSessionDocument(
+            Path.GetFullPath("stale.ui"));
+
+        editor.Session.Open(staleDocument);
+
+        var worldPath = Path.GetFullPath("scene.world");
+        var uiPath = Path.GetFullPath("screen.ui");
+
+        var state = new EditorSessionState(
+            new[] { worldPath, uiPath },
+            uiPath);
+
+        var persistence = new TestSessionPersistence(state);
+        var files = new TestDocumentOpenService(editor);
+
+        editor.LoadSession(
+            persistence,
+            files,
+            "session.json");
+
+        Assert.Equal(2, editor.Session.AllDocuments.Count);
+
+        Assert.DoesNotContain(
+            staleDocument,
+            editor.Session.AllDocuments);
+
+        Assert.Equal(
+            new[] { worldPath, uiPath },
+            editor.Session.AllDocuments.Select(
+                document => document.FilePath));
+
+        Assert.IsType<EditorDocument>(
+            editor.Session.AllDocuments[0]);
+
+        Assert.IsType<TestSessionDocument>(
+            editor.Session.AllDocuments[1]);
+
+        Assert.Equal(
+            uiPath,
+            editor.Session.ActiveEditorDocument?.FilePath);
+    }
+
+    [Fact]
+    public void CaptureSessionState_IncludesNonWorldDocuments()
+    {
+        var editor = new EditorContext();
+
+        var worldPath = Path.GetFullPath("scene.world");
+        var uiPath = Path.GetFullPath("screen.ui");
+
+        editor.OpenDocument(
+            CreateWorld(),
+            worldPath);
+
+        var uiDocument = new TestSessionDocument(uiPath);
+
+        editor.Session.Open(uiDocument);
+        editor.Session.Activate(uiDocument);
+
+        var state = editor.CaptureSessionState();
+
+        Assert.Equal(
+            new[] { worldPath, uiPath },
+            state.DocumentPaths);
+
+        Assert.Equal(
+            uiPath,
+            state.ActiveDocumentPath);
+
+        editor.Session.DiscardAll();
+    }
+
+    [Fact]
     public void LoadSession_RestoresDocumentsAndActiveDocument()
     {
         var editor = new EditorContext();
@@ -28,11 +105,8 @@ public sealed class EditorSessionPersistenceTests
         var sessionPersistence =
             new TestSessionPersistence(state);
 
-        var documentPersistence =
-            new TestDocumentPersistence();
-
-        var files = editor.CreateDocumentFileService(
-            documentPersistence);
+        IEditorDocumentOpenService files =
+            new TestDocumentOpenService(editor);
 
         editor.LoadSession(
             sessionPersistence,
@@ -256,8 +330,26 @@ public sealed class EditorSessionPersistenceTests
         }
     }
 
+    private sealed class TestDocumentOpenService :
+    IEditorDocumentOpenService
+    {
+        private readonly EditorContext _editor;
+
+        public TestDocumentOpenService(EditorContext editor)
+        {
+            _editor = editor;
+        }
+
+        public IEditorDocument Open(string path)
+        {
+            return _editor.OpenDocument(
+                CreateWorld(),
+                path);
+        }
+    }
+
     private sealed class FailingDocumentFileService
-        : IEditorDocumentFileService
+        : IEditorDocumentOpenService
     {
         private readonly EditorContext _editor;
         private int _openCount;
@@ -267,7 +359,7 @@ public sealed class EditorSessionPersistenceTests
             _editor = editor;
         }
 
-        public EditorDocument Open(string path)
+        public IEditorDocument Open(string path)
         {
             _openCount++;
 
@@ -292,6 +384,26 @@ public sealed class EditorSessionPersistenceTests
         public void SaveAs(EditorDocument document, string path)
         {
             throw new NotSupportedException();
+        }
+    }
+
+    private sealed class TestSessionDocument : IEditorDocument
+    {
+        public TestSessionDocument(string path)
+        {
+            FilePath = path;
+        }
+
+        public string DocumentTypeId => "test.ui";
+
+        public string DisplayName => Path.GetFileName(FilePath!);
+
+        public string? FilePath { get; }
+
+        public bool IsDirty => false;
+
+        public void MarkSaved()
+        {
         }
     }
 

@@ -13,27 +13,75 @@ public sealed class ContentPipelineTests
     [Fact]
     public void HotReload_UpdateDetailed_TracksSourceDependencyChanges()
     {
-        // Arrange:
-        // 1. Создать временную папку.
-        // 2. Создать model.asset и model.bin.
-        // 3. Зарегистрировать загрузчик, читающий model.bin
-        //    через context.ReadDependencyBytes().
-        // 4. Загрузить model.asset.
-        // 5. Создать ContentHotReloadService.
+        var root = Path.Combine(
+            Path.GetTempPath(),
+            Guid.NewGuid().ToString());
 
-        // Act / Assert:
+        Directory.CreateDirectory(root);
 
-        // Изменение model.bin:
-        // Kind == Modified
-        // Dependents содержит загруженную модель.
+        try
+        {
+            var modelPath = new AssetPath("model.asset");
+            var binaryPath = new AssetPath("model.bin");
 
-        // Удаление model.bin:
-        // Kind == Removed
-        // Dependents по-прежнему содержит модель.
+            var binaryFile = Path.Combine(root, binaryPath.Value);
 
-        // Повторное создание model.bin:
-        // Kind == Added
-        // Dependents по-прежнему содержит модель.
+            File.WriteAllText(
+                Path.Combine(root, modelPath.Value),
+                "model");
+
+            File.WriteAllBytes(binaryFile, [1]);
+
+            var catalog = new FileContentCatalog(root);
+
+            using var content = new ContentManager(
+                new FileAssetSource(root),
+                catalog,
+                new ContentLoaderRegistry());
+
+            content.Register(new TestModelLoader(binaryPath));
+
+            _ = content.Load<TestModelAsset>(modelPath);
+
+            var service = new ContentHotReloadService(
+                catalog,
+                content);
+
+            var expected = new ContentAssetReference(
+                typeof(TestModelAsset),
+                modelPath);
+
+            // Modified
+            File.WriteAllBytes(binaryFile, [1, 2]);
+
+            var modified = Assert.Single(service.UpdateDetailed());
+
+            Assert.Equal(binaryPath, modified.Path);
+            Assert.Equal(ContentHotReloadChangeKind.Modified, modified.Kind);
+            Assert.Contains(expected, modified.Dependents);
+
+            // Removed
+            File.Delete(binaryFile);
+
+            var removed = Assert.Single(service.UpdateDetailed());
+
+            Assert.Equal(binaryPath, removed.Path);
+            Assert.Equal(ContentHotReloadChangeKind.Removed, removed.Kind);
+            Assert.Contains(expected, removed.Dependents);
+
+            // Added
+            File.WriteAllBytes(binaryFile, [1, 2]);
+
+            var added = Assert.Single(service.UpdateDetailed());
+
+            Assert.Equal(binaryPath, added.Path);
+            Assert.Equal(ContentHotReloadChangeKind.Added, added.Kind);
+            Assert.Contains(expected, added.Dependents);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     [Fact]
@@ -517,6 +565,51 @@ public sealed class ContentPipelineTests
                 asset);
 
             return true;
+        }
+    }
+
+    private sealed class TestModelAsset
+    {
+        public TestModelAsset(ReadOnlyMemory<byte> data)
+        {
+            Data = data;
+        }
+
+        public ReadOnlyMemory<byte> Data { get; }
+    }
+
+    private sealed class TestModelLoader :
+        IContentLoader<TestModelAsset>
+    {
+        private readonly AssetPath _binaryPath;
+
+        public TestModelLoader(AssetPath binaryPath)
+        {
+            _binaryPath = binaryPath;
+        }
+
+        public Type AssetType => typeof(TestModelAsset);
+
+        public TestModelAsset Load(
+            AssetPath path,
+            IContentLoadContext context)
+        {
+            return new TestModelAsset(
+                context.ReadDependencyBytes(_binaryPath));
+        }
+
+        object IContentLoader.Load(
+            AssetPath path,
+            IContentLoadContext context)
+        {
+            return Load(path, context);
+        }
+
+        public bool CanLoad(ContentAsset asset)
+        {
+            return asset.Extension.Equals(
+                ".asset",
+                StringComparison.OrdinalIgnoreCase);
         }
     }
 }

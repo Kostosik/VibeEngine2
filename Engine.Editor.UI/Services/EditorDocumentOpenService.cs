@@ -6,7 +6,8 @@ using Engine.Serialization.SaveLoad.Prefabs;
 
 namespace Engine.Editor.UI.Services;
 
-internal sealed class EditorDocumentOpenService
+internal sealed class EditorDocumentOpenService :
+    IEditorDocumentOpenService
 {
     private readonly EditorContext _editor;
     private readonly IEditorDocumentFileService? _documentFiles;

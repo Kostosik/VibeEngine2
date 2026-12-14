@@ -17,7 +17,7 @@ using Engine.Editor.UI.Workspace;
 using Engine.Graphics.Resources;
 using Engine.Input;
 using Engine.Tooling.Debugging;
-using Engine.UI.Controls;
+using Engine.Editor.Persistence;
 using Engine.UI.Core;
 using Engine.Worlds;
 using System.Diagnostics;
@@ -1084,6 +1084,23 @@ SaveAllDocuments;
                     $"Unsupported document type: " +
                     $"'{document.DocumentTypeId}'.");
         }
+    }
+
+    public void RestoreSession(
+    IEditorSessionPersistence persistence,
+    string path)
+    {
+        Editor.LoadSession(
+            persistence,
+            _documentOpenService,
+            path);
+
+        foreach (var document in Editor.Session.AllDocuments)
+        {
+            SubscribeDocumentForChanges(document);
+        }
+
+        MarkUiDirty();
     }
 
     private void SubscribePrefabDocument(PrefabDocument document)

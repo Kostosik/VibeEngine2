@@ -138,20 +138,24 @@ internal sealed class OpenGLRenderTargetManager :
         ThrowIfDisposed();
         description.Validate();
 
-        var colorTexture = _textures.Create(
-            new TextureDescription(
-                description.Width,
-                description.Height,
-                description.Format)
-            {
-                ColorSpace = description.ColorSpace
-            });
-
         uint framebuffer = 0;
         uint depthBuffer = 0;
         var depthTexture = TextureHandle.Invalid;
+        var colorTexture = TextureHandle.Invalid;
+
         try
         {
+            if (description.HasColorAttachment)
+            {
+                colorTexture = _textures.Create(
+                    new TextureDescription(
+                        description.Width,
+                        description.Height,
+                        description.Format)
+                    {
+                        ColorSpace = description.ColorSpace
+                    });
+            }
             framebuffer = _gl.GenFramebuffer();
 
             if (framebuffer == 0)
@@ -185,12 +189,20 @@ internal sealed class OpenGLRenderTargetManager :
                     FramebufferTarget.Framebuffer,
                     framebuffer);
 
-                _gl.FramebufferTexture2D(
-                    FramebufferTarget.Framebuffer,
-                    FramebufferAttachment.ColorAttachment0,
-                    TextureTarget.Texture2D,
-                    _textures.GetNativeHandle(colorTexture),
-                    0);
+                if (colorTexture.IsValid)
+                {
+                    _gl.FramebufferTexture2D(
+                        FramebufferTarget.Framebuffer,
+                        FramebufferAttachment.ColorAttachment0,
+                        TextureTarget.Texture2D,
+                        _textures.GetNativeHandle(colorTexture),
+                        0);
+                }
+                else
+                {
+                    _gl.DrawBuffer(DrawBufferMode.None);
+                    _gl.ReadBuffer(ReadBufferMode.None);
+                }
 
                 if (depthTexture.IsValid)
                 {
@@ -247,7 +259,10 @@ internal sealed class OpenGLRenderTargetManager :
             {
                 _textures.Destroy(depthTexture);
             }
-            _textures.Destroy(colorTexture);
+            if (colorTexture.IsValid)
+            {
+                _textures.Destroy(colorTexture);
+            }
 
             throw;
         }

@@ -14,7 +14,7 @@ public readonly record struct RenderGraphResourceDescriptor(
     = RenderTargetDepthAttachmentMode.Renderbuffer;
     public TextureColorSpace ColorSpace { get; init; }
         = TextureColorSpace.Linear;
-
+    public bool HasColorAttachment { get; init; } = true;
     public bool HasDepthAttachment { get; init; } = true;
 
     public void Validate()
@@ -25,6 +25,7 @@ public readonly record struct RenderGraphResourceDescriptor(
             Format,
             HasDepthAttachment)
         {
+            HasColorAttachment = HasColorAttachment,
             ColorSpace = ColorSpace,
             DepthAttachmentMode = DepthAttachmentMode
         }.Validate();
@@ -40,6 +41,7 @@ public readonly record struct RenderGraphResourceDescriptor(
             Format,
             HasDepthAttachment)
         {
+            HasColorAttachment = HasColorAttachment,
             ColorSpace = ColorSpace,
             DepthAttachmentMode = DepthAttachmentMode
         };
@@ -55,6 +57,7 @@ public readonly record struct RenderGraphResourceDescriptor(
             description.Height,
             description.Format)
         {
+            HasColorAttachment = description.HasColorAttachment,
             ColorSpace = description.ColorSpace,
             HasDepthAttachment = description.HasDepthAttachment,
             DepthAttachmentMode = description.DepthAttachmentMode

@@ -13,7 +13,7 @@ public readonly record struct RenderTargetDescription(
     public TextureColorSpace ColorSpace { get; init; }
     = TextureColorSpace.Linear;
     public bool HasDepthAttachment { get; init; } = true;
-
+    public bool HasColorAttachment { get; init; } = true;
     public RenderTargetDescription(
         int width,
         int height,
@@ -39,6 +39,11 @@ public readonly record struct RenderTargetDescription(
 
     public void Validate()
     {
+        if (!HasColorAttachment && !HasDepthAttachment)
+        {
+            throw new ArgumentException(
+                "A render target must have at least one attachment.");
+        }
         if (!Enum.IsDefined(ColorSpace))
         {
             throw new ArgumentOutOfRangeException(
@@ -49,7 +54,8 @@ public readonly record struct RenderTargetDescription(
             throw new ArgumentOutOfRangeException(
                 nameof(DepthAttachmentMode));
         }
-        if (ColorSpace == TextureColorSpace.Srgb &&
+        if (HasColorAttachment &&
+            ColorSpace == TextureColorSpace.Srgb &&
             Format != TextureFormat.Rgba8)
         {
             throw new ArgumentException(
@@ -75,7 +81,8 @@ public readonly record struct RenderTargetDescription(
                 Format,
                 "Unsupported render target texture format.");
         }
-        if (Format == TextureFormat.Depth32Float)
+        if (HasColorAttachment &&
+            Format == TextureFormat.Depth32Float)
         {
             throw new ArgumentException(
                 "Depth32Float cannot be used as a render target color format.",

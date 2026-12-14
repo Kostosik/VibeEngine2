@@ -28,4 +28,26 @@ public sealed class RenderGraphResourceDescriptorTests
             RenderTargetDepthAttachmentMode.Texture,
             restored.DepthAttachmentMode);
     }
+
+    [Fact]
+    public void HasColorAttachment_RoundTripsThroughRenderTargetDescription()
+    {
+        var description = new RenderTargetDescription(512, 512)
+        {
+            HasColorAttachment = false,
+            HasDepthAttachment = true,
+            DepthAttachmentMode =
+                RenderTargetDepthAttachmentMode.Texture
+        };
+
+        var graphDescriptor =
+            RenderGraphResourceDescriptor.From(description);
+
+        var restored =
+            graphDescriptor.ToRenderTargetDescription();
+
+        Assert.False(graphDescriptor.HasColorAttachment);
+        Assert.False(restored.HasColorAttachment);
+        Assert.True(restored.HasDepthAttachment);
+    }
 }

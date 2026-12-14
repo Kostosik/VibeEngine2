@@ -55,6 +55,36 @@ public sealed class RenderTargetDescriptionTests
     }
 
     [Fact]
+    public void Validate_AllowsDepthOnlyTextureAttachment()
+    {
+        var description = new RenderTargetDescription(512, 512)
+        {
+            HasColorAttachment = false,
+            HasDepthAttachment = true,
+            DepthAttachmentMode =
+                RenderTargetDepthAttachmentMode.Texture
+        };
+
+        description.Validate();
+
+        Assert.False(description.HasColorAttachment);
+        Assert.True(description.HasDepthAttachment);
+    }
+
+    [Fact]
+    public void Validate_RejectsDescriptionWithoutAttachments()
+    {
+        var description = new RenderTargetDescription(512, 512)
+        {
+            HasColorAttachment = false,
+            HasDepthAttachment = false
+        };
+
+        Assert.Throws<ArgumentException>(
+            description.Validate);
+    }
+
+    [Fact]
     public void Description_CanUseDepthTexture()
     {
         var description = new RenderTargetDescription(128, 128)

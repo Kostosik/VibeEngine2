@@ -6,6 +6,21 @@ public sealed class ModelData
     private readonly ModelNodeData[] _nodes;
     private readonly ModelMeshData[] _meshes;
     private readonly ModelMaterialData[] _materials;
+    private readonly ModelImageData[] _images;
+    private readonly ModelSamplerData[] _samplers;
+    private readonly ModelTextureData[] _textures;
+
+    public ReadOnlyMemory<ModelImageData> Images => _images;
+
+    public ReadOnlyMemory<ModelSamplerData> Samplers => _samplers;
+
+    public ReadOnlyMemory<ModelTextureData> Textures => _textures;
+
+    public int ImageCount => _images.Length;
+
+    public int SamplerCount => _samplers.Length;
+
+    public int TextureCount => _textures.Length;
 
     public ReadOnlyMemory<ModelSceneData> Scenes => _scenes;
 
@@ -26,16 +41,22 @@ public sealed class ModelData
     public int? DefaultSceneIndex { get; }
 
     public ModelData(
-        ReadOnlySpan<ModelSceneData> scenes,
-        ReadOnlySpan<ModelNodeData> nodes,
-        ReadOnlySpan<ModelMeshData> meshes,
-        ReadOnlySpan<ModelMaterialData> materials,
-        int? defaultSceneIndex = null)
+    ReadOnlySpan<ModelSceneData> scenes,
+    ReadOnlySpan<ModelNodeData> nodes,
+    ReadOnlySpan<ModelMeshData> meshes,
+    ReadOnlySpan<ModelMaterialData> materials,
+    ReadOnlySpan<ModelImageData> images,
+    ReadOnlySpan<ModelSamplerData> samplers,
+    ReadOnlySpan<ModelTextureData> textures,
+    int? defaultSceneIndex = null)
     {
         _scenes = scenes.ToArray();
         _nodes = nodes.ToArray();
         _meshes = meshes.ToArray();
         _materials = materials.ToArray();
+        _images = images.ToArray();
+        _samplers = samplers.ToArray();
+        _textures = textures.ToArray();
 
         DefaultSceneIndex = defaultSceneIndex;
 
@@ -43,7 +64,49 @@ public sealed class ModelData
         ValidateDefaultScene();
         ValidateMeshReferences();
         ValidateMaterialReferences();
+        ValidateTextureReferences();
         ValidateHierarchy();
+    }
+
+    public ModelData(
+        ReadOnlySpan<ModelSceneData> scenes,
+        ReadOnlySpan<ModelNodeData> nodes,
+        ReadOnlySpan<ModelMeshData> meshes,
+        ReadOnlySpan<ModelMaterialData> materials,
+        int? defaultSceneIndex = null)
+        : this(
+            scenes,
+            nodes,
+            meshes,
+            materials,
+            ReadOnlySpan<ModelImageData>.Empty,
+            ReadOnlySpan<ModelSamplerData>.Empty,
+            ReadOnlySpan<ModelTextureData>.Empty,
+            defaultSceneIndex)
+    {
+    }
+
+    private void ValidateTextureReferences()
+    {
+        for (var i = 0; i < _textures.Length; i++)
+        {
+            var texture = _textures[i];
+
+            if (texture.ImageIndex >= _images.Length)
+            {
+                throw new ArgumentException(
+                    $"Texture {i} references missing image " +
+                    $"{texture.ImageIndex}.");
+            }
+
+            if (texture.SamplerIndex is int samplerIndex &&
+                samplerIndex >= _samplers.Length)
+            {
+                throw new ArgumentException(
+                    $"Texture {i} references missing sampler " +
+                    $"{samplerIndex}.");
+            }
+        }
     }
 
     private void ValidateEntries()

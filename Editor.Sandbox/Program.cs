@@ -540,38 +540,6 @@ try
 {
     window.Run(
         gameLoop);
-
-    if (workspaceStatePath is not null)
-    {
-        try
-        {
-            editor.SaveWorkspace(
-                workspacePersistence,
-                workspaceStatePath);
-        }
-        catch (Exception exception)
-        {
-            debugConsole.WriteException(
-                exception,
-                "Failed to save editor workspace.");
-        }
-    }
-
-    if (sessionStatePath is not null)
-    {
-        try
-        {
-            editor.SaveSession(
-                sessionPersistence,
-                sessionStatePath);
-        }
-        catch (Exception exception)
-        {
-            debugConsole.WriteException(
-                exception,
-                "Failed to save editor session.");
-        }
-    }
 }
 finally
 {

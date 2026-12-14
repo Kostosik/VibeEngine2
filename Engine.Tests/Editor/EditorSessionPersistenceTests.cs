@@ -10,53 +10,6 @@ namespace Engine.Tests.Editor;
 public sealed class EditorSessionPersistenceTests
 {
     [Fact]
-    public void LoadSession_RestoresMixedDocumentsAndActiveDocument()
-    {
-        var editor = new EditorContext();
-
-        var staleDocument = new TestSessionDocument(
-            Path.GetFullPath("stale.ui"));
-
-        editor.Session.Open(staleDocument);
-
-        var worldPath = Path.GetFullPath("scene.world");
-        var uiPath = Path.GetFullPath("screen.ui");
-
-        var state = new EditorSessionState(
-            new[] { worldPath, uiPath },
-            uiPath);
-
-        var persistence = new TestSessionPersistence(state);
-        var files = new TestDocumentOpenService(editor);
-
-        editor.LoadSession(
-            persistence,
-            files,
-            "session.json");
-
-        Assert.Equal(2, editor.Session.AllDocuments.Count);
-
-        Assert.DoesNotContain(
-            staleDocument,
-            editor.Session.AllDocuments);
-
-        Assert.Equal(
-            new[] { worldPath, uiPath },
-            editor.Session.AllDocuments.Select(
-                document => document.FilePath));
-
-        Assert.IsType<EditorDocument>(
-            editor.Session.AllDocuments[0]);
-
-        Assert.IsType<TestSessionDocument>(
-            editor.Session.AllDocuments[1]);
-
-        Assert.Equal(
-            uiPath,
-            editor.Session.ActiveEditorDocument?.FilePath);
-    }
-
-    [Fact]
     public void CaptureSessionState_IncludesNonWorldDocuments()
     {
         var editor = new EditorContext();

@@ -1774,10 +1774,13 @@ SaveAllDocuments;
                     return;
                 }
 
-                Editor.CloseDocument(
-                    worldDocument,
-                    EditorDocumentCloseDecision.Save,
-                    _documentFiles);
+                if (!continueApplicationClose)
+                {
+                    Editor.CloseDocument(
+                        worldDocument,
+                        EditorDocumentCloseDecision.Save,
+                        _documentFiles);
+                }
             }
             else
             {

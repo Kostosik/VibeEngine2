@@ -24,12 +24,18 @@ public sealed class TransformParentEditorCommandTests
         var parent = ecsWorld.CreateEntity();
         var child = ecsWorld.CreateEntity();
 
-        ecsWorld.Add(
-            parent,
-            new WorldTransform2D(
-                new FixedVector2(
-                    Fixed32.FromInt(10),
-                    Fixed32.FromInt(20))));
+        var parentTransform = new WorldTransform2D(
+            new FixedVector2(
+                Fixed32.FromInt(10),
+                Fixed32.FromInt(20)))
+        {
+            Rotation = Fixed32.HalfPi,
+            Scale = new FixedVector2(
+                Fixed32.FromInt(2),
+                Fixed32.FromInt(3))
+        };
+
+        ecsWorld.Add(parent, parentTransform);
 
         ecsWorld.Add(
             child,

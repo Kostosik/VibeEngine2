@@ -1,10 +1,72 @@
-﻿
-using Engine.Editor.Assets;
+﻿using Engine.Editor.Assets;
 
 namespace Engine.Tests.Editor;
 
 public sealed class EditorAssetCreationServiceTests
 {
+    [Fact]
+    public void CreateTextFile_RejectsTargetDirectoryOutsideAssetRootThroughSymbolicLink()
+    {
+        var parent = Directory.CreateTempSubdirectory();
+
+        var assetRoot = Directory.CreateDirectory(
+            Path.Combine(parent.FullName, "Assets"));
+
+        var outside = Directory.CreateDirectory(
+            Path.Combine(parent.FullName, "Outside"));
+
+        var linkPath = Path.Combine(
+            assetRoot.FullName,
+            "Linked");
+
+        try
+        {
+            try
+            {
+                Directory.CreateSymbolicLink(
+                    linkPath,
+                    outside.FullName);
+            }
+            catch (Exception exception) when (
+                exception is UnauthorizedAccessException or
+                IOException or
+                PlatformNotSupportedException)
+            {
+                throw new InvalidOperationException(
+                    "Test setup failed: could not create a directory symbolic link. " +
+                    "The security scenario was not tested. Enable Windows Developer Mode " +
+                    "or run with the required privileges.",
+                    exception);
+            }
+
+            var browser = new EditorAssetBrowser(
+                new FileSystemAssetSource(),
+                assetRoot.FullName);
+
+            var service = new EditorAssetCreationService(browser);
+
+            Assert.Throws<UnauthorizedAccessException>(
+                () => service.CreateTextFile(
+                    "Imported",
+                    ".txt",
+                    "test",
+                    linkPath));
+
+            Assert.False(
+                File.Exists(
+                    Path.Combine(outside.FullName, "Imported.txt")));
+        }
+        finally
+        {
+            if (Directory.Exists(linkPath))
+            {
+                Directory.Delete(linkPath);
+            }
+
+            parent.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public void CreateTextFile_WritesContentsAndSelectsCreatedAsset()
     {

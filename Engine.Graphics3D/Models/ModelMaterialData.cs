@@ -70,6 +70,11 @@ public sealed class ModelMaterialData
         AlphaMode = alphaMode;
         AlphaCutoff = alphaCutoff;
         DoubleSided = doubleSided;
+        BaseColorTexture = baseColorTexture;
+        MetallicRoughnessTexture = metallicRoughnessTexture;
+        NormalTexture = normalTexture;
+        OcclusionTexture = occlusionTexture;
+        EmissiveTexture = emissiveTexture;
     }
 
     private static void ValidateColor(Vector4 color)

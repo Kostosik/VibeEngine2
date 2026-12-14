@@ -304,14 +304,19 @@ internal sealed class OpenGLRenderTargetManager :
         return entry.DepthTexture;
     }
 
-    public TextureHandle GetColorTexture(
-        RenderTargetHandle target)
+    public TextureHandle GetColorTexture(RenderTargetHandle target)
     {
         ThrowIfDisposed();
 
-        return GetEntry(
-            target)
-            .ColorTexture;
+        var texture = GetEntry(target).ColorTexture;
+
+        if (!texture.IsValid)
+        {
+            throw new InvalidOperationException(
+                $"Render target '{target.Value}' does not have a color attachment.");
+        }
+
+        return texture;
     }
 
 
@@ -340,19 +345,13 @@ internal sealed class OpenGLRenderTargetManager :
             entry.Description.HasDepthAttachment)
         {
             ColorSpace = entry.Description.ColorSpace,
-            DepthAttachmentMode = entry.Description.DepthAttachmentMode
+            DepthAttachmentMode = entry.Description.DepthAttachmentMode,
+            HasColorAttachment = entry.Description.HasColorAttachment
         };
 
         description.Validate();
 
-        var newColorTexture = _textures.Create(
-            new TextureDescription(
-                width,
-                height,
-                description.Format)
-            {
-                ColorSpace = description.ColorSpace
-            });
+        var newColorTexture = TextureHandle.Invalid;
 
         uint newFramebuffer = 0;
         uint newDepthBuffer = 0;
@@ -360,6 +359,17 @@ internal sealed class OpenGLRenderTargetManager :
 
         try
         {
+            if (description.HasColorAttachment)
+            {
+                newColorTexture = _textures.Create(
+                    new TextureDescription(
+                        width,
+                        height,
+                        description.Format)
+                    {
+                        ColorSpace = description.ColorSpace
+                    });
+            }
             newFramebuffer = _gl.GenFramebuffer();
 
             if (newFramebuffer == 0)
@@ -389,12 +399,20 @@ internal sealed class OpenGLRenderTargetManager :
                     FramebufferTarget.Framebuffer,
                     newFramebuffer);
 
-                _gl.FramebufferTexture2D(
-                    FramebufferTarget.Framebuffer,
-                    FramebufferAttachment.ColorAttachment0,
-                    TextureTarget.Texture2D,
-                    _textures.GetNativeHandle(newColorTexture),
-                    0);
+                if (newColorTexture.IsValid)
+                {
+                    _gl.FramebufferTexture2D(
+                        FramebufferTarget.Framebuffer,
+                        FramebufferAttachment.ColorAttachment0,
+                        TextureTarget.Texture2D,
+                        _textures.GetNativeHandle(newColorTexture),
+                        0);
+                }
+                else
+                {
+                    _gl.DrawBuffer(DrawBufferMode.None);
+                    _gl.ReadBuffer(ReadBufferMode.None);
+                }
 
                 if (newDepthTexture.IsValid)
                 {
@@ -489,8 +507,10 @@ internal sealed class OpenGLRenderTargetManager :
 
         try
         {
-            _textures.Destroy(
-                entry.ColorTexture);
+            if (entry.ColorTexture.IsValid)
+            {
+                _textures.Destroy(entry.ColorTexture);
+            }
         }
         catch (Exception exception)
         {
@@ -583,8 +603,10 @@ internal sealed class OpenGLRenderTargetManager :
             }
             try
             {
-                _textures.Destroy(
-                    entry.ColorTexture);
+                if (entry.ColorTexture.IsValid)
+                {
+                    _textures.Destroy(entry.ColorTexture);
+                }
             }
             catch (Exception exception)
             {

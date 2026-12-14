@@ -100,7 +100,9 @@ public sealed class PingPongRenderTargets : IDisposable
             current.Format,
             current.HasDepthAttachment)
         {
-            ColorSpace = current.ColorSpace
+            ColorSpace = current.ColorSpace,
+            DepthAttachmentMode = current.DepthAttachmentMode,
+            HasColorAttachment = current.HasColorAttachment
         };
 
         description.Validate();

@@ -2,7 +2,7 @@
 public sealed class Material3D
 {
     public MaterialColor BaseColor => Pbr.BaseColorFactor;
-
+    public bool UsesPbr { get; }
     /// <summary>
     /// Сила фонового освещения.
     /// </summary>
@@ -30,6 +30,7 @@ public sealed class Material3D
             ambientStrength,
             diffuseStrength)
     {
+        UsesPbr = false;
     }
 
     public Material3D(
@@ -45,6 +46,7 @@ public sealed class Material3D
         Pbr = pbr;
         AmbientStrength = ambientStrength;
         DiffuseStrength = diffuseStrength;
+        UsesPbr = true;
     }
 
     private static bool IsValidColor(MaterialColor color)

@@ -11,11 +11,11 @@ internal sealed class OpenGLMeshRenderer
     private readonly GL _gl;
     private readonly OpenGLMeshManager _meshes;
     private readonly OpenGLShaderManager _shaders;
-
+    private readonly OpenGLShaderResourceBinder _resourceBinder;
     public OpenGLMeshRenderer(
         GL gl,
         OpenGLMeshManager meshes,
-        OpenGLShaderManager shaders)
+        OpenGLShaderManager shaders, OpenGLShaderResourceBinder resourceBinder)
     {
         ArgumentNullException.ThrowIfNull(gl);
         ArgumentNullException.ThrowIfNull(meshes);
@@ -24,6 +24,7 @@ internal sealed class OpenGLMeshRenderer
         _gl = gl;
         _meshes = meshes;
         _shaders = shaders;
+        _resourceBinder = resourceBinder;
     }
 
     public bool Exists(MeshHandle mesh)
@@ -47,7 +48,7 @@ internal sealed class OpenGLMeshRenderer
             throw new KeyNotFoundException(
                 $"Shader '{command.Shader.Value}' was not found.");
         }
-
+        var bindingsStarted = false;
         var description = _meshes.GetDescription(command.Mesh);
         var shader = _shaders.GetProgram(command.Shader);
 
@@ -62,20 +63,33 @@ internal sealed class OpenGLMeshRenderer
             shader.SetMatrix4x4("uView", command.View);
             shader.SetMatrix4x4("uProjection", command.Projection);
 
-            shader.SetVector3(
-                "uBaseColor",
-                new Engine.Core.Math.Vector3(
-                    command.Material.BaseColor.R,
-                    command.Material.BaseColor.G,
-                    command.Material.BaseColor.B));
+            if (command.Material.UsesPbr)
+            {
+                _resourceBinder.Begin(shader);
+                bindingsStarted = true;
 
-            shader.SetFloat(
-                "uAmbientStrength",
-                command.Material.AmbientStrength);
+                MaterialPbrShaderBindings.Apply(
+                    command.Material.Pbr,
+                    shader,
+                    _resourceBinder);
+            }
+            else
+            {
+                shader.SetVector3(
+                    "uBaseColor",
+                    new Engine.Core.Math.Vector3(
+                        command.Material.BaseColor.R,
+                        command.Material.BaseColor.G,
+                        command.Material.BaseColor.B));
 
-            shader.SetFloat(
-                "uDiffuseStrength",
-                command.Material.DiffuseStrength);
+                shader.SetFloat(
+                    "uAmbientStrength",
+                    command.Material.AmbientStrength);
+
+                shader.SetFloat(
+                    "uDiffuseStrength",
+                    command.Material.DiffuseStrength);
+            }
 
             var directionalLight = lighting.DirectionalLight;
 
@@ -136,9 +150,15 @@ internal sealed class OpenGLMeshRenderer
             }
             finally
             {
-                if (shaderStarted)
+                try
                 {
-                    shader.StopUsing();
+                    if (bindingsStarted)
+                        _resourceBinder.End();
+                }
+                finally
+                {
+                    if (shaderStarted)
+                        shader.StopUsing();
                 }
             }
         }

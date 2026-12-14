@@ -392,20 +392,23 @@ internal sealed class Sandbox3DPreviewGame : EngineGame
         graphics.Pipeline.AddPass(
             RenderPass3D.CreateWorld(_sceneLighting));
 
-        var shaderDescription = new ShaderDescription(
-            new ShaderVariant(
-                ShaderLanguage.Glsl,
-                VertexShader,
-                FragmentShader),
+        //var shaderDescription = new ShaderDescription(
+        //    new ShaderVariant(
+        //        ShaderLanguage.Glsl,
+        //        VertexShader,
+        //        FragmentShader),
 
-            new ShaderVariant(
-                ShaderLanguage.Hlsl,
-                HlslVertexShader,
-                HlslFragmentShader,
-                "VSMain",
-                "PSMain"));
+        //    new ShaderVariant(
+        //        ShaderLanguage.Hlsl,
+        //        HlslVertexShader,
+        //        HlslFragmentShader,
+        //        "VSMain",
+        //        "PSMain"));
 
-        _shader = graphics.Shaders.Create(shaderDescription);
+        //_shader = graphics.Shaders.Create(shaderDescription);
+
+        _shader = graphics.Shaders.Create(
+    PbrShaderSource.CreateDescription());
 
         _tetrahedronMesh = _meshes.Create(
             MeshPrimitives.CreateTetrahedron(1.8f));
@@ -430,24 +433,44 @@ internal sealed class Sandbox3DPreviewGame : EngineGame
         CreateMeshEntity(
             _tetrahedronMesh,
             new Vector3(-1.7f, 0, 0),
-            new Material3D(
-                new MaterialColor(0.95f, 0.25f, 0.15f)));
+            CreatePbrMaterial(
+                new MaterialColor(0.95f, 0.25f, 0.15f),
+                metallicFactor: 0.0f,
+                roughnessFactor: 0.65f));
 
         _cubeEntity = CreateMeshEntity(
             _cubeMesh,
             new Vector3(1.4f, 0, 0),
-            new Material3D(
-                new MaterialColor(0.2f, 0.85f, 0.35f)));
+            CreatePbrMaterial(
+                new MaterialColor(0.2f, 0.85f, 0.35f),
+                metallicFactor: 0.85f,
+                roughnessFactor: 0.25f));
 
         CreateMeshEntity(
             _sphereMesh,
             new Vector3(4.5f, 1f, 1f),
-            Material3D.Default);
+            CreatePbrMaterial(
+                MaterialColor.White,
+                metallicFactor: 0.0f,
+                roughnessFactor: 0.9f));
 
         // Первичное вычисление мировых трансформаций.
         _transformHierarchy3DSystem.Update(default);
 
         _context.Resized += OnResized;
+    }
+
+    private static Material3D CreatePbrMaterial(
+    MaterialColor baseColor,
+    float metallicFactor,
+    float roughnessFactor)
+    {
+        var pbr = new MaterialPbrData(
+            baseColorFactor: baseColor,
+            metallicFactor: metallicFactor,
+            roughnessFactor: roughnessFactor);
+
+        return new Material3D(pbr);
     }
 
     protected override void OnUpdate(TimeSnapshot time)

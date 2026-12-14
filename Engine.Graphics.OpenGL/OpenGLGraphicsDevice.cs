@@ -27,7 +27,7 @@ public sealed class OpenGLGraphicsDevice
     private RenderGraphExecutionPlan _renderGraphPlan = null!;
     private int _logicalWidth;
     private int _logicalHeight;
-
+    private readonly OpenGLShaderResourceBinder _meshResourceBinder;
     private long _compiledPipelineRevision = -1;
     private readonly OpenGLFullscreenRenderer _fullscreenRenderer;
     private readonly GL _gl;
@@ -109,6 +109,8 @@ public sealed class OpenGLGraphicsDevice
 
             _textureManager =
                 new OpenGLTextureManager(gl);
+            _meshResourceBinder =
+                new OpenGLShaderResourceBinder(gl, _textureManager);
 
             _bufferManager =
                 new OpenGLGraphicsBufferManager(gl);
@@ -168,11 +170,13 @@ public sealed class OpenGLGraphicsDevice
                     _renderState,
                     _renderTargetManager,
                     _shaderManager,
-                    _fullscreenRenderer, 
+                    _fullscreenRenderer,
                     new OpenGLMeshRenderer(
                         gl,
                         _meshManager,
-                        _shaderManager),_normalBufferRenderer);
+                        _shaderManager,
+                        _meshResourceBinder),
+                    _normalBufferRenderer);
 
             _passExecutor =
                 new OpenGLRenderPassExecutor(

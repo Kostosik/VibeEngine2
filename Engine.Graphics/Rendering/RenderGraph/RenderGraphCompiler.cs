@@ -85,6 +85,13 @@ public sealed class RenderGraphCompiler
             passCount - livePasses.Count);
     }
 
+    private static bool IsWriteAccess(
+    RenderGraphResourceAccessKind kind)
+    {
+        return kind is RenderGraphResourceAccessKind.WriteColor
+            or RenderGraphResourceAccessKind.WriteDepth;
+    }
+
     private static void BuildImportedWriterOrderingDependencies(
     IReadOnlyList<RenderGraphResourceDefinition> resources,
     IReadOnlyList<RenderGraphPassDefinition> passes,
@@ -176,6 +183,24 @@ public sealed class RenderGraphCompiler
             foreach (var access in pass.ResourceAccesses)
             {
                 ValidateResourceHandle(graph, access.Resource, pass.Name);
+                var descriptor = graph.ResourceDefinitions[access.Resource.Index].Descriptor;
+
+                if (access.Kind == RenderGraphResourceAccessKind.WriteColor &&
+                    !descriptor.HasColorAttachment)
+                {
+                    throw new InvalidOperationException(
+                        $"Pass '{pass.Name}' writes color resource '{graph.ResourceDefinitions[access.Resource.Index].Name}', " +
+                        "but the resource has no color attachment.");
+                }
+
+                if (access.Kind == RenderGraphResourceAccessKind.WriteDepth &&
+                    (descriptor.HasColorAttachment ||
+                     !descriptor.HasDepthAttachment))
+                {
+                    throw new InvalidOperationException(
+                        $"Pass '{pass.Name}' writes depth resource '{graph.ResourceDefinitions[access.Resource.Index].Name}', " +
+                        "but the resource is not depth-only.");
+                }
                 if (!Enum.IsDefined(access.StoreAction))
                 {
                     throw new InvalidOperationException(

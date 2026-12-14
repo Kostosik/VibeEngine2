@@ -16,15 +16,18 @@ public sealed class RenderGraphContext
     private readonly IRenderPassExecutor _passExecutor;
     private readonly bool _canSubmitCommands;
     private readonly IFullscreenPassExecutor? _fullscreenPassExecutor;
+    private readonly RenderTargetHandle _outputTarget;
+    private readonly bool _hasColorOutput;
     internal RenderGraphContext(
         string passName,
         RenderTargetHandle colorTarget,
+        RenderTargetHandle outputTarget,
         IReadOnlyList<RenderGraphResourceAccess> accesses,
         IReadOnlyDictionary<RenderGraphResourceHandle, RenderGraphCompiledResource> resources,
         IReadOnlyDictionary<RenderGraphResourceHandle, RenderTargetHandle> physicalTargets,
         IRenderTargetManager renderTargets,
         IRenderPassExecutor passExecutor,
-        IFullscreenPassExecutor? fullscreenPassExecutor, bool canSubmitCommands)
+        IFullscreenPassExecutor? fullscreenPassExecutor, bool hasColorOutput,bool canSubmitCommands)
     {
         PassName = passName;
         ColorTarget = colorTarget;
@@ -35,7 +38,8 @@ public sealed class RenderGraphContext
         _passExecutor = passExecutor;
         _canSubmitCommands = canSubmitCommands;
         _fullscreenPassExecutor = fullscreenPassExecutor;
-
+        _outputTarget = outputTarget;
+        _hasColorOutput = hasColorOutput;
     }
 
     public string PassName { get; }
@@ -46,7 +50,7 @@ public sealed class RenderGraphContext
     /// </summary>
     public RenderTargetHandle ColorTarget { get; }
 
-    public bool HasColorOutput => _canSubmitCommands;
+    public bool HasColorOutput => _hasColorOutput;
 
     /// <summary>
     /// Resolves a declared read resource to its sampleable depth texture.
@@ -107,7 +111,11 @@ public sealed class RenderGraphContext
             throw new InvalidOperationException(
                 $"Resource '{definition.Name}' has no sampleable render target.");
         }
-
+        if (!definition.Descriptor.HasColorAttachment)
+        {
+            throw new InvalidOperationException(
+                $"Resource '{definition.Name}' does not have a color attachment.");
+        }
         return _renderTargets.GetColorTexture(target);
     }
 
@@ -219,8 +227,8 @@ public sealed class RenderGraphContext
     {
         // Prevent framebuffer feedback when two graph resources
         // reference the same physical render target.
-        if (ColorTarget.IsValid &&
-            _physicalTargets[resource] == ColorTarget)
+        if (_outputTarget.IsValid &&
+            _physicalTargets[resource] == _outputTarget)
         {
             throw new InvalidOperationException(
                 "A render pass cannot sample its own output render target.");
@@ -262,6 +270,15 @@ public sealed class RenderGraphContext
         {
             throw new InvalidOperationException(
                 $"Pass '{PassName}' did not declare {requiredKind} access to resource '{_resources[resource].Name}'.");
+        }
+    }
+
+    private void EnsureHasColorOutput()
+    {
+        if (!_hasColorOutput)
+        {
+            throw new InvalidOperationException(
+                $"Pass '{PassName}' has no color output for fullscreen rendering.");
         }
     }
 

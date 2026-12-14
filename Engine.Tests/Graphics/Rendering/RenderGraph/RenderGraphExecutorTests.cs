@@ -796,8 +796,9 @@ public sealed class RenderGraphExecutorTests
 
         var depthDescription = new RenderTargetDescription(64, 64)
         {
-            DepthAttachmentMode =
-                RenderTargetDepthAttachmentMode.Texture
+            HasColorAttachment = false,
+            HasDepthAttachment = true,
+            DepthAttachmentMode = RenderTargetDepthAttachmentMode.Texture
         };
 
         var scene = builder.CreateTexture(
@@ -812,7 +813,7 @@ public sealed class RenderGraphExecutorTests
 
         builder.AddPass(
             "Scene",
-            pass => pass.WriteColor(scene));
+            pass => pass.WriteDepth(scene));
 
         builder.AddPass(
             "DepthConsumer",
@@ -837,6 +838,54 @@ public sealed class RenderGraphExecutorTests
         Assert.Equal(
             targets.GetDepthTexture(sceneTarget),
             capturedDepth);
+    }
+
+    [Fact]
+    public void Execute_DepthOnlyPass_BeginsTargetAndExecutesCommands()
+    {
+        var targets = new TestRenderTargetManager();
+        var passExecutor = new TestRenderPassExecutor();
+
+        using var executor = new RenderGraphExecutor(
+            targets,
+            passExecutor);
+
+        var builder = new RenderGraphBuilder();
+
+        var depth = builder.CreateTexture(
+            "ShadowMap",
+            new RenderGraphResourceDescriptor(128, 128)
+            {
+                HasColorAttachment = false,
+                HasDepthAttachment = true,
+                DepthAttachmentMode = RenderTargetDepthAttachmentMode.Texture
+            });
+
+        var command = new TestCommand(10);
+
+        builder.AddPass(
+            "ShadowDepth",
+            pass => pass.WriteDepth(depth));
+
+        builder.SetOutput(depth);
+
+        var plan = new RenderGraphCompiler().Compile(builder.Build());
+
+        var queue = new RenderQueue();
+        queue.Submit(command);
+
+        using var result = executor.Execute(plan, queue);
+
+        var target = result.GetRenderTarget(depth);
+        var begunPass = Assert.Single(passExecutor.BegunPasses);
+
+        Assert.Equal(target, begunPass.Target);
+        Assert.True(begunPass.ClearDepth);
+        Assert.False(begunPass.ClearColor);
+
+        Assert.Equal(1, passExecutor.BeginCount);
+        Assert.Equal(1, passExecutor.EndCount);
+        Assert.Contains(command, passExecutor.ExecutedCommands);
     }
 
     [Fact]
@@ -1201,7 +1250,9 @@ public sealed class RenderGraphExecutorTests
             CreateCount++;
 
             var target = new RenderTargetHandle(_nextTarget++);
-            var texture = new TextureHandle(_nextTexture++);
+            var texture = description.HasColorAttachment
+                ? new TextureHandle(_nextTexture++)
+                : TextureHandle.Invalid;
 
             var depthTexture =
                 description.HasDepthAttachment &&

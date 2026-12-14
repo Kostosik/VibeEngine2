@@ -155,17 +155,60 @@ public sealed class RenderGraphPassBuilder
         }
         EnsureResourceIsNotAlreadyUsed(resource);
 
-        if (_resourceAccesses.Any(
-                access => access.Kind == RenderGraphResourceAccessKind.WriteColor))
+        if (_resourceAccesses.Any(access =>
+                access.Kind is RenderGraphResourceAccessKind.WriteColor
+                    or RenderGraphResourceAccessKind.WriteDepth))
         {
             throw new InvalidOperationException(
-                "A render-graph pass can declare only one color output in the current version.");
+                "A render-graph pass can declare only one output target.");
         }
 
         _resourceAccesses.Add(
             new RenderGraphResourceAccess(
                 resource,
                 RenderGraphResourceAccessKind.WriteColor,
+                loadAction,
+                storeAction));
+
+        return this;
+    }
+
+    /// <summary>
+    /// Declares a depth-only render target written by this pass.
+    /// The resource must not have a color attachment.
+    /// </summary>
+    public RenderGraphPassBuilder WriteDepth(
+        RenderGraphResourceHandle resource,
+        RenderGraphLoadAction loadAction = RenderGraphLoadAction.Clear,
+        RenderGraphStoreAction storeAction = RenderGraphStoreAction.Store)
+    {
+        EnsureMutable();
+        ValidateResourceHandle(resource);
+
+        if (!Enum.IsDefined(loadAction))
+        {
+            throw new ArgumentOutOfRangeException(nameof(loadAction));
+        }
+
+        if (!Enum.IsDefined(storeAction))
+        {
+            throw new ArgumentOutOfRangeException(nameof(storeAction));
+        }
+
+        EnsureResourceIsNotAlreadyUsed(resource);
+
+        if (_resourceAccesses.Any(access =>
+                access.Kind is RenderGraphResourceAccessKind.WriteColor
+                    or RenderGraphResourceAccessKind.WriteDepth))
+        {
+            throw new InvalidOperationException(
+                "A render-graph pass can declare only one output target.");
+        }
+
+        _resourceAccesses.Add(
+            new RenderGraphResourceAccess(
+                resource,
+                RenderGraphResourceAccessKind.WriteDepth,
                 loadAction,
                 storeAction));
 

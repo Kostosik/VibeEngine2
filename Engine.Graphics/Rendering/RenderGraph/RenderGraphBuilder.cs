@@ -202,7 +202,8 @@ public sealed class RenderGraphBuilder
             {
                 ValidateResourceHandle(access.Resource);
 
-                if (access.Kind == RenderGraphResourceAccessKind.WriteColor &&
+                if (access.Kind is RenderGraphResourceAccessKind.WriteColor
+                    or RenderGraphResourceAccessKind.WriteDepth &&
                     access.LoadAction == RenderGraphLoadAction.Load)
                 {
                     var resource = _resources[access.Resource.Index];

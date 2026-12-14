@@ -34,7 +34,10 @@ public sealed class RenderGraphCompiledPass
     public RenderGraphDepthAttachment? DepthAttachment { get; }
 
     public bool ClearDepth =>
-        DepthAttachment?.LoadAction == RenderGraphLoadAction.Clear;
+        DepthAttachment?.LoadAction == RenderGraphLoadAction.Clear ||
+        ResourceAccesses.Any(access =>
+            access.Kind == RenderGraphResourceAccessKind.WriteDepth &&
+            access.LoadAction == RenderGraphLoadAction.Clear);
     public IRenderPassContextData? ContextData { get; }
 
     public Vector4 ClearColorValue { get; }

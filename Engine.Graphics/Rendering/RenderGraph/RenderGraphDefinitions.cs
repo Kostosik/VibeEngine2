@@ -9,7 +9,8 @@ namespace Engine.Graphics.Rendering.RenderGraph;
 public enum RenderGraphResourceAccessKind
 {
     Read,
-    WriteColor
+    WriteColor,
+    WriteDepth
 }
 
 /// <summary>

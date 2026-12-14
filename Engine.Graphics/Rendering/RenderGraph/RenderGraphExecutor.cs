@@ -217,48 +217,63 @@ public sealed class RenderGraphExecutor : IDisposable
     }
 
     private void ExecutePass(
-        RenderGraphCompiledPass pass,
-        IReadOnlyDictionary<RenderGraphResourceHandle, RenderGraphCompiledResource> resources,
-        IReadOnlyDictionary<RenderGraphResourceHandle, RenderTargetHandle> physicalTargets,
-        RenderQueue? queue)
+    RenderGraphCompiledPass pass,
+    IReadOnlyDictionary<RenderGraphResourceHandle, RenderGraphCompiledResource> resources,
+    IReadOnlyDictionary<RenderGraphResourceHandle, RenderTargetHandle> physicalTargets,
+    RenderQueue? queue)
     {
         var writeAccesses = pass.ResourceAccesses
-            .Where(access => access.Kind == RenderGraphResourceAccessKind.WriteColor)
+            .Where(access =>
+                access.Kind is RenderGraphResourceAccessKind.WriteColor
+                    or RenderGraphResourceAccessKind.WriteDepth)
             .ToArray();
 
         if (writeAccesses.Length > 1)
         {
             throw new InvalidOperationException(
-                $"Pass '{pass.Name}' declares more than one color output.");
+                $"Pass '{pass.Name}' declares more than one output target.");
         }
 
-        var hasColorOutput = writeAccesses.Length == 1;
+        var hasOutput = writeAccesses.Length == 1;
+        var outputAccess = hasOutput
+            ? writeAccesses[0]
+            : default;
+
+        var hasColorOutput = hasOutput &&
+            outputAccess.Kind == RenderGraphResourceAccessKind.WriteColor;
+
+        var outputTarget = hasOutput
+            ? physicalTargets[outputAccess.Resource]
+            : RenderTargetHandle.Invalid;
+
         var colorTarget = hasColorOutput
-            ? physicalTargets[writeAccesses[0].Resource]
+            ? outputTarget
             : RenderTargetHandle.Invalid;
 
         var clearColor = hasColorOutput &&
-                         writeAccesses[0].LoadAction == RenderGraphLoadAction.Clear;
+            outputAccess.LoadAction == RenderGraphLoadAction.Clear;
 
         var context = new RenderGraphContext(
             pass.Name,
             colorTarget,
+            outputTarget,
             pass.ResourceAccesses,
             resources,
             physicalTargets,
             _renderTargets,
             _passExecutor,
             _passExecutor as IFullscreenPassExecutor,
-            hasColorOutput);
+            hasColorOutput,
+            hasOutput);
 
-        if (!hasColorOutput)
+        if (!hasOutput)
         {
             pass.Execute?.Invoke(context);
             return;
         }
 
         var passContext = new RenderPassContext(
-            colorTarget,
+            outputTarget,
             pass.State,
             clearColor)
         {
@@ -269,6 +284,7 @@ public sealed class RenderGraphExecutor : IDisposable
         };
 
         var begun = false;
+
         try
         {
             _passExecutor.Begin(passContext);

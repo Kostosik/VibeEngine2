@@ -7,6 +7,25 @@ namespace Engine.Tests.Graphics.Rendering.RenderGraph;
 public sealed class RenderGraphCompilerTests
 {
     [Fact]
+    public void Compile_RejectsWriteDepthForResourceWithColorAttachment()
+    {
+        var builder = new RenderGraphBuilder();
+
+        var resource = builder.CreateTexture(
+            "InvalidDepthTarget",
+            new RenderGraphResourceDescriptor(64, 64));
+
+        builder.AddPass(
+            "Depth",
+            pass => pass.WriteDepth(resource));
+
+        builder.SetOutput(resource);
+
+        Assert.Throws<InvalidOperationException>(
+            () => new RenderGraphCompiler().Compile(builder.Build()));
+    }
+
+    [Fact]
     public void Compile_RejectsLoadingImportedDepthAfterDontCareStore()
     {
         var builder = new RenderGraphBuilder();

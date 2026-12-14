@@ -20,6 +20,11 @@ public sealed class ContentManager :
         Dictionary<AssetPath, ContentEntry>> _cache =
         new();
 
+    private readonly Dictionary<
+    AssetPath,
+    HashSet<ContentKey>> _sourceDependents =
+    new();
+
     private readonly object _cacheSync =
     new();
 
@@ -179,6 +184,7 @@ public sealed class ContentManager :
 
         _cache.Clear();
         _loading.Value!.Clear();
+        _sourceDependents.Clear();
     }
 
     public void Dispose()
@@ -470,6 +476,8 @@ public sealed class ContentManager :
                 typeCache.Remove(
                     key.Path);
 
+                UnregisterSourceDependenciesLocked(key,entry);
+
                 if (typeCache.Count == 0)
                 {
                     _cache.Remove(
@@ -547,7 +555,7 @@ public sealed class ContentManager :
             Key =
                 key;
         }
-
+        public HashSet<AssetPath> SourceDependencies { get; } = new();
         public ContentKey Key { get; }
 
         public HashSet<ContentKey> Dependencies { get; } =
@@ -661,7 +669,11 @@ public sealed class ContentManager :
                         $"Content asset '{path}' acquired additional references while reloading.");
                 }
 
+                UnregisterSourceDependenciesLocked(key,existing);
+
                 typeCache[path] = replacement;
+
+                RegisterSourceDependenciesLocked(key,replacement);
             }
         }
         catch
@@ -749,6 +761,127 @@ public sealed class ContentManager :
             path,
             owner,
             cancellationToken);
+    }
+
+    public IReadOnlyList<ContentAssetReference>
+    GetSourceDependents(AssetPath sourcePath)
+    {
+        EnsureNotDisposed();
+
+        lock (_cacheSync)
+        {
+            if (!_sourceDependents.TryGetValue(
+                    sourcePath,
+                    out var dependents))
+            {
+                return Array.Empty<ContentAssetReference>();
+            }
+
+            return dependents
+                .Select(key =>
+                    new ContentAssetReference(
+                        key.Type,
+                        key.Path))
+                .ToArray();
+        }
+    }
+
+    private void UnregisterSourceDependenciesLocked(
+    ContentKey owner,
+    ContentEntry entry)
+    {
+        foreach (var sourcePath in entry.SourceDependencies)
+        {
+            if (!_sourceDependents.TryGetValue(
+                    sourcePath,
+                    out var dependents))
+            {
+                continue;
+            }
+
+            dependents.Remove(owner);
+
+            if (dependents.Count == 0)
+            {
+                _sourceDependents.Remove(sourcePath);
+            }
+        }
+    }
+
+    private void RegisterSourceDependenciesLocked(
+    ContentKey owner,
+    ContentEntry entry)
+    {
+        foreach (var sourcePath in entry.SourceDependencies)
+        {
+            if (!_sourceDependents.TryGetValue(
+                    sourcePath,
+                    out var dependents))
+            {
+                dependents = new HashSet<ContentKey>();
+
+                _sourceDependents.Add(
+                    sourcePath,
+                    dependents);
+            }
+
+            dependents.Add(owner);
+        }
+    }
+
+    async ValueTask<ReadOnlyMemory<byte>>
+    IContentLoadContext.ReadDependencyBytesAsync(
+        AssetPath path,
+        CancellationToken cancellationToken)
+    {
+        EnsureNotDisposed();
+
+        var frame =
+            GetCurrentLoadingFrame()
+            ?? throw new InvalidOperationException(
+                "Source dependencies can only be read from an active content loader.");
+
+        if (frame.Key.Path == path)
+        {
+            throw new InvalidOperationException(
+                "A content asset cannot depend on itself as a source file.");
+        }
+
+        var data =
+            await ReadBytesAsync(
+                path,
+                cancellationToken);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        frame.SourceDependencies.Add(path);
+
+        return data;
+    }
+
+    ReadOnlyMemory<byte>
+    IContentLoadContext.ReadDependencyBytes(
+        AssetPath path)
+    {
+        EnsureNotDisposed();
+
+        var frame =
+            GetCurrentLoadingFrame()
+            ?? throw new InvalidOperationException(
+                "Source dependencies can only be read from an active content loader.");
+
+        if (frame.Key.Path == path)
+        {
+            throw new InvalidOperationException(
+                "A content asset cannot depend on itself as a source file.");
+        }
+
+        var data =
+            _source.Load(path);
+
+        frame.SourceDependencies.Add(path);
+
+        return data;
     }
 
     async ValueTask<T> IContentLoadContext.LoadAsync<T>(
@@ -987,6 +1120,8 @@ public sealed class ContentManager :
                     _cache.Add(
                         typeof(T),
                         typeCache);
+
+                    RegisterSourceDependenciesLocked(key,entry);
                 }
 
                 typeCache.Add(
@@ -1079,6 +1214,8 @@ public sealed class ContentManager :
                     _cache.Add(
                         typeof(T),
                         typeCache);
+
+                    RegisterSourceDependenciesLocked(key,entry);
                 }
 
                 typeCache.Add(
@@ -1256,7 +1393,7 @@ public sealed class ContentManager :
         public ContentEntry(
             object asset,
             int externalReferences,
-            HashSet<ContentKey> dependencies)
+            HashSet<ContentKey> dependencies, HashSet<AssetPath> sourceDependencies)
         {
             Asset =
                 asset;
@@ -1266,8 +1403,11 @@ public sealed class ContentManager :
 
             Dependencies =
                 dependencies;
-        }
 
+            SourceDependencies =
+                new HashSet<AssetPath>(sourceDependencies);
+        }
+        public HashSet<AssetPath> SourceDependencies { get; }
         public object Asset { get; }
 
         public int ExternalReferences { get; set; }

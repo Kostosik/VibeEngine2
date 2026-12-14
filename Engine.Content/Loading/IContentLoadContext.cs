@@ -19,4 +19,11 @@ public interface IContentLoadContext
         AssetPath path,
         CancellationToken cancellationToken = default)
         where T : class;
+
+    ReadOnlyMemory<byte> ReadDependencyBytes(
+    AssetPath path);
+
+    ValueTask<ReadOnlyMemory<byte>> ReadDependencyBytesAsync(
+        AssetPath path,
+        CancellationToken cancellationToken = default);
 }

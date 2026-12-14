@@ -26,4 +26,7 @@ public interface IContentManager
     AssetPath path,
     CancellationToken cancellationToken = default)
     where T : class;
+
+    IReadOnlyList<ContentAssetReference> GetSourceDependents(
+    AssetPath sourcePath);
 }

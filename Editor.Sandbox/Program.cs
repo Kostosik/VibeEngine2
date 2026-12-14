@@ -135,6 +135,11 @@ string? workspaceStatePath = null;
 var workspacePersistence =
     new JsonEditorWorkspacePersistence();
 
+string? sessionStatePath = null;
+
+var sessionPersistence =
+    new JsonEditorSessionPersistence();
+
 try
 {
     var localAppData =
@@ -152,6 +157,11 @@ try
             localAppData,
             "VibeEngine2",
             "Editor");
+
+    sessionStatePath =
+    Path.Combine(
+        editorStateDirectory,
+        "session.json");
 
     workspaceStatePath =
         Path.Combine(
@@ -290,6 +300,24 @@ var documentPersistence =
 var documentFiles =
     editor.CreateDocumentFileService(
         documentPersistence);
+
+if (sessionStatePath is not null &&
+    File.Exists(sessionStatePath))
+{
+    try
+    {
+        editor.LoadSession(
+            sessionPersistence,
+            documentFiles,
+            sessionStatePath);
+    }
+    catch (Exception exception)
+    {
+        debugConsole.WriteException(
+            exception,
+            "Failed to restore editor session.");
+    }
+}
 
 var inspection =
     new WorldInspectionService(
@@ -481,6 +509,22 @@ try
             debugConsole.WriteException(
                 exception,
                 "Failed to save editor workspace.");
+        }
+    }
+
+    if (sessionStatePath is not null)
+    {
+        try
+        {
+            editor.SaveSession(
+                sessionPersistence,
+                sessionStatePath);
+        }
+        catch (Exception exception)
+        {
+            debugConsole.WriteException(
+                exception,
+                "Failed to save editor session.");
         }
     }
 }

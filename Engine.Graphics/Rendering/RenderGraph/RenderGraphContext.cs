@@ -132,7 +132,7 @@ public sealed class RenderGraphContext
         ArgumentNullException.ThrowIfNull(pass);
 
         EnsureCanSubmitCommands();
-
+        EnsureHasColorOutput();
         if (pass.Inputs.Count == 0)
         {
             throw new InvalidOperationException(
@@ -170,7 +170,7 @@ public sealed class RenderGraphContext
         ArgumentNullException.ThrowIfNull(pass);
 
         EnsureCanSubmitCommands();
-
+        EnsureHasColorOutput();
         if (pass.Inputs.Count != 0)
         {
             throw new InvalidOperationException(

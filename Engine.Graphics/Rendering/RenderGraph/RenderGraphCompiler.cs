@@ -118,7 +118,7 @@ public sealed class RenderGraphCompiler
 
                 var writesResource = pass.ResourceAccesses.Any(access =>
                     access.Resource == resource.Handle &&
-                    access.Kind == RenderGraphResourceAccessKind.WriteColor);
+                    IsWriteAccess(access.Kind));
 
                 if (!writesResource)
                 {
@@ -274,7 +274,7 @@ public sealed class RenderGraphCompiler
         {
             foreach (var access in pass.ResourceAccesses)
             {
-                if (access.Kind == RenderGraphResourceAccessKind.WriteColor)
+                if (IsWriteAccess(access.Kind))
                 {
                     writers[access.Resource.Index].Add(pass.Handle.Index);
                 }
@@ -432,7 +432,7 @@ public sealed class RenderGraphCompiler
                 var writeAccess = writer.ResourceAccesses.Single(
                     access =>
                         access.Resource == resource.Handle &&
-                        access.Kind == RenderGraphResourceAccessKind.WriteColor);
+                        IsWriteAccess(access.Kind));
 
                 if (writeAccess.LoadAction == RenderGraphLoadAction.Load)
                 {

@@ -330,6 +330,41 @@ var application =
         debugConsole: debugConsole, filePreviewTextureManager:
     window.GraphicsDevice.Textures, clipboard: new WindowsClipboardService());
 
+void SaveEditorState()
+{
+    if (workspaceStatePath is not null)
+    {
+        try
+        {
+            editor.SaveWorkspace(
+                workspacePersistence,
+                workspaceStatePath);
+        }
+        catch (Exception exception)
+        {
+            debugConsole.WriteException(
+                exception,
+                "Failed to save editor workspace.");
+        }
+    }
+
+    if (sessionStatePath is not null)
+    {
+        try
+        {
+            editor.SaveSession(
+                sessionPersistence,
+                sessionStatePath);
+        }
+        catch (Exception exception)
+        {
+            debugConsole.WriteException(
+                exception,
+                "Failed to save editor session.");
+        }
+    }
+}
+
 if (sessionStatePath is not null &&
     File.Exists(sessionStatePath))
 {
@@ -348,11 +383,22 @@ if (sessionStatePath is not null &&
 }
 
 
-window.CloseRequested +=
-    application.RequestApplicationClose;
+window.CloseRequested += () =>
+{
+    if (!application.RequestApplicationClose())
+    {
+        return false;
+    }
 
-application.ApplicationCloseRequested +=
-    window.Close;
+    SaveEditorState();
+    return true;
+};
+
+application.ApplicationCloseRequested += () =>
+{
+    SaveEditorState();
+    window.Close();
+};
 
 application.NewDocumentRequested +=
     () =>

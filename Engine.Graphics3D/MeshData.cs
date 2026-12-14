@@ -13,6 +13,8 @@ public sealed class MeshData
     private readonly Vertex3D[] _vertices;
     private readonly uint[] _indices;
     public VertexLayout Layout => Vertex3D.Layout;
+
+
     public MeshData(
         ReadOnlySpan<Vertex3D> vertices,
         ReadOnlySpan<uint> indices)
@@ -81,4 +83,6 @@ public sealed class MeshData
     public int IndexCount => _indices.Length;
 
     public int TriangleCount => _indices.Length / 3;
+
+
 }

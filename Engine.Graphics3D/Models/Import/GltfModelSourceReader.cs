@@ -12,25 +12,10 @@ internal static class GltfModelSourceReader
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var readContext = ReadContext.Create(resourceName =>
-        {
-            if (IsRootResource(modelPath, resourceName))
-            {
-                return ToArraySegment(
-                    context.ReadBytes(modelPath));
-            }
-
-            var dependencyPath = ResolveDependencyPath(
-                modelPath,
-                resourceName);
-
-            return ToArraySegment(
-                context.ReadDependencyBytes(dependencyPath));
-        });
-
-        return ModelRoot.Load(
-            modelPath.Value,
-            readContext);
+        return Read(
+            modelPath,
+            context.ReadBytes(modelPath),
+            context);
     }
 
     private static bool IsRootResource(
@@ -134,5 +119,32 @@ internal static class GltfModelSourceReader
 
         return new AssetPath(
             string.Join('/', segments));
+    }
+
+    public static ModelRoot Read(
+    AssetPath modelPath,
+    ReadOnlyMemory<byte> modelData,
+    IContentLoadContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        var readContext = ReadContext.Create(resourceName =>
+        {
+            if (IsRootResource(modelPath, resourceName))
+            {
+                return ToArraySegment(modelData);
+            }
+
+            var dependencyPath = ResolveDependencyPath(
+                modelPath,
+                resourceName);
+
+            return ToArraySegment(
+                context.ReadDependencyBytes(dependencyPath));
+        });
+
+        return ModelRoot.Load(
+            modelPath.Value,
+            readContext);
     }
 }

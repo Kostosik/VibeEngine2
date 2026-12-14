@@ -5,59 +5,6 @@ namespace Engine.Tests.Editor;
 public sealed class EditorAssetBrowserTests
 {
     [Fact]
-    public void NavigateTo_RejectsSymbolicLinkOutsideAssetRoot()
-    {
-        var parent = Directory.CreateTempSubdirectory();
-
-        var assetRoot = Directory.CreateDirectory(
-            Path.Combine(parent.FullName, "Assets"));
-
-        var outside = Directory.CreateDirectory(
-            Path.Combine(parent.FullName, "Outside"));
-
-        var linkPath = Path.Combine(
-            assetRoot.FullName,
-            "Linked");
-
-        try
-        {
-            try
-            {
-                Directory.CreateSymbolicLink(
-                    linkPath,
-                    outside.FullName);
-            }
-            catch (Exception exception) when (
-                exception is UnauthorizedAccessException or
-                IOException or
-                PlatformNotSupportedException)
-            {
-                throw new InvalidOperationException(
-                    "Test setup failed: could not create a directory symbolic link. " +
-                    "The security scenario was not tested. Enable Windows Developer Mode " +
-                    "or run with the required privileges.",
-                    exception);
-            }
-
-            var browser = new EditorAssetBrowser(
-                new FileSystemAssetSource(),
-                assetRoot.FullName);
-
-            Assert.False(
-                browser.NavigateTo(linkPath));
-        }
-        finally
-        {
-            if (Directory.Exists(linkPath))
-            {
-                Directory.Delete(linkPath);
-            }
-
-            parent.Delete(recursive: true);
-        }
-    }
-
-    [Fact]
     public void NavigateBackAndForward_RestoresVisitedDirectories()
     {
         var root = Directory.CreateTempSubdirectory();

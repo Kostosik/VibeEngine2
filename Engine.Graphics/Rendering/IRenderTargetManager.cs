@@ -11,6 +11,12 @@ public interface IRenderTargetManager
     RenderTargetDescription GetDescription(
         RenderTargetHandle target);
 
+    /// <summary>
+    /// Returns the sampleable depth texture of a render target.
+    /// Throws when the target does not use a texture depth attachment.
+    /// </summary>
+    TextureHandle GetDepthTexture(RenderTargetHandle target);
+
     TextureHandle GetColorTexture(
         RenderTargetHandle target);
 

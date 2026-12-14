@@ -86,7 +86,7 @@ public sealed class OpenGLTextureManager
                     (uint)description.Width,
                     (uint)description.Height,
                     0,
-                    PixelFormat.Rgba,
+                    format.PixelFormat,
                     format.PixelType,
                     null);
             }
@@ -124,6 +124,7 @@ public sealed class OpenGLTextureManager
 
     private static (
         InternalFormat InternalFormat,
+        PixelFormat PixelFormat,
         PixelType PixelType,
         int BytesPerPixel) GetOpenGlFormat(
             TextureDescription description)
@@ -131,13 +132,16 @@ public sealed class OpenGLTextureManager
         return (description.Format, description.ColorSpace) switch
         {
             (TextureFormat.Rgba8, TextureColorSpace.Linear) =>
-                (InternalFormat.Rgba8, PixelType.UnsignedByte, 4),
+                (InternalFormat.Rgba8, PixelFormat.Rgba, PixelType.UnsignedByte, 4),
 
             (TextureFormat.Rgba8, TextureColorSpace.Srgb) =>
-                (InternalFormat.Srgb8Alpha8, PixelType.UnsignedByte, 4),
+                (InternalFormat.Srgb8Alpha8, PixelFormat.Rgba, PixelType.UnsignedByte, 4),
 
             (TextureFormat.Rgba16Float, TextureColorSpace.Linear) =>
-                (InternalFormat.Rgba16f, PixelType.HalfFloat, 8),
+                (InternalFormat.Rgba16f, PixelFormat.Rgba, PixelType.HalfFloat, 8),
+
+            (TextureFormat.Depth32Float, TextureColorSpace.Linear) =>
+                (InternalFormat.DepthComponent32f, PixelFormat.DepthComponent, PixelType.Float, 4),
 
             _ => throw new ArgumentException(
                 "Unsupported texture format and color space combination.",
@@ -193,7 +197,7 @@ public sealed class OpenGLTextureManager
                         (uint)data.Width,
                         (uint)data.Height,
                         0,
-                        PixelFormat.Rgba,
+                        format.PixelFormat,
                         format.PixelType,
                         ptr);
                 }

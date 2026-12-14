@@ -6,6 +6,10 @@ public readonly record struct RenderTargetDescription(
     int Height,
     TextureFormat Format)
 {
+
+    public RenderTargetDepthAttachmentMode DepthAttachmentMode { get; init; }
+    = RenderTargetDepthAttachmentMode.Renderbuffer;
+
     public TextureColorSpace ColorSpace { get; init; }
     = TextureColorSpace.Linear;
     public bool HasDepthAttachment { get; init; } = true;
@@ -40,7 +44,11 @@ public readonly record struct RenderTargetDescription(
             throw new ArgumentOutOfRangeException(
                 nameof(ColorSpace));
         }
-
+        if (!Enum.IsDefined(DepthAttachmentMode))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(DepthAttachmentMode));
+        }
         if (ColorSpace == TextureColorSpace.Srgb &&
             Format != TextureFormat.Rgba8)
         {

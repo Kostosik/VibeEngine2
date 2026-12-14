@@ -32,6 +32,45 @@ public sealed class RenderTargetDescriptionTests
     }
 
     [Fact]
+    public void Constructor_DefaultsToRenderbufferDepthAttachment()
+    {
+        var description = new RenderTargetDescription(128, 128);
+
+        Assert.True(description.HasDepthAttachment);
+        Assert.Equal(
+            RenderTargetDepthAttachmentMode.Renderbuffer,
+            description.DepthAttachmentMode);
+    }
+
+    [Fact]
+    public void Description_CanUseDepthTexture()
+    {
+        var description = new RenderTargetDescription(128, 128)
+        {
+            DepthAttachmentMode = RenderTargetDepthAttachmentMode.Texture
+        };
+
+        description.Validate();
+
+        Assert.Equal(
+            RenderTargetDepthAttachmentMode.Texture,
+            description.DepthAttachmentMode);
+    }
+
+    [Fact]
+    public void Validate_RejectsUnsupportedDepthAttachmentMode()
+    {
+        var description = new RenderTargetDescription(128, 128)
+        {
+            DepthAttachmentMode =
+                (RenderTargetDepthAttachmentMode)999
+        };
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            description.Validate);
+    }
+
+    [Fact]
     public void Validate_RejectsUnsupportedFormat()
     {
         var description = new RenderTargetDescription(

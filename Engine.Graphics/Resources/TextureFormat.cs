@@ -3,5 +3,6 @@
 public enum TextureFormat
 {
     Rgba8,
-    Rgba16Float
+    Rgba16Float,
+    Depth32Float
 }

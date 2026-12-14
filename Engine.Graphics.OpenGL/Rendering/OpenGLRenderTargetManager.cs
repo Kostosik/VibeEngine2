@@ -10,6 +10,11 @@ internal sealed class OpenGLRenderTargetManager :
 {
     private sealed class Entry
     {
+        public required TextureHandle DepthTexture
+        {
+            get;
+            init;
+        }
         public required uint Framebuffer
         {
             get;
@@ -57,6 +62,27 @@ internal sealed class OpenGLRenderTargetManager :
 
         _gl = gl;
         _textures = textures;
+    }
+
+    private TextureHandle CreateDepthTexture(
+    int width,
+    int height)
+    {
+        return _textures.Create(
+            new TextureDescription(
+                width,
+                height,
+                TextureFormat.Depth32Float));
+    }
+
+    private void AttachDepthTexture(TextureHandle texture)
+    {
+        _gl.FramebufferTexture2D(
+            FramebufferTarget.Framebuffer,
+            FramebufferAttachment.DepthAttachment,
+            TextureTarget.Texture2D,
+            _textures.GetNativeHandle(texture),
+            0);
     }
 
     private uint CreateDepthBuffer(int width, int height)
@@ -123,7 +149,7 @@ internal sealed class OpenGLRenderTargetManager :
 
         uint framebuffer = 0;
         uint depthBuffer = 0;
-
+        var depthTexture = TextureHandle.Invalid;
         try
         {
             framebuffer = _gl.GenFramebuffer();
@@ -136,9 +162,19 @@ internal sealed class OpenGLRenderTargetManager :
 
             if (description.HasDepthAttachment)
             {
-                depthBuffer = CreateDepthBuffer(
-                    description.Width,
-                    description.Height);
+                if (description.DepthAttachmentMode ==
+                    RenderTargetDepthAttachmentMode.Texture)
+                {
+                    depthTexture = CreateDepthTexture(
+                        description.Width,
+                        description.Height);
+                }
+                else
+                {
+                    depthBuffer = CreateDepthBuffer(
+                        description.Width,
+                        description.Height);
+                }
             }
 
             GLEnum status;
@@ -156,7 +192,11 @@ internal sealed class OpenGLRenderTargetManager :
                     _textures.GetNativeHandle(colorTexture),
                     0);
 
-                if (description.HasDepthAttachment)
+                if (depthTexture.IsValid)
+                {
+                    AttachDepthTexture(depthTexture);
+                }
+                else if (depthBuffer != 0)
                 {
                     AttachDepthBuffer(depthBuffer);
                 }
@@ -186,7 +226,8 @@ internal sealed class OpenGLRenderTargetManager :
                     Framebuffer = framebuffer,
                     ColorTexture = colorTexture,
                     DepthBuffer = depthBuffer,
-                    Description = description
+                    Description = description,
+                    DepthTexture = depthTexture,
                 });
 
             return handle;
@@ -202,7 +243,10 @@ internal sealed class OpenGLRenderTargetManager :
             {
                 _gl.DeleteRenderbuffer(depthBuffer);
             }
-
+            if (depthTexture.IsValid)
+            {
+                _textures.Destroy(depthTexture);
+            }
             _textures.Destroy(colorTexture);
 
             throw;
@@ -228,6 +272,21 @@ internal sealed class OpenGLRenderTargetManager :
         return GetEntry(
             target)
             .Description;
+    }
+
+    public TextureHandle GetDepthTexture(RenderTargetHandle target)
+    {
+        ThrowIfDisposed();
+
+        var entry = GetEntry(target);
+
+        if (!entry.DepthTexture.IsValid)
+        {
+            throw new InvalidOperationException(
+                $"Render target '{target.Value}' does not have a sampleable depth texture.");
+        }
+
+        return entry.DepthTexture;
     }
 
     public TextureHandle GetColorTexture(
@@ -265,7 +324,8 @@ internal sealed class OpenGLRenderTargetManager :
             entry.Description.Format,
             entry.Description.HasDepthAttachment)
         {
-            ColorSpace = entry.Description.ColorSpace
+            ColorSpace = entry.Description.ColorSpace,
+            DepthAttachmentMode = entry.Description.DepthAttachmentMode
         };
 
         description.Validate();

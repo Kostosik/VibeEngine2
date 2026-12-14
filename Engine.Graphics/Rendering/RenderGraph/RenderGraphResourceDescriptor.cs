@@ -10,6 +10,8 @@ public readonly record struct RenderGraphResourceDescriptor(
     int Height,
     TextureFormat Format = TextureFormat.Rgba8)
 {
+    public RenderTargetDepthAttachmentMode DepthAttachmentMode { get; init; }
+    = RenderTargetDepthAttachmentMode.Renderbuffer;
     public TextureColorSpace ColorSpace { get; init; }
         = TextureColorSpace.Linear;
 
@@ -23,7 +25,8 @@ public readonly record struct RenderGraphResourceDescriptor(
             Format,
             HasDepthAttachment)
         {
-            ColorSpace = ColorSpace
+            ColorSpace = ColorSpace,
+            DepthAttachmentMode = DepthAttachmentMode
         }.Validate();
     }
 
@@ -37,7 +40,8 @@ public readonly record struct RenderGraphResourceDescriptor(
             Format,
             HasDepthAttachment)
         {
-            ColorSpace = ColorSpace
+            ColorSpace = ColorSpace,
+            DepthAttachmentMode = DepthAttachmentMode
         };
     }
 
@@ -52,7 +56,8 @@ public readonly record struct RenderGraphResourceDescriptor(
             description.Format)
         {
             ColorSpace = description.ColorSpace,
-            HasDepthAttachment = description.HasDepthAttachment
+            HasDepthAttachment = description.HasDepthAttachment,
+            DepthAttachmentMode = description.DepthAttachmentMode
         };
     }
 }

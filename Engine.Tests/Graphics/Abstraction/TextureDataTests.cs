@@ -5,6 +5,17 @@ namespace Engine.Tests.Graphics.Abstraction;
 public sealed class TextureDataTests
 {
     [Fact]
+    public void Constructor_RejectsDepthTexturePixelData()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => new TextureData(
+                2,
+                2,
+                TextureFormat.Depth32Float,
+                new byte[16]));
+    }
+
+    [Fact]
     public void Constructor_RejectsIncorrectPixelDataSize()
     {
         Assert.Throws<ArgumentException>(

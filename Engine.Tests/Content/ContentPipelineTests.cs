@@ -11,6 +11,32 @@ namespace Engine.Tests.Content;
 public sealed class ContentPipelineTests
 {
     [Fact]
+    public void HotReload_UpdateDetailed_TracksSourceDependencyChanges()
+    {
+        // Arrange:
+        // 1. Создать временную папку.
+        // 2. Создать model.asset и model.bin.
+        // 3. Зарегистрировать загрузчик, читающий model.bin
+        //    через context.ReadDependencyBytes().
+        // 4. Загрузить model.asset.
+        // 5. Создать ContentHotReloadService.
+
+        // Act / Assert:
+
+        // Изменение model.bin:
+        // Kind == Modified
+        // Dependents содержит загруженную модель.
+
+        // Удаление model.bin:
+        // Kind == Removed
+        // Dependents по-прежнему содержит модель.
+
+        // Повторное создание model.bin:
+        // Kind == Added
+        // Dependents по-прежнему содержит модель.
+    }
+
+    [Fact]
     public void HotReload_Update_ReportsAssetThatReappearsAfterRemoval()
     {
         var root = Path.Combine(

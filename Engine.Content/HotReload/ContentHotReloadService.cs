@@ -31,52 +31,69 @@ public sealed class ContentHotReloadService
 
     public IReadOnlyList<AssetPath> Update()
     {
+        return UpdateDetailed()
+            .Where(change =>
+                change.Kind != ContentHotReloadChangeKind.Removed)
+            .Select(change => change.Path)
+            .ToArray();
+    }
+
+    public IReadOnlyList<ContentHotReloadChange> UpdateDetailed()
+    {
         _catalog.Refresh();
 
-        var changed =
-            new List<AssetPath>();
+        var currentAssets = _catalog.GetAssets();
 
-        foreach (var asset in
-                 _catalog.GetAssets())
+        var currentPaths = new HashSet<AssetPath>(
+            currentAssets.Select(asset => asset.Path));
+
+        var changes = new List<(
+            AssetPath Path,
+            ContentHotReloadChangeKind Kind)>();
+
+        foreach (var asset in currentAssets)
         {
             if (!_knownAssets.TryGetValue(
                     asset.Path,
                     out var previous))
             {
-                _knownAssets[asset.Path] =
-                    asset;
+                changes.Add((
+                    asset.Path,
+                    ContentHotReloadChangeKind.Added));
 
-                // Новый или повторно созданный ресурс тоже требует обработки.
-                changed.Add(asset.Path);
-
+                _knownAssets[asset.Path] = asset;
                 continue;
             }
 
-            if (HasChanged(
-                    previous,
-                    asset))
+            if (HasChanged(previous, asset))
             {
-                changed.Add(
-                    asset.Path);
-
-                _knownAssets[asset.Path] =
-                    asset;
+                changes.Add((
+                    asset.Path,
+                    ContentHotReloadChangeKind.Modified));
             }
+
+            _knownAssets[asset.Path] = asset;
         }
 
-        var removed =
-            _knownAssets.Keys
-                .Where(
-                    path => !_catalog.Contains(path))
-                .ToArray();
+        var removedPaths = _knownAssets.Keys
+            .Where(path => !currentPaths.Contains(path))
+            .ToArray();
 
-        foreach (var path in removed)
+        foreach (var path in removedPaths)
         {
-            _knownAssets.Remove(
-                path);
+            _knownAssets.Remove(path);
+
+            changes.Add((
+                path,
+                ContentHotReloadChangeKind.Removed));
         }
 
-        return changed;
+        return changes
+            .Select(change => new ContentHotReloadChange(
+                change.Path,
+                change.Kind,
+                _content.GetSourceDependents(change.Path)))
+            .ToArray();
     }
 
     public bool Reload<T>(

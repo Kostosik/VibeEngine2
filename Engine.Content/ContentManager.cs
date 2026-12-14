@@ -709,7 +709,7 @@ public sealed class ContentManager :
             return new ContentEntry(
                 asset,
                 externalReferences: 1,
-                frame.Dependencies);
+                frame.Dependencies, frame.SourceDependencies);
         }
         catch
         {
@@ -1104,7 +1104,7 @@ public sealed class ContentManager :
                     owner.HasValue
                         ? 0
                         : 1,
-                    frame.Dependencies);
+                    frame.Dependencies, frame.SourceDependencies);
 
             lock (_cacheSync)
             {
@@ -1120,13 +1120,12 @@ public sealed class ContentManager :
                     _cache.Add(
                         typeof(T),
                         typeCache);
-
-                    RegisterSourceDependenciesLocked(key,entry);
                 }
 
                 typeCache.Add(
                     path,
                     entry);
+                RegisterSourceDependenciesLocked(key, entry);
             }
 
             if (owner.HasValue)
@@ -1198,7 +1197,7 @@ public sealed class ContentManager :
             var entry = new ContentEntry(
                 asset,
                 externalReferences: 0,
-                frame.Dependencies);
+                frame.Dependencies, frame.SourceDependencies);
 
             lock (_cacheSync)
             {
@@ -1211,16 +1210,11 @@ public sealed class ContentManager :
                     typeCache =
                         new Dictionary<AssetPath, ContentEntry>();
 
-                    _cache.Add(
-                        typeof(T),
-                        typeCache);
-
-                    RegisterSourceDependenciesLocked(key,entry);
+                    _cache.Add(typeof(T),typeCache);
                 }
+                typeCache.Add(path,entry);
 
-                typeCache.Add(
-                    path,
-                    entry);
+                RegisterSourceDependenciesLocked(key, entry);
             }
             return entry;
         }

@@ -10,6 +10,54 @@ namespace Engine.Tests.Editor;
 public sealed class EditorSessionPersistenceTests
 {
     [Fact]
+    public void LoadSession_RestoresDocumentsAndActiveDocument()
+    {
+        var editor = new EditorContext();
+
+        var staleDocument = editor.OpenDocument(
+            CreateWorld(),
+            Path.GetFullPath("stale.world"));
+
+        var firstPath = Path.GetFullPath("first.world");
+        var secondPath = Path.GetFullPath("second.world");
+
+        var state = new EditorSessionState(
+            new[] { firstPath, secondPath },
+            firstPath);
+
+        var sessionPersistence =
+            new TestSessionPersistence(state);
+
+        var documentPersistence =
+            new TestDocumentPersistence();
+
+        var files = editor.CreateDocumentFileService(
+            documentPersistence);
+
+        editor.LoadSession(
+            sessionPersistence,
+            files,
+            "session.json");
+
+        Assert.Equal(
+            2,
+            editor.Session.Documents.Count);
+
+        Assert.DoesNotContain(
+            staleDocument,
+            editor.Session.Documents);
+
+        Assert.Equal(
+            new[] { firstPath, secondPath },
+            editor.Session.Documents.Select(
+                document => document.FilePath));
+
+        Assert.Equal(
+            firstPath,
+            editor.ActiveDocument?.FilePath);
+    }
+
+    [Fact]
     public void LoadSession_WhenRestoreFails_PreservesPreviouslyOpenDocuments()
     {
         var editor = new EditorContext();
@@ -244,6 +292,21 @@ public sealed class EditorSessionPersistenceTests
         public void SaveAs(EditorDocument document, string path)
         {
             throw new NotSupportedException();
+        }
+    }
+
+    private sealed class TestDocumentPersistence :
+    IEditorDocumentPersistence
+    {
+        public void Save(
+            string path,
+            EditorDocument document)
+        {
+        }
+
+        public World Load(string path)
+        {
+            return CreateWorld();
         }
     }
 }

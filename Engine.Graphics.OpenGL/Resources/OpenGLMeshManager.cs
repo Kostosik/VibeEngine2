@@ -165,11 +165,12 @@ internal sealed class OpenGLMeshManager : IMeshManager, IDisposable
         return GetEntry(mesh).Description;
     }
 
+
     public void Destroy(MeshHandle mesh)
     {
         ThrowIfDisposed();
 
-        if (!_meshes.Remove(mesh, out var entry))
+        if (!_meshes.TryGetValue(mesh, out var entry))
         {
             return;
         }
@@ -178,7 +179,12 @@ internal sealed class OpenGLMeshManager : IMeshManager, IDisposable
             entry.VertexArray,
             entry.VertexBuffer,
             entry.IndexBuffer);
+
+        // Удаляем запись только после успешного
+        // освобождения всех GPU-ресурсов.
+        _meshes.Remove(mesh);
     }
+
 
     private void ConfigureAttributes(VertexLayout layout)
     {

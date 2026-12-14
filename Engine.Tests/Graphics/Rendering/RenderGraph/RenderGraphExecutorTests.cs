@@ -785,6 +785,103 @@ public sealed class RenderGraphExecutorTests
     }
 
     [Fact]
+    public void Execute_ResolvesDepthTextureForDeclaredReadResource()
+    {
+        var targets = new TestRenderTargetManager();
+        using var executor = new RenderGraphExecutor(
+            targets,
+            new TestRenderPassExecutor());
+
+        var builder = new RenderGraphBuilder();
+
+        var depthDescription = new RenderTargetDescription(64, 64)
+        {
+            DepthAttachmentMode =
+                RenderTargetDepthAttachmentMode.Texture
+        };
+
+        var scene = builder.CreateTexture(
+            "Scene",
+            RenderGraphResourceDescriptor.From(depthDescription));
+
+        var backbuffer = builder.ImportBackbuffer(
+            "Backbuffer",
+            new RenderTargetDescription(64, 64));
+
+        var capturedDepth = TextureHandle.Invalid;
+
+        builder.AddPass(
+            "Scene",
+            pass => pass.WriteColor(scene));
+
+        builder.AddPass(
+            "DepthConsumer",
+            pass => pass
+                .Read(scene)
+                .WriteColor(backbuffer)
+                .SetExecute(context =>
+                {
+                    capturedDepth = context.GetDepthTexture(scene);
+                }));
+
+        builder.SetOutput(scene);
+        builder.SetOutput(backbuffer);
+
+        var plan = new RenderGraphCompiler().Compile(builder.Build());
+
+        using var result = executor.Execute(plan);
+
+        var sceneTarget = result.GetRenderTarget(scene);
+
+        Assert.True(capturedDepth.IsValid);
+        Assert.Equal(
+            targets.GetDepthTexture(sceneTarget),
+            capturedDepth);
+    }
+
+    [Fact]
+    public void Execute_GetDepthTexture_RejectsRenderbufferResource()
+    {
+        var targets = new TestRenderTargetManager();
+        using var executor = new RenderGraphExecutor(
+            targets,
+            new TestRenderPassExecutor());
+
+        var builder = new RenderGraphBuilder();
+
+        var scene = builder.CreateTexture(
+            "Scene",
+            new RenderGraphResourceDescriptor(64, 64));
+
+        var backbuffer = builder.ImportBackbuffer(
+            "Backbuffer",
+            new RenderTargetDescription(64, 64));
+
+        builder.AddPass(
+            "Scene",
+            pass => pass.WriteColor(scene));
+
+        builder.AddPass(
+            "DepthConsumer",
+            pass => pass
+                .Read(scene)
+                .WriteColor(backbuffer)
+                .SetExecute(context =>
+                    context.GetDepthTexture(scene)));
+
+        builder.SetOutput(backbuffer);
+
+        var plan = new RenderGraphCompiler().Compile(builder.Build());
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => executor.Execute(plan));
+
+        Assert.Contains(
+            "sampleable depth texture",
+            exception.Message);
+    }
+
+    [Fact]
     public void Execute_RetainsTransientOutputUntilResultIsDisposed()
     {
         var targets = new TestRenderTargetManager();
@@ -1106,9 +1203,34 @@ public sealed class RenderGraphExecutorTests
             var target = new RenderTargetHandle(_nextTarget++);
             var texture = new TextureHandle(_nextTexture++);
 
-            _targets.Add(target, new Entry(description, texture));
+            var depthTexture =
+                description.HasDepthAttachment &&
+                description.DepthAttachmentMode ==
+                    RenderTargetDepthAttachmentMode.Texture
+                        ? new TextureHandle(_nextTexture++)
+                        : TextureHandle.Invalid;
+
+            _targets.Add(
+                target,
+                new Entry(
+                    description,
+                    texture,
+                    depthTexture));
 
             return target;
+        }
+
+        public TextureHandle GetDepthTexture(RenderTargetHandle target)
+        {
+            var entry = GetEntry(target);
+
+            if (!entry.DepthTexture.IsValid)
+            {
+                throw new InvalidOperationException(
+                    "Render target has no sampleable depth texture.");
+            }
+
+            return entry.DepthTexture;
         }
 
         public bool Exists(RenderTargetHandle target) =>
@@ -1136,7 +1258,24 @@ public sealed class RenderGraphExecutorTests
                 height,
                 entry.Description.Format);
             description.Validate();
-            _targets[target] = entry with { Description = description };
+            var resizedDescription = entry.Description with
+            {
+                Width = width,
+                Height = height
+            };
+
+            var depthTexture =
+                resizedDescription.HasDepthAttachment &&
+                resizedDescription.DepthAttachmentMode ==
+                    RenderTargetDepthAttachmentMode.Texture
+                        ? new TextureHandle(_nextTexture++)
+                        : TextureHandle.Invalid;
+
+            _targets[target] = entry with
+            {
+                Description = resizedDescription,
+                DepthTexture = depthTexture
+            };
         }
 
         private Entry GetEntry(RenderTargetHandle target)
@@ -1152,7 +1291,8 @@ public sealed class RenderGraphExecutorTests
 
         private sealed record Entry(
             RenderTargetDescription Description,
-            TextureHandle Texture);
+            TextureHandle Texture,
+            TextureHandle DepthTexture);
     }
     private sealed class TestFullscreenPassExecutor :
     IRenderPassExecutor,

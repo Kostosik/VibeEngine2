@@ -15,7 +15,11 @@ public interface IRenderTargetManager
     /// Returns the sampleable depth texture of a render target.
     /// Throws when the target does not use a texture depth attachment.
     /// </summary>
-    TextureHandle GetDepthTexture(RenderTargetHandle target);
+    TextureHandle GetDepthTexture(RenderTargetHandle target)
+    {
+        throw new NotSupportedException(
+            "This render target manager does not support sampleable depth textures.");
+    }
 
     TextureHandle GetColorTexture(
         RenderTargetHandle target);

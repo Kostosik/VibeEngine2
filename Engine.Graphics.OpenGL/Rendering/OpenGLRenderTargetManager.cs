@@ -301,9 +301,9 @@ internal sealed class OpenGLRenderTargetManager :
 
 
     public void Resize(
-        RenderTargetHandle target,
-        int width,
-        int height)
+    RenderTargetHandle target,
+    int width,
+    int height)
     {
         ThrowIfDisposed();
 
@@ -332,8 +332,8 @@ internal sealed class OpenGLRenderTargetManager :
 
         var newColorTexture = _textures.Create(
             new TextureDescription(
-                description.Width,
-                description.Height,
+                width,
+                height,
                 description.Format)
             {
                 ColorSpace = description.ColorSpace
@@ -341,6 +341,7 @@ internal sealed class OpenGLRenderTargetManager :
 
         uint newFramebuffer = 0;
         uint newDepthBuffer = 0;
+        var newDepthTexture = TextureHandle.Invalid;
 
         try
         {
@@ -354,9 +355,15 @@ internal sealed class OpenGLRenderTargetManager :
 
             if (description.HasDepthAttachment)
             {
-                newDepthBuffer = CreateDepthBuffer(
-                    width,
-                    height);
+                if (description.DepthAttachmentMode ==
+                    RenderTargetDepthAttachmentMode.Texture)
+                {
+                    newDepthTexture = CreateDepthTexture(width, height);
+                }
+                else
+                {
+                    newDepthBuffer = CreateDepthBuffer(width, height);
+                }
             }
 
             GLEnum status;
@@ -374,7 +381,11 @@ internal sealed class OpenGLRenderTargetManager :
                     _textures.GetNativeHandle(newColorTexture),
                     0);
 
-                if (description.HasDepthAttachment)
+                if (newDepthTexture.IsValid)
+                {
+                    AttachDepthTexture(newDepthTexture);
+                }
+                else if (newDepthBuffer != 0)
                 {
                     AttachDepthBuffer(newDepthBuffer);
                 }
@@ -400,36 +411,39 @@ internal sealed class OpenGLRenderTargetManager :
                 Framebuffer = newFramebuffer,
                 ColorTexture = newColorTexture,
                 DepthBuffer = newDepthBuffer,
+                DepthTexture = newDepthTexture,
                 Description = description
             };
 
+            // Владение ресурсами передано Entry.
             newFramebuffer = 0;
             newDepthBuffer = 0;
+            newDepthTexture = TextureHandle.Invalid;
         }
         catch
         {
             if (newFramebuffer != 0)
-            {
                 _gl.DeleteFramebuffer(newFramebuffer);
-            }
 
             if (newDepthBuffer != 0)
-            {
                 _gl.DeleteRenderbuffer(newDepthBuffer);
-            }
+
+            if (newDepthTexture.IsValid)
+                _textures.Destroy(newDepthTexture);
 
             _textures.Destroy(newColorTexture);
 
             throw;
         }
 
-        // Освобождаем старые ресурсы только после успешной замены.
+        // Старые ресурсы освобождаются только после успешной замены.
         _gl.DeleteFramebuffer(entry.Framebuffer);
 
         if (entry.DepthBuffer != 0)
-        {
             _gl.DeleteRenderbuffer(entry.DepthBuffer);
-        }
+
+        if (entry.DepthTexture.IsValid)
+            _textures.Destroy(entry.DepthTexture);
 
         _textures.Destroy(entry.ColorTexture);
     }
@@ -478,6 +492,17 @@ internal sealed class OpenGLRenderTargetManager :
                 errors.Add(exception);
             }
         }
+        if (entry.DepthTexture.IsValid)
+        {
+            try
+            {
+                _textures.Destroy(entry.DepthTexture);
+            }
+            catch (Exception exception)
+            {
+                errors.Add(exception);
+            }
+        }
         if (errors.Count > 0)
         {
             throw new AggregateException(
@@ -510,6 +535,17 @@ internal sealed class OpenGLRenderTargetManager :
 
         foreach (var entry in _targets.Values)
         {
+            if (entry.DepthTexture.IsValid)
+            {
+                try
+                {
+                    _textures.Destroy(entry.DepthTexture);
+                }
+                catch (Exception exception)
+                {
+                    errors.Add(exception);
+                }
+            }
             try
             {
                 _gl.DeleteFramebuffer(

@@ -43,6 +43,18 @@ public sealed class RenderTargetDescriptionTests
     }
 
     [Fact]
+    public void Validate_RejectsDepthFormatAsColorAttachment()
+    {
+        var description = new RenderTargetDescription(
+            128,
+            128,
+            TextureFormat.Depth32Float);
+
+        Assert.Throws<ArgumentException>(
+            description.Validate);
+    }
+
+    [Fact]
     public void Description_CanUseDepthTexture()
     {
         var description = new RenderTargetDescription(128, 128)

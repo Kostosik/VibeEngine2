@@ -75,5 +75,11 @@ public readonly record struct RenderTargetDescription(
                 Format,
                 "Unsupported render target texture format.");
         }
+        if (Format == TextureFormat.Depth32Float)
+        {
+            throw new ArgumentException(
+                "Depth32Float cannot be used as a render target color format.",
+                nameof(Format));
+        }
     }
 }

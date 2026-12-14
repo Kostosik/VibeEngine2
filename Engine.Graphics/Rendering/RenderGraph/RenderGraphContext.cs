@@ -49,6 +49,44 @@ public sealed class RenderGraphContext
     public bool HasColorOutput => _canSubmitCommands;
 
     /// <summary>
+    /// Resolves a declared read resource to its sampleable depth texture.
+    /// The resource must use a texture depth attachment.
+    /// </summary>
+    public TextureHandle GetDepthTexture(
+        RenderGraphResourceHandle resource)
+    {
+        EnsureAccess(resource, RenderGraphResourceAccessKind.Read);
+
+        var definition = _resources[resource];
+
+        if (definition.Kind == RenderGraphResourceKind.Backbuffer)
+        {
+            throw new InvalidOperationException(
+                $"Pass '{PassName}' cannot sample the backbuffer depth texture.");
+        }
+
+        if (!definition.Descriptor.HasDepthAttachment ||
+            definition.Descriptor.DepthAttachmentMode !=
+                RenderTargetDepthAttachmentMode.Texture)
+        {
+            throw new InvalidOperationException(
+                $"Resource '{definition.Name}' does not have a sampleable depth texture.");
+        }
+
+        var target = _physicalTargets[resource];
+
+        if (!target.IsValid)
+        {
+            throw new InvalidOperationException(
+                $"Resource '{definition.Name}' has no sampleable render target.");
+        }
+
+        EnsureNoFramebufferFeedback(resource);
+
+        return _renderTargets.GetDepthTexture(target);
+    }
+
+    /// <summary>
     /// Resolves a declared read resource to its color texture.
     /// Backbuffers cannot be sampled through this API.
     /// </summary>
@@ -185,7 +223,7 @@ public sealed class RenderGraphContext
             _physicalTargets[resource] == ColorTarget)
         {
             throw new InvalidOperationException(
-                "A fullscreen pass cannot sample its own output render target.");
+                "A render pass cannot sample its own output render target.");
         }
     }
 

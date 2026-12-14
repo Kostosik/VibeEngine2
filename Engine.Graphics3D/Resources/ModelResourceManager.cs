@@ -1,5 +1,6 @@
 ﻿using Engine.Content;
 using Engine.Core.Assets;
+using Engine.Graphics.Resources;
 using Engine.Graphics3D.Models;
 
 namespace Engine.Graphics3D.Resources;
@@ -9,7 +10,7 @@ public sealed class ModelResourceManager : IModelResourceManager
     private readonly IContentManager _content;
     private readonly IMeshManager _meshes;
     private readonly ModelResourceUploader _uploader = new();
-
+    private readonly ITextureManager? _textures;
     private readonly Dictionary<AssetPath, ModelResource> _loaded = new();
 
     private bool _disposed;
@@ -17,12 +18,21 @@ public sealed class ModelResourceManager : IModelResourceManager
     public ModelResourceManager(
         IContentManager content,
         IMeshManager meshes)
+        : this(content, meshes, null)
+    {
+    }
+
+    public ModelResourceManager(
+        IContentManager content,
+        IMeshManager meshes,
+        ITextureManager? textures)
     {
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(meshes);
 
         _content = content;
         _meshes = meshes;
+        _textures = textures;
     }
 
     public ModelResource Load(AssetPath path)
@@ -39,7 +49,9 @@ public sealed class ModelResourceManager : IModelResourceManager
 
         try
         {
-            resource = _uploader.Upload(data, _meshes);
+            resource = _textures is null
+                ? _uploader.Upload(data, _meshes)
+                : _uploader.Upload(data, _meshes, _textures);
         }
         catch (Exception uploadError)
         {

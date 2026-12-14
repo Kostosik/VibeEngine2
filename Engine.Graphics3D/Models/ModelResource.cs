@@ -1,4 +1,5 @@
-﻿using Engine.Graphics3D.Resources;
+﻿using Engine.Graphics.Resources;
+using Engine.Graphics3D.Resources;
 
 namespace Engine.Graphics3D.Models;
 
@@ -10,7 +11,7 @@ public sealed class ModelResource : IDisposable
 {
     private readonly IMeshManager _meshManager;
     private readonly MeshHandle[][] _primitiveMeshes;
-
+    private readonly ModelTextureResource? _textureResource;
     private bool _disposeStarted;
     private bool _disposed;
 
@@ -19,7 +20,8 @@ public sealed class ModelResource : IDisposable
     internal ModelResource(
         ModelData data,
         IMeshManager meshManager,
-        MeshHandle[][] primitiveMeshes)
+        MeshHandle[][] primitiveMeshes,
+        ModelTextureResource? textureResource = null)
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(meshManager);
@@ -64,6 +66,43 @@ public sealed class ModelResource : IDisposable
 
         Data = data;
         _meshManager = meshManager;
+        _textureResource = textureResource;
+    }
+
+    public bool TryGetTexture(
+    int textureIndex,
+    TextureColorSpace colorSpace,
+    out TextureHandle texture)
+    {
+        if (_disposeStarted)
+            throw new ObjectDisposedException(nameof(ModelResource));
+
+        if (_textureResource is null)
+        {
+            texture = default;
+            return false;
+        }
+
+        return _textureResource.TryGetTexture(
+            textureIndex,
+            colorSpace,
+            out texture);
+    }
+
+    public TextureHandle GetTexture(
+        int textureIndex,
+        TextureColorSpace colorSpace)
+    {
+        if (_disposeStarted)
+            throw new ObjectDisposedException(nameof(ModelResource));
+
+        if (_textureResource is null)
+        {
+            throw new KeyNotFoundException(
+                "Model has no uploaded texture resources.");
+        }
+
+        return _textureResource.GetTexture(textureIndex, colorSpace);
     }
 
     public MeshHandle GetPrimitiveMesh(
@@ -98,6 +137,20 @@ public sealed class ModelResource : IDisposable
         _disposeStarted = true;
 
         var errors = new List<Exception>();
+
+        if (_textureResource is not null)
+        {
+            try
+            {
+                _textureResource.Dispose();
+            }
+            catch (Exception exception)
+            {
+                errors.Add(new InvalidOperationException(
+                    "Failed to release model textures.",
+                    exception));
+            }
+        }
 
         for (var meshIndex = 0;
              meshIndex < _primitiveMeshes.Length;

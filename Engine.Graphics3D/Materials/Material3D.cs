@@ -1,13 +1,13 @@
 ﻿
 public sealed class Material3D
 {
-    public MaterialColor BaseColor { get; }
+    public MaterialColor BaseColor => Pbr.BaseColorFactor;
 
     /// <summary>
     /// Сила фонового освещения.
     /// </summary>
     public float AmbientStrength { get; }
-
+    public MaterialPbrData Pbr { get; }
     /// <summary>
     /// Сила направленного освещения.
     /// </summary>
@@ -22,14 +22,27 @@ public sealed class Material3D
         MaterialColor baseColor,
         float ambientStrength = 0.2f,
         float diffuseStrength = 0.8f)
+        : this(
+            new MaterialPbrData(
+                baseColorFactor: baseColor,
+                metallicFactor: 0f,
+                roughnessFactor: 1f),
+            ambientStrength,
+            diffuseStrength)
     {
-        if (!IsValidColor(baseColor))
-            throw new ArgumentOutOfRangeException(nameof(baseColor));
+    }
+
+    public Material3D(
+    MaterialPbrData pbr,
+    float ambientStrength = 0.2f,
+    float diffuseStrength = 0.8f)
+    {
+        ArgumentNullException.ThrowIfNull(pbr);
 
         ValidateStrength(ambientStrength, nameof(ambientStrength));
         ValidateStrength(diffuseStrength, nameof(diffuseStrength));
 
-        BaseColor = baseColor;
+        Pbr = pbr;
         AmbientStrength = ambientStrength;
         DiffuseStrength = diffuseStrength;
     }

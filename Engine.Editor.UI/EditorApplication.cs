@@ -2089,9 +2089,20 @@ SaveAllDocuments;
 
                     break;
                 case EditorDocument worldDocument:
-                    Editor.CloseDocument(
-                        worldDocument,
-                        EditorDocumentCloseDecision.Discard);
+                    if (continueApplicationClose)
+                    {
+                        // Оставляем документ в Session для сохранения списка вкладок.
+                        // Изменения не записываются на диск.
+                        worldDocument.MarkSaved();
+                    }
+                    else
+                    {
+                        // При закрытии отдельной вкладки удаляем документ.
+                        Editor.CloseDocument(
+                            worldDocument,
+                            EditorDocumentCloseDecision.Discard);
+                    }
+
                     break;
 
                 case EditorUiDocument uiDocument:

@@ -65,6 +65,7 @@ public sealed class ModelData
         ValidateMeshReferences();
         ValidateMaterialReferences();
         ValidateTextureReferences();
+        ValidateMaterialTextureReferences();
         ValidateHierarchy();
     }
 
@@ -84,6 +85,47 @@ public sealed class ModelData
             ReadOnlySpan<ModelTextureData>.Empty,
             defaultSceneIndex)
     {
+    }
+
+    private void ValidateMaterialTextureReferences()
+    {
+        for (var materialIndex = 0;
+             materialIndex < _materials.Length;
+             materialIndex++)
+        {
+            var material = _materials[materialIndex];
+
+            ValidateMaterialTextureReference(
+                materialIndex, "base color", material.BaseColorTexture);
+
+            ValidateMaterialTextureReference(
+                materialIndex, "metallic roughness", material.MetallicRoughnessTexture);
+
+            ValidateMaterialTextureReference(
+                materialIndex, "normal", material.NormalTexture);
+
+            ValidateMaterialTextureReference(
+                materialIndex, "occlusion", material.OcclusionTexture);
+
+            ValidateMaterialTextureReference(
+                materialIndex, "emissive", material.EmissiveTexture);
+        }
+    }
+
+    private void ValidateMaterialTextureReference(
+        int materialIndex,
+        string slotName,
+        ModelTextureInfoData? textureInfo)
+    {
+        if (textureInfo is null)
+            return;
+
+        if (textureInfo.TextureIndex >= _textures.Length)
+        {
+            throw new ArgumentException(
+                $"Material {materialIndex}, {slotName} slot " +
+                $"references missing texture {textureInfo.TextureIndex}.");
+        }
     }
 
     private void ValidateTextureReferences()

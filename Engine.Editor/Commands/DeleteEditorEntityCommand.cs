@@ -11,7 +11,7 @@ public sealed class DeleteEditorEntityCommand : IEditorCommand
 {
     private readonly EditorDocument _document;
     private readonly EditorEntityReference _reference;
-    private List<EntityId>? _children;
+    private List<(EntityId Entity, LocalTransform2D LocalTransform)>? _children;
     private WorldPosition _position;
     private bool _hadSpatialPosition;
 
@@ -69,8 +69,8 @@ public sealed class DeleteEditorEntityCommand : IEditorCommand
                 _reference.Entity);
         }
 
-        _document.InvalidateEntityReference(
-            _reference);
+        _document.InvalidateEntityReference(_reference);
+        _document.RefreshTransforms();
     }
 
     private void DetachChildren()
@@ -80,21 +80,43 @@ public sealed class DeleteEditorEntityCommand : IEditorCommand
             return;
         }
 
-        foreach (var child in _children)
+        var ecs = _document.World.EcsWorld;
+
+        // Перед отсоединением получаем актуальные мировые трансформы.
+        _document.RefreshTransforms();
+
+        foreach (var childState in _children)
         {
-            if (!_document.World.EcsWorld.Exists(child) ||
-                !_document.World.EcsWorld.Has<TransformParent2D>(child))
+            var child = childState.Entity;
+
+            if (!ecs.Exists(child) ||
+                !ecs.Has<TransformParent2D>(child))
             {
                 continue;
             }
 
-            if (_document.World.EcsWorld.Get<TransformParent2D>(child).Parent !=
+            if (ecs.Get<TransformParent2D>(child).Parent !=
                 _reference.Entity)
             {
                 continue;
             }
 
-            _document.World.EcsWorld.Remove<TransformParent2D>(child);
+            var worldTransform =
+                ecs.Get<WorldTransform2D>(child);
+
+            var localTransform =
+                ecs.Get<LocalTransform2D>(child);
+
+            // После удаления родителя локальный Transform
+            // должен соответствовать прежнему мировому.
+            localTransform.Position = worldTransform.Position;
+            localTransform.Rotation = worldTransform.Rotation;
+            localTransform.Scale = worldTransform.Scale;
+
+            ecs.Get<LocalTransform2D>(child) =
+                localTransform;
+
+            ecs.Remove<TransformParent2D>(child);
         }
     }
 
@@ -135,16 +157,31 @@ public sealed class DeleteEditorEntityCommand : IEditorCommand
             return;
         }
 
-        foreach (var child in _children)
+        foreach (var childState in _children)
         {
-            if (!_document.World.EcsWorld.Exists(child))
+            var child = childState.Entity;
+            var ecs = _document.World.EcsWorld;
+
+            if (!ecs.Exists(child))
             {
                 continue;
             }
 
-            if (!_document.World.EcsWorld.Has<TransformParent2D>(child))
+            if (ecs.Has<LocalTransform2D>(child))
             {
-                _document.World.EcsWorld.Add(
+                ecs.Get<LocalTransform2D>(child) =
+                    childState.LocalTransform;
+            }
+            else
+            {
+                ecs.Add(
+                    child,
+                    childState.LocalTransform);
+            }
+
+            if (!ecs.Has<TransformParent2D>(child))
+            {
+                ecs.Add(
                     child,
                     new TransformParent2D(entity));
 
@@ -152,8 +189,7 @@ public sealed class DeleteEditorEntityCommand : IEditorCommand
             }
 
             ref var parent =
-                ref _document.World.EcsWorld.Get<TransformParent2D>(
-                    child);
+                ref ecs.Get<TransformParent2D>(child);
 
             parent.Parent = entity;
         }
@@ -162,6 +198,7 @@ public sealed class DeleteEditorEntityCommand : IEditorCommand
             _document.EntitySelection.Set(
                 entity);
         }
+        _document.RefreshTransforms();
     }
 
     private void Capture()
@@ -208,15 +245,21 @@ public sealed class DeleteEditorEntityCommand : IEditorCommand
                 .ToList();
 
         _children =
-    _document.World.EcsWorld.Inspector
-        .GetEntities()
-        .Where(
-            child =>
-                child != _reference.Entity &&
-                _document.World.EcsWorld.Has<TransformParent2D>(
-                    child) &&
-                _document.World.EcsWorld.Get<TransformParent2D>(
-                    child).Parent == _reference.Entity)
-        .ToList();
+            _document.World.EcsWorld.Inspector
+                .GetEntities()
+                .Where(
+                    child =>
+                        child != _reference.Entity &&
+                        _document.World.EcsWorld.Has<TransformParent2D>(
+                            child) &&
+                        _document.World.EcsWorld.Get<TransformParent2D>(
+                            child).Parent == _reference.Entity)
+                .Select(
+                    child => (
+                        Entity: child,
+                        LocalTransform:
+                            _document.World.EcsWorld.Get<LocalTransform2D>(
+                                child)))
+                .ToList();
     }
 }

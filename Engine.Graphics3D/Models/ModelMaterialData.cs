@@ -4,6 +4,16 @@ namespace Engine.Graphics3D.Models;
 
 public sealed class ModelMaterialData
 {
+    public ModelTextureInfoData? BaseColorTexture { get; }
+
+    public ModelTextureInfoData? MetallicRoughnessTexture { get; }
+
+    public ModelNormalTextureInfoData? NormalTexture { get; }
+
+    public ModelOcclusionTextureInfoData? OcclusionTexture { get; }
+
+    public ModelTextureInfoData? EmissiveTexture { get; }
+
     public string? Name { get; }
 
     public Vector4 BaseColorFactor { get; }
@@ -30,7 +40,12 @@ public sealed class ModelMaterialData
         Vector3? emissiveFactor = null,
         ModelAlphaMode alphaMode = ModelAlphaMode.Opaque,
         float alphaCutoff = 0.5f,
-        bool doubleSided = false)
+        bool doubleSided = false,
+        ModelTextureInfoData? baseColorTexture = null,
+        ModelTextureInfoData? metallicRoughnessTexture = null,
+        ModelNormalTextureInfoData? normalTexture = null,
+        ModelOcclusionTextureInfoData? occlusionTexture = null,
+        ModelTextureInfoData? emissiveTexture = null)
     {
         var baseColor = baseColorFactor ?? Vector4.One;
         var emissive = emissiveFactor ?? Vector3.Zero;

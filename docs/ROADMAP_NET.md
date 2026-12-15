@@ -366,12 +366,12 @@
 
 ## 8. Текущий следующий шаг
 
-**Этап 1.1 — сравнить варианты transport/security stack.**
+**Этап 1.1 — предварительная оценка transport stack документирована.**
 
-До написания нового transport API нужно проверить:
-- какие гарантии уже даёт текущий UDP + Reliable wrapper;
-- какие ограничения мешают безопасному публичному multiplayer;
-- какие зрелые библиотеки подходят для текущих целевых платформ и требований VibeEngine2;
-- что придётся адаптировать в текущих `INetworkTransport`, `NetworkSession` и typed messaging.
+Результат находится в [NETWORK_TRANSPORT_EVALUATION.md](architecture/NETWORK_TRANSPORT_EVALUATION.md).
 
-После этого можно принять решение о транспортной основе и переходить к protocol lifecycle.
+Предварительная рекомендация — проверить LiteNetLib как optional UDP backend через отдельный adapter project. Это не финальный выбор и не разрешение добавлять зависимость в базовый Engine.Networking.
+
+Ключевое интеграционное ограничение: текущий NetworkSession.Connect() немедленно переводит соединение в Connected, тогда как выбранный кандидат подтверждает подключение асинхронно. Перед созданием adapter необходимо согласовать lifecycle Connecting/Connected/Rejected/Disconnected и разделить transport connection от protocol admission.
+
+**Следующий шаг:** минимальный adapter spike для проверки совместимости INetworkTransport и lifecycle, после чего принять решение о транспортной основе. Security stack остаётся отдельным обязательным решением для публичного multiplayer.

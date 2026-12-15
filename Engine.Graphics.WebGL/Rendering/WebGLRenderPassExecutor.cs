@@ -3,19 +3,44 @@ using Engine.Graphics.Commands;
 using Engine.Graphics.Rendering;
 using Engine.Graphics.Resources;
 using Engine.Graphics.WebGL.Interop;
+using Engine.Graphics.WebGL.Resources;
 
 namespace Engine.Graphics.WebGL.Rendering;
 
 internal sealed class WebGLRenderPassExecutor :
     IRenderPassExecutor,
+    IFullscreenPassExecutor,
+    IPostProcessRenderPassExecutor,
+    IFramePresentationExecutor,
     IDisposable
 {
+    private static readonly RenderState FullscreenRenderState = new(
+        RenderBlendMode.Disabled,
+        DepthTestEnabled: false,
+        RenderCullMode.Disabled);
+
+    private readonly WebGLShaderManager _shaderManager;
+    private readonly WebGLFullscreenRenderer _fullscreenRenderer;
+
+    private RenderTargetHandle _presentationTarget;
+    private RenderTargetHandle _sceneTarget;
+    private RenderTargetHandle _activePostProcessSource;
+
+    private PingPongRenderTargets? _postProcessTargets;
+
+    public RenderTargetHandle PresentationTarget =>
+        _presentationTarget;
+
     private readonly WebGLContextApi _api;
     private readonly WebGLRenderTargetManager _renderTargets;
+    private readonly WebGLShaderManager _shaderManager;
+    private readonly WebGLFullscreenRenderer _fullscreenRenderer;
     private readonly WebGLRenderState _renderState;
 
     private int _framebufferWidth;
     private int _framebufferHeight;
+
+    private RenderState _activeRenderState = RenderState.Default;
 
     private bool _passActive;
     private bool _disposed;
@@ -23,20 +48,36 @@ internal sealed class WebGLRenderPassExecutor :
     public WebGLRenderPassExecutor(
         WebGLGraphicsDeviceContext context,
         WebGLRenderTargetManager renderTargets,
+        WebGLShaderManager shaderManager,
+        WebGLFullscreenRenderer fullscreenRenderer,
         int framebufferWidth,
         int framebufferHeight)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(renderTargets);
+        ArgumentNullException.ThrowIfNull(shaderManager);
+        ArgumentNullException.ThrowIfNull(fullscreenRenderer);
 
         ValidateSize(framebufferWidth, framebufferHeight);
 
         _api = context.Api;
         _renderTargets = renderTargets;
+        _shaderManager = shaderManager;
+        _fullscreenRenderer = fullscreenRenderer;
         _renderState = new WebGLRenderState(_api);
 
         _framebufferWidth = framebufferWidth;
         _framebufferHeight = framebufferHeight;
+
+        _presentationTarget = _renderTargets.Create(
+    new RenderTargetDescription(
+        framebufferWidth,
+        framebufferHeight,
+        TextureFormat.Rgba8,
+        false)
+    {
+        ColorSpace = TextureColorSpace.Srgb
+    });
     }
 
     public void Begin(RenderPassContext context)
@@ -86,6 +127,8 @@ internal sealed class WebGLRenderPassExecutor :
 
             _renderState.Apply(context.State);
 
+            _activeRenderState = context.State;
+
             _renderState.ClearBuffers(
                 context.ClearColor,
                 context.ClearDepth,
@@ -95,7 +138,6 @@ internal sealed class WebGLRenderPassExecutor :
         }
         catch
         {
-            // Do not leave a failed pass bound.
             try
             {
                 _renderTargets.BindDefault();
@@ -108,6 +150,97 @@ internal sealed class WebGLRenderPassExecutor :
             _renderState.Invalidate();
 
             throw;
+        }
+    }
+
+    public void ExecuteFullscreen(
+        FullscreenPassDescription pass,
+        IReadOnlyList<FullscreenPassTextureBinding> inputs,
+        RenderTargetDescription outputDescription)
+    {
+        ThrowIfDisposed();
+
+        ArgumentNullException.ThrowIfNull(pass);
+        ArgumentNullException.ThrowIfNull(inputs);
+
+        EnsurePassActive();
+
+        if (inputs.Count == 0)
+        {
+            throw new ArgumentException(
+                "At least one fullscreen texture input is required.",
+                nameof(inputs));
+        }
+
+        outputDescription.Validate();
+
+        var shader = GetShaderProgram(pass);
+
+        ExecuteFullscreenCore(
+            () => _fullscreenRenderer.DrawWithResources(
+                shader,
+                inputs,
+                outputDescription.Width,
+                outputDescription.Height,
+                pass.ApplyParameters));
+    }
+
+    public void ExecuteFullscreen(
+        FullscreenPassDescription pass,
+        TextureHandle source,
+        RenderTargetDescription outputDescription)
+    {
+        ThrowIfDisposed();
+
+        ArgumentNullException.ThrowIfNull(pass);
+
+        EnsurePassActive();
+
+        if (!source.IsValid)
+        {
+            throw new ArgumentException(
+                "Source texture handle is invalid.",
+                nameof(source));
+        }
+
+        outputDescription.Validate();
+
+        var shader = GetShaderProgram(pass);
+
+        ExecuteFullscreenCore(
+            () => _fullscreenRenderer.Draw(
+                shader,
+                source,
+                outputDescription.Width,
+                outputDescription.Height,
+                pass.ApplyParameters));
+    }
+
+    private WebGLShaderProgram GetShaderProgram(
+        FullscreenPassDescription pass)
+    {
+        if (!pass.Shader.IsValid ||
+            !_shaderManager.Exists(pass.Shader))
+        {
+            throw new InvalidOperationException(
+                "Fullscreen pass references an invalid shader.");
+        }
+
+        return _shaderManager.GetProgram(pass.Shader);
+    }
+
+    private void ExecuteFullscreenCore(Action draw)
+    {
+        try
+        {
+            _renderState.Apply(FullscreenRenderState);
+
+            draw();
+        }
+        finally
+        {
+            // Restore the state of the active render-graph pass.
+            _renderState.Apply(_activeRenderState);
         }
     }
 
@@ -127,6 +260,7 @@ internal sealed class WebGLRenderPassExecutor :
     public void Execute(DrawWorldTextureData command)
     {
         ThrowIfDisposed();
+
         EnsurePassActive();
 
         throw new NotSupportedException(

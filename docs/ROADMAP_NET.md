@@ -378,4 +378,4 @@
 - lifecycle events обрабатываются через NetworkSession.Update();
 - provider-specific types остаются внутри адаптера.
 
-**Следующий шаг:** подготовить и согласовать конкретный API design для transport connect result / connection failure, затем реализовать lifecycle сначала на Loopback и текущем UDP. После проверки общего контракта выполнить LiteNetLib adapter spike. Не подключать сторонний пакет до готовности provider-neutral контракта.
+**Следующий шаг:** реализовать предложенный connect-result contract из [NETWORK_CONNECTION_LIFECYCLE.md](architecture/NETWORK_CONNECTION_LIFECYCLE.md): сначала INetworkTransport и Loopback, затем NetworkSession/NetworkConnection и UDP. После проверки общего поведения подключить LiteNetLib через отдельный adapter. Не добавлять provider package в базовый Engine.Networking.

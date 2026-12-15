@@ -1,9 +1,10 @@
 
 # Аудит Runtime
 
-**Дата:** 2026-11-27  
+**Дата основного аудита:** 2026-11-27  
 **Ветка:** master  
-**Исходный commit:** 21264a38b9d31165c98709f2b0f3eab680a6e5d9  
+**Исходный commit основного аудита:** 21264a38b9d31165c98709f2b0f3eab680a6e5d9  
+**Дополнение:** 2026-12-15 — статическая сверка Dedicated Server Host, его тестов и актуальных API-документов.
 **Тип проверки:** статический аудит исходников и тестов; без изменения production-кода и тестов.
 
 ## 1. Итог
@@ -16,7 +17,8 @@ Runtime уже предоставляет рабочую основу для п�
 2. GameLoop отделяет Update от FixedUpdate, ограничивает время кадра и число fixed steps за кадр. При превышении лимита накопленное отставание сбрасывается, а не приводит к бесконечному догоняющему циклу.
 3. SystemScheduler строит отдельные планы Update и FixedUpdate, проверяет зависимости, циклы и фазы систем. Стандартный EngineRuntime использует последовательную стратегию; альтернативная JobSystemExecutionStrategy существует, но не подключается через стандартные EngineRuntimeOptions.
 4. Desktop Host создаёт графику, ввод, аудио, Content и Runtime, передаёт их пользовательскому приложению и отвечает за их внешнее время жизни. EngineRuntime освобождает собственные системы и кеши, но не владеет переданными ему Host-сервисами.
-5. Отдельная интеграционная проверка собирает и запускает опубликованный пользовательский проект вне репозитория движка. Она подтверждает регистрацию пользовательской системы/компонента, загрузку ресурсов и ручную загрузку .world из игрового приложения.
+5. Dedicated Server Host использует тот же Engine.Runtime с Content-only EngineRuntimeServices. Он создаёт файловый Content Pipeline и общий GameLoop, не создавая клиентские устройства и не вызывая Render.
+6. Отдельные интеграционные проверки подтверждают запуск опубликованного пользовательского проекта вне репозитория движка, а также серверный запуск EngineGame с Physics, ScriptRuntime и пользовательской FixedUpdate-системой.
 
 **Главная граница текущего Runtime — расширяемость существует, но часть конфигурации остаётся фиксированной внутри EngineRuntime.** В частности, scheduler создаётся с последовательной стратегией без точки её подмены в Runtime options; также пользовательский код отвечает за регистрацию собственных сериализаторов, обработку общих ошибок систем и освобождение своих подписок/ресурсов.
 
@@ -31,9 +33,11 @@ Runtime уже предоставляет рабочую основу для п�
 - Engine.Simulations: Simulation, команды, события и детерминированное состояние;
 - Engine.Runtime: EngineGame, EngineRuntime, EngineRuntimeOptions и EngineRuntimeServices;
 - Engine.Scripting: ScriptRuntime и обработка ошибок пользовательских скриптов;
-- Engine.Hosting, Engine.Hosting.Desktop и Engine.Hosting.Desktop.SilkNet: стандартный Host, window lifecycle, host context и конфигурация backend;
+- Engine.Hosting, Engine.Hosting.Desktop и Engine.Hosting.Desktop.SilkNet: стандартный Desktop Host, window lifecycle, host context и конфигурация backend;
+- Engine.Hosting.Server: DedicatedServerHost, Content-only Runtime, серверный GameLoop и освобождение ресурсов;
 - Engine.Jobs/Integration: JobSystemExecutionStrategy;
-- тесты Application, Systems, Simulations и Runtime, включая запуск опубликованного пользовательского проекта.
+- тесты Application, Systems, Simulations и Runtime, включая запуск опубликованного пользовательского проекта;
+- DedicatedServerHostTests и DedicatedServerGameIntegrationTests: серверный цикл, Content Pipeline, headless EngineGame, Physics, ScriptRuntime и обработка ошибок очистки.
 
 Проверялись исходники и содержание тестов. Сборка, тесты, интерактивный запуск Desktop Host и ручная проверка пользовательской игры в рамках этого аудита не выполнялись. Поэтому тестовые файлы приведены как свидетельства существующего покрытия, без утверждения о повторном запуске.
 
@@ -199,13 +203,12 @@ EngineRuntime создаёт DiagnosticCollector и DiagnosticReporter. При �
 
 ## 10. Runtime services и владение ресурсами
 
-EngineRuntimeServices принимает внешние сервисы:
-- IGraphicsDevice;
-- IInput;
-- Camera2D;
-- IAudioManager;
-- IContentManager;
-- необязательный InputActionMap.
+EngineRuntimeServices поддерживает три конфигурации:
+- пустая: `EngineRuntimeServices()` — без клиентских сервисов и Content;
+- Content-only: `EngineRuntimeServices(content, inputActions?)` — Content доступен, клиентские сервисы отсутствуют;
+- полная: `EngineRuntimeServices(graphics, input, camera, audio, content, inputActions?)` — Graphics, Input, Camera, Audio и Content.
+
+Во всех вариантах InputActionMap создаётся по умолчанию. В headless-конфигурациях это конфигурационные данные, а не физический Input.
 
 EngineRuntimeServices поддерживает конфигурацию без Host-сервисов. Свойства HasGraphics, HasInput, HasCamera, HasAudio и HasContent позволяют проверить доступность отдельных сервисов. HasRenderingServices указывает, что одновременно настроены Graphics, Content и Camera.
 
@@ -223,7 +226,7 @@ EngineRuntime лениво создаёт TextureResourceManager и render/audio
 
 В стандартной DesktopGameHost именно Host владеет жизненным циклом Window/Graphics, AudioManager и ContentManager. Порядок using scopes обеспечивает освобождение Runtime перед Audio и Content, чтобы внутренние runtime-кеши могли освободиться до уничтожения внешних сервисов.
 
-Headless Runtime не является отдельной сборкой или отдельным игровым движком. Это конфигурация общего Engine.Runtime без клиентских Host-сервисов. Существующие зависимости проекта Engine.Runtime сохранены. Dedicated Server Host, сетевой транспорт, WebSocket и браузерная платформа не входят в этот контракт и рассматриваются отдельно.
+Headless Runtime не является отдельной сборкой или отдельным игровым движком. Это конфигурация общего Engine.Runtime без части или всех клиентских Host-сервисов. Вариант Content-only используется Dedicated Server Host: он предоставляет файловый Content Pipeline, но не Graphics, Input, Camera или Audio. Сам Runtime сохраняет общие ECS, Simulation, Physics и ScriptRuntime механизмы. Сетевой транспорт, подключения клиентов и ECS replication в текущую серверную основу не входят и рассматриваются отдельно.
 
 ## 11. Desktop Host и граница платформы
 
@@ -241,7 +244,61 @@ DesktopGameHost.Run принимает произвольный IApplication. О
 
 SilkNetDesktopHost задаёт стандартные реализации OpenGL graphics backend и Silk.NET platform backend, но DesktopGameHostOptions позволяет зарегистрировать дополнительные graphics/platform providers. Стандартный Host напрямую создаёт OpenALAudioDevice; аналогичной конфигурации audio backend в DesktopGameHostOptions не обнаружено.
 
-## 12. Независимый запуск пользовательского проекта
+## 12. Dedicated Server Host и граница серверного исполнения
+
+`Engine.Hosting.Server` предоставляет отдельную точку композиции для запуска игровой логики без клиентских устройств. Проект нацелен на `.NET 8` и ссылается на `Engine.Content`, `Engine.Core`, `Engine.Runtime` и `Engine.Serialization`; зависимости на Desktop Host, Platform, OpenGL и OpenAL в проекте Server Host отсутствуют.
+
+### 12.1. Сборка серверного окружения
+
+`DedicatedServerHost.RunAsync` выполняет следующую последовательность:
+
+1. Проверяет factory, RuntimeOptions и серверные параметры. `ToolingEnabled` должен быть `false`; `UpdateInterval`, `MaximumFrameDelta` и `MaximumFixedStepsPerUpdate` должны быть положительными.
+2. Определяет `AssetsDirectory` (по умолчанию `AppContext.BaseDirectory/Assets`) и создаёт файловые `FileAssetSource` и `FileContentCatalog`.
+3. Создаёт `ContentLoaderRegistry`, регистрирует общие сериализационные загрузчики через `RegisterBuiltInLoaders()`, затем один раз вызывает пользовательский `ConfigureContentLoaders`.
+4. Создаёт `ContentManager` и общий `EngineRuntime` с `new EngineRuntimeServices(content)`.
+5. Создаёт пользовательское `IApplication` через factory и передаёт его в общий `GameLoop`.
+
+Встроенная регистрация включает JSON loaders для ParticleEffect, ScriptDefinition, TileSet и Tilemap. Это регистрация загрузчиков данных; она не включает графические загрузчики или графическую симуляцию/отрисовку.
+
+### 12.2. Runtime и игровой цикл
+
+Content-only сервисная конфигурация означает:
+
+| Capability | Состояние |
+|---|---|
+| `HasGraphics` | `false` |
+| `HasInput` | `false` |
+| `HasCamera` | `false` |
+| `HasAudio` | `false` |
+| `HasContent` | `true` |
+| `HasRenderingServices` | `false` |
+
+При этом доступны общие ECS, Simulation, Physics, ScriptRuntime, Commands, Events и пользовательские системы. `EngineGame.Update` не опрашивает Input при его отсутствии; пользовательский `OnUpdate` и Runtime Update продолжают выполняться. FixedUpdate продолжает обслуживать физику и зарегистрированные игровые системы. `EngineGame.Render` прекращает работу до вызова `OnRender`.
+
+Host вызывает `GameLoop.Update()` по таймеру `PeriodicTimer`. Используются `EngineRuntime.SimulationRate`, `UpdateInterval`, `MaximumFrameDelta` и `MaximumFixedStepsPerUpdate`. Render не запускается: серверный цикл не вызывает отдельный `GameLoop.Render()`.
+
+`CancellationToken` останавливает цикл и считается штатным завершением, если отмена пришла от переданного токена. Host не вводит отдельную серверную реализацию Simulation или Physics: он запускает обычный Engine.Runtime с другой конфигурацией сервисов.
+
+### 12.3. Владение ресурсами и ошибки
+
+Host владеет созданными им `EngineRuntime` и `ContentManager`. В finally-блоке выполняется:
+
+1. `GameLoop.Shutdown()`, если игровой цикл был успешно инициализирован и ещё не остановлен;
+2. `Dispose()` приложения через Host wrapper, если приложение реализует `IDisposable`;
+3. `EngineRuntime.Dispose()`;
+4. `ContentManager.Dispose()`.
+
+Shutdown приложения и Dispose приложения — отдельные стадии. Host wrapper гарантирует однократную передачу Shutdown и отдельно вызывает Dispose внутреннего приложения.
+
+Ошибки основного запуска и последующей очистки не должны прерывать освобождение оставшихся ресурсов. Host сохраняет первую ошибку и добавляет ошибки Shutdown/Dispose/Runtime/Content cleanup, формируя `AggregateException` при нескольких ошибках. Ошибка Shutdown, подавленная GameLoop во время неудачной инициализации, отдельно считывается из Host wrapper.
+
+### 12.4. Подтверждение и границы
+
+`DedicatedServerHostTests` покрывает нормальное завершение по CancellationToken, загрузку built-in Content, lifecycle приложения и сценарии сохранения ошибок/освобождения Runtime и Content. `DedicatedServerGameIntegrationTests` проверяет серверный EngineGame с Physics, пользовательской FixedUpdate-системой и ScriptRuntime, включая script attach/update/fixed update/detach и отсутствие клиентских сервисов и Render.
+
+Эти тесты подтверждают локальный серверный lifecycle и выполнение общей игровой логики. Они не подтверждают сетевую игру: транспорт, клиентские подключения, session management, ECS replication и сетевой sync остаются за пределами текущего Host.
+
+## 13. Независимый запуск пользовательского проекта
 
 ExternalGameAssemblyRegistrationTests создаёт отдельный .NET проект, копирует runtime assemblies, добавляет пользовательскую зависимость, создаёт Assets и scene-файл, выполняет dotnet publish и запускает опубликованный DLL из publish directory.
 
@@ -267,11 +324,13 @@ ExternalGameAssemblyRegistrationTests создаёт отдельный .NET п�
 | Game extensions | Engine.Tests/Runtime/EngineGameRegistrationTests.cs | пользовательский компонент и система, зарегистрированные до Runtime.Initialize |
 | External game | Engine.Tests/Runtime/ExternalGameAssemblyRegistrationTests.cs | dotnet publish и запуск отдельного проекта, custom component/system, зависимость, Assets и ручная загрузка .world |
 | Runtime | Engine.Tests/Runtime/EngineRuntimeTests.cs | options, headless runtime, диагностика, script faults, profiling, deterministic hash, освобождение ресурсов и сервисов, command/event cleanup |
+| Dedicated Server Host | Engine.Tests/Runtime/DedicatedServerHostTests.cs | cancellation, built-in Content loaders, application lifecycle, aggregate errors и cleanup Runtime/Content |
+| Dedicated Server integration | Engine.Tests/Runtime/DedicatedServerGameIntegrationTests.cs | headless EngineGame, Physics, ScriptRuntime, custom FixedUpdate system, отсутствие client services и Render |
 | Transform pipeline | Engine.Tests/Runtime/TransformRuntimeIntegrationTests.cs | 2D transform hierarchy и синхронизация spatial position в EngineRuntime |
 | Deterministic simulation | Engine.Tests/Simulations/DeterministicSimulationTests.cs | повторяемость состояния при одинаковом мире и командах |
 | Simulation command/event lifecycle | Engine.Tests/Simulations/SimulationTests.cs и связанные тесты | dispatch команд/событий и интеграция систем в Simulation |
 
-В проверенном наборе Engine.Tests не обнаружен отдельный suite, который запускает полноценный DesktopGameHost с реальным окном и backend. Host lifecycle был проверен статически по исходникам; отдельный published-project test подтверждает работу EngineRuntime без графического Host.
+Для Desktop Host в просмотренном наборе не обнаружен отдельный suite, который запускает полноценный Host с реальным окном и backend; его lifecycle проверялся статически. Для Dedicated Server Host добавлены отдельные host и integration suites, перечисленные выше. В рамках дополнения 2026-12-15 их исходники и сценарии были сверены статически, но повторный запуск тестов не выполнялся.
 
 ## 14. Сводка статусов
 
@@ -286,6 +345,7 @@ ExternalGameAssemblyRegistrationTests создаёт отдельный .NET п�
 | Diagnostics | Подтверждённая основа | Collector, Reporter, Console sink и FatalError существуют; общие ошибки систем не изолируются автоматически |
 | Runtime resource ownership | Подтверждённая основа | Runtime освобождает свои системы/кеши и не освобождает injected services |
 | Desktop Host | Частично подтверждён | Composition root и backend extension points существуют; реальный Host workflow не покрыт отдельным интеграционным test suite в просмотренном наборе |
+| Dedicated Server Host | Подтверждённая основа | Content-only Runtime, общий GameLoop, CancellationToken, Content Pipeline и cleanup покрыты отдельными host/integration tests; сетевые функции не входят в реализацию |
 | Независимый опубликованный проект | Подтверждённый сценарий | Отдельный проект публикуется и запускается вне репозитория; графический Desktop Host в этой проверке не используется |
 
 ## 15. Рекомендуемая последовательность дальнейшей работы
@@ -300,7 +360,7 @@ ExternalGameAssemblyRegistrationTests создаёт отдельный .NET п�
 
 ## 16. Границы заключения
 
-- Это статический аудит исходников и тестов на указанном commit.
-- Сборка, тесты и графический запуск Host в рамках данного этапа не выполнялись.
+- Основная часть аудита остаётся статическим срезом исходников и тестов на commit, указанном в метаданных. Дополнение от 2026-12-15 сверяет добавленный Dedicated Server Host и соответствующие документы с актуальной веткой master.
+- Сборка, тесты и графический запуск Host в рамках дополнения не выполнялись; результаты тестов описаны как наличие и назначение сценариев, а не как повторно полученный результат запуска.
 - Наличие интеграционного теста отдельного опубликованного проекта не подтверждает работу всех backend и платформ.
 - Замечания о конфигурации strategy, обработке ошибок и Host integration — подтверждённые границы текущих API/тестовых свидетельств, а не автоматически утверждённые дефекты.

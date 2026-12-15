@@ -36,7 +36,8 @@ public static partial class BrowserEntryPoint
                 new BrowserGraphicsOptions
                 {
                     CanvasElementId = "game-canvas",
-                    WebGLModuleUrl = "/engine/webgl.js"
+                    WebGLModuleUrl =
+    "/_content/Engine.Graphics.WebGL/webgl.js"
                 });
         }
         finally

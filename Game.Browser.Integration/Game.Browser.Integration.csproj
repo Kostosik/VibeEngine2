@@ -15,12 +15,4 @@
 		<ProjectReference Include="..\Engine.Runtime\Engine.Runtime.csproj" />
 		<ProjectReference Include="..\Engine.Hosting.Browser\Engine.Hosting.Browser.csproj" />
 	</ItemGroup>
-
-
-	<ItemGroup>
-		<Content Include="..\Engine.Graphics.WebGL\wwwroot\webgl.js"
-				 Link="wwwroot\engine\webgl.js"
-				 CopyToOutputDirectory="PreserveNewest"
-				 CopyToPublishDirectory="PreserveNewest" />
-	</ItemGroup>
 </Project>

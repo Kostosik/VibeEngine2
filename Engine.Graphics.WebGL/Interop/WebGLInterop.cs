@@ -18,6 +18,28 @@ internal static partial class WebGLInterop
             cancellationToken);
     }
 
+    [JSImport("createTexture", ModuleName)]
+    internal static partial JSObject CreateTexture(
+    JSObject context,
+    int width,
+    int height,
+    int internalFormat,
+    int pixelFormat,
+    int pixelType,
+    int minFilter,
+    int magFilter,
+    int wrapS,
+    int wrapT,
+    float anisotropy,
+    byte[] pixels,
+    bool hasPixelData,
+    bool generateMipmaps);
+
+    [JSImport("deleteTexture", ModuleName)]
+    internal static partial void DeleteTexture(
+        JSObject context,
+        JSObject texture);
+
     [JSImport("createContext", ModuleName)]
     internal static partial JSObject CreateContext(
         string canvasElementId);
@@ -41,9 +63,13 @@ internal static partial class WebGLInterop
     [JSImport("clear", ModuleName)]
     internal static partial void Clear(
         JSObject context,
-        uint mask);
+        int mask);
 
     [JSImport("flush", ModuleName)]
     internal static partial void Flush(
         JSObject context);
+
+    [JSImport("getMaxAnisotropy", ModuleName)]
+    internal static partial float GetMaxAnisotropy(
+    JSObject context);
 }

@@ -14,9 +14,4 @@
 		<ProjectReference Include="..\Engine.Graphics3D\Engine.Graphics3D.csproj" />
 		<ProjectReference Include="..\Engine.Camera\Engine.Camera.csproj" />
 	</ItemGroup>
-
-	<ItemGroup>
-	  <Folder Include="wwwroot\" />
-	</ItemGroup>
-
 </Project>

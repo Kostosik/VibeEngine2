@@ -16,6 +16,24 @@
     return { canvas, gl };
 }
 
+export function getMaxAnisotropy(context) {
+    const gl = getGl(context);
+
+    const extension = gl.getExtension(
+        "EXT_texture_filter_anisotropic");
+
+    if (!extension) {
+        return 1.0;
+    }
+
+    const maxAnisotropy = gl.getParameter(
+        extension.MAX_TEXTURE_MAX_ANISOTROPY_EXT);
+
+    return Number.isFinite(maxAnisotropy)
+        ? maxAnisotropy
+        : 1.0;
+}
+
 function getGl(context) {
     if (!context?.gl) {
         throw new Error("Invalid WebGL2 context handle.");

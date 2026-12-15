@@ -27,6 +27,50 @@ internal sealed class WebGLContextApi
             height);
     }
 
+
+
+    internal JSObject CreateTexture(
+    int width,
+    int height,
+    int internalFormat,
+    int pixelFormat,
+    int pixelType,
+    int minFilter,
+    int magFilter,
+    int wrapS,
+    int wrapT,
+    float anisotropy,
+    byte[] pixels,
+    bool hasPixelData,
+    bool generateMipmaps)
+    {
+        return WebGLInterop.CreateTexture(
+            _context,
+            width,
+            height,
+            internalFormat,
+            pixelFormat,
+            pixelType,
+            minFilter,
+            magFilter,
+            wrapS,
+            wrapT,
+            anisotropy,
+            pixels,
+            hasPixelData,
+            generateMipmaps);
+    }
+
+    internal void DeleteTexture(JSObject texture)
+    {
+        WebGLInterop.DeleteTexture(_context, texture);
+    }
+
+    internal float GetMaxAnisotropy()
+    {
+        return WebGLInterop.GetMaxAnisotropy(_context);
+    }
+
     internal void ClearColor(
         float red,
         float green,
@@ -41,7 +85,7 @@ internal sealed class WebGLContextApi
             alpha);
     }
 
-    internal void Clear(uint mask)
+    internal void Clear(int mask)
     {
         WebGLInterop.Clear(_context, mask);
     }

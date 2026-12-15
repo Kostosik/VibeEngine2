@@ -1265,3 +1265,114 @@ export function drawFullscreen(context, vertexArray) {
         gl.bindVertexArray(previousVertexArray);
     }
 }
+
+export function configureTextureVertexArray(
+    context,
+    vertexArray,
+    buffer,
+    strideInBytes) {
+
+    const gl = getGl(context);
+
+    if (!vertexArray || !buffer) {
+        throw new TypeError(
+            "Texture renderer vertex resources are missing.");
+    }
+
+    if (strideInBytes !== 16) {
+        throw new RangeError(
+            "Unexpected texture renderer vertex stride.");
+    }
+
+    const previousVertexArray = gl.getParameter(
+        gl.VERTEX_ARRAY_BINDING);
+
+    const previousArrayBuffer = gl.getParameter(
+        gl.ARRAY_BUFFER_BINDING);
+
+    try {
+        gl.bindVertexArray(vertexArray);
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+
+        // aPosition: vec2, offset 0.
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(
+            0,
+            2,
+            gl.FLOAT,
+            false,
+            strideInBytes,
+            0);
+
+        // aTexCoord: vec2, offset 8.
+        gl.enableVertexAttribArray(1);
+        gl.vertexAttribPointer(
+            1,
+            2,
+            gl.FLOAT,
+            false,
+            strideInBytes,
+            8);
+    }
+    finally {
+        gl.bindVertexArray(previousVertexArray);
+        gl.bindBuffer(
+            gl.ARRAY_BUFFER,
+            previousArrayBuffer);
+    }
+}
+
+export function drawTextureBatch(
+    context,
+    vertexArray,
+    texture,
+    vertexCount) {
+
+    const gl = getGl(context);
+
+    if (!vertexArray || !texture) {
+        throw new TypeError(
+            "Texture renderer draw resources are missing.");
+    }
+
+    if (!Number.isSafeInteger(vertexCount) ||
+        vertexCount <= 0 ||
+        vertexCount % 3 !== 0) {
+        throw new RangeError(
+            "Texture renderer vertex count must be a positive multiple of three.");
+    }
+
+    const previousVertexArray = gl.getParameter(
+        gl.VERTEX_ARRAY_BINDING);
+
+    const previousActiveTexture = gl.getParameter(
+        gl.ACTIVE_TEXTURE);
+
+    let previousTexture = null;
+
+    try {
+        gl.activeTexture(gl.TEXTURE0);
+        const previousSampler = gl.getParameter(
+            gl.SAMPLER_BINDING);
+        previousTexture = gl.getParameter(
+            gl.TEXTURE_BINDING_2D);
+
+        gl.bindVertexArray(vertexArray);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.bindSampler(0, null);
+        gl.drawArrays(
+            gl.TRIANGLES,
+            0,
+            vertexCount);
+    }
+    finally {
+        gl.bindVertexArray(previousVertexArray);
+
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(
+            gl.TEXTURE_2D,
+            previousTexture);
+        gl.bindSampler(0, previousSampler);
+        gl.activeTexture(previousActiveTexture);
+    }
+}

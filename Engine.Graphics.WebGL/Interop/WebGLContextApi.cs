@@ -1,7 +1,9 @@
 ﻿using System.Runtime.InteropServices.JavaScript;
+using System.Runtime.Versioning;
 
 namespace Engine.Graphics.WebGL.Interop;
 
+[SupportedOSPlatform("browser")]
 internal sealed class WebGLContextApi
 {
     private readonly JSObject _context;
@@ -54,6 +56,30 @@ internal sealed class WebGLContextApi
     internal float GetMaxAnisotropy()
     {
         return WebGLInterop.GetMaxAnisotropy(_context);
+    }
+
+    internal void ConfigureTextureVertexArray(
+    JSObject vertexArray,
+    JSObject buffer,
+    int strideInBytes)
+    {
+        WebGLInterop.ConfigureTextureVertexArray(
+            _context,
+            vertexArray,
+            buffer,
+            strideInBytes);
+    }
+
+    internal void DrawTextureBatch(
+        JSObject vertexArray,
+        JSObject texture,
+        int vertexCount)
+    {
+        WebGLInterop.DrawTextureBatch(
+            _context,
+            vertexArray,
+            texture,
+            vertexCount);
     }
 
     internal JSObject CreateTexture(

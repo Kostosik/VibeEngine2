@@ -1,7 +1,9 @@
 ﻿using System.Runtime.InteropServices.JavaScript;
+using System.Runtime.Versioning;
 
 namespace Engine.Graphics.WebGL.Interop;
 
+[SupportedOSPlatform("browser")]
 internal static partial class WebGLInterop
 {
     private const string ModuleName = "Engine.Graphics.WebGL";
@@ -17,6 +19,20 @@ internal static partial class WebGLInterop
             moduleUrl,
             cancellationToken);
     }
+
+    [JSImport("configureTextureVertexArray", ModuleName)]
+    internal static partial void ConfigureTextureVertexArray(
+    JSObject context,
+    JSObject vertexArray,
+    JSObject buffer,
+    int strideInBytes);
+
+    [JSImport("drawTextureBatch", ModuleName)]
+    internal static partial void DrawTextureBatch(
+        JSObject context,
+        JSObject vertexArray,
+        JSObject texture,
+        int vertexCount);
 
     [JSImport("createContext", ModuleName)]
     internal static partial JSObject CreateContext(

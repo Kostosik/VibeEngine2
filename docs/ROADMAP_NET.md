@@ -371,7 +371,7 @@
 **Этап 1.1 — оценка transport stack завершена на уровне документации.** Предварительный кандидат — LiteNetLib, но он не становится обязательной зависимостью и ещё не прошёл интеграционный прототип.
 
 **Transport connection lifecycle спроектирован** в [NETWORK_CONNECTION_LIFECYCLE.md](NETWORK_CONNECTION_LIFECYCLE.md). Ключевые решения:
-- Connect() начинает попытку и возвращает ConnectionId в состоянии Connecting;
+- `INetworkTransport.Connect()` возвращает локальный `ConnectionId` после начала попытки; `NetworkSession.Connect()` возвращает `NetworkConnection` в состоянии `Connecting`;
 - исходящий успех или отказ доставляется асинхронным transport result;
 - входящее соединение публикуется только после transport-level establishment;
 - NetworkConnectionState описывает только transport, а protocol admission и Game Session membership существуют отдельно;

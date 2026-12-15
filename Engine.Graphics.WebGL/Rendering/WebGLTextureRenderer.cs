@@ -187,7 +187,7 @@ internal sealed class WebGLTextureRenderer : IDisposable
         _batchTexture = TextureHandle.Invalid;
 
         _shader.Use();
-        _shader.SetInt32("uTexture", 0);
+
         try
         {
             _shader.SetVector2(

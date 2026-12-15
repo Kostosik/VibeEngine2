@@ -80,7 +80,7 @@ public sealed class BrowserGameHostSession : IDisposable
                 throw new ArgumentOutOfRangeException(
                     nameof(deltaSeconds));
             }
-
+            ApplyPendingCanvasResize();
             _gameLoop.Update(
                 Duration.FromSeconds(deltaSeconds));
 
@@ -95,7 +95,7 @@ public sealed class BrowserGameHostSession : IDisposable
                 return !_shutdown;
             }
 
-            ApplyPendingCanvasResize();
+            
 
             _graphicsDevice.BeginFrame();
 

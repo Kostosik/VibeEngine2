@@ -10,6 +10,29 @@ export function createContext(canvasElementId) {
             `Canvas '${canvasElementId}' not found.`);
     }
 
+    const logicalWidth = canvas.clientWidth;
+    const logicalHeight = canvas.clientHeight;
+
+    if (logicalWidth > 0 && logicalHeight > 0) {
+        const pixelRatio = window.devicePixelRatio || 1;
+
+        const width = Math.max(
+            1,
+            Math.round(logicalWidth * pixelRatio));
+
+        const height = Math.max(
+            1,
+            Math.round(logicalHeight * pixelRatio));
+
+        if (canvas.width !== width) {
+            canvas.width = width;
+        }
+
+        if (canvas.height !== height) {
+            canvas.height = height;
+        }
+    }
+
     const gl = canvas.getContext("webgl2");
 
     if (!gl) {
@@ -27,6 +50,468 @@ function getGl(context) {
     }
 
     return context.gl;
+}
+
+const canvasResizeObservers = new WeakMap();
+
+function getResizeObserverBoxSize(value) {
+    if (!value) {
+        return null;
+    }
+
+    return Array.isArray(value)
+        ? value[0]
+        : value;
+}
+
+function queueCanvasResize(
+    state,
+    logicalWidth,
+    logicalHeight,
+    framebufferWidth,
+    framebufferHeight) {
+
+    logicalWidth = Math.round(logicalWidth);
+    logicalHeight = Math.round(logicalHeight);
+
+    framebufferWidth = Math.round(framebufferWidth);
+    framebufferHeight = Math.round(framebufferHeight);
+
+    if (logicalWidth <= 0 ||
+        logicalHeight <= 0 ||
+        framebufferWidth <= 0 ||
+        framebufferHeight <= 0) {
+        return;
+    }
+
+    const previous = state.requested;
+
+    const unchanged =
+        previous.logicalWidth === logicalWidth &&
+        previous.logicalHeight === logicalHeight &&
+        previous.framebufferWidth === framebufferWidth &&
+        previous.framebufferHeight === framebufferHeight;
+
+    if (unchanged) {
+        state.pending = null;
+        return;
+    }
+
+    state.pending = {
+        logicalWidth,
+        logicalHeight,
+        framebufferWidth,
+        framebufferHeight
+    };
+}
+
+export function observeCanvasResize(context) {
+    const canvas = context?.canvas;
+    const gl = getGl(context);
+
+    if (!canvas) {
+        throw new Error("Canvas is unavailable.");
+    }
+
+    if (canvasResizeObservers.has(context)) {
+        return;
+    }
+
+    const state = {
+        observer: null,
+        windowResizeHandler: null,
+        usesDevicePixelBox: false,
+        pending: null,
+
+        requested: {
+            logicalWidth: canvas.clientWidth || canvas.width,
+            logicalHeight: canvas.clientHeight || canvas.height,
+            framebufferWidth: canvas.width,
+            framebufferHeight: canvas.height
+        }
+    };
+
+    const observer = new ResizeObserver(entries => {
+        for (const entry of entries) {
+            const content = getResizeObserverBoxSize(
+                entry.contentBoxSize);
+
+            const logicalWidth = content?.inlineSize
+                ?? entry.contentRect.width;
+
+            const logicalHeight = content?.blockSize
+                ?? entry.contentRect.height;
+
+            const devicePixels = state.usesDevicePixelBox
+                ? getResizeObserverBoxSize(
+                    entry.devicePixelContentBoxSize)
+                : null;
+
+            const pixelRatio = window.devicePixelRatio || 1;
+
+            const framebufferWidth = devicePixels
+                ? devicePixels.inlineSize
+                : Math.round(logicalWidth * pixelRatio);
+
+            const framebufferHeight = devicePixels
+                ? devicePixels.blockSize
+                : Math.round(logicalHeight * pixelRatio);
+
+            queueCanvasResize(
+                state,
+                logicalWidth,
+                logicalHeight,
+                framebufferWidth,
+                framebufferHeight);
+        }
+    });
+
+    canvasResizeObservers.set(context, state);
+
+    state.observer = observer;
+
+    try {
+        observer.observe(canvas, {
+            box: "device-pixel-content-box"
+        });
+
+        state.usesDevicePixelBox = true;
+    }
+    catch {
+        observer.observe(canvas, {
+            box: "content-box"
+        });
+
+        state.usesDevicePixelBox = false;
+    }
+
+    // Fallback для изменения devicePixelRatio в браузерах,
+    // которые не поддерживают device-pixel-content-box.
+    if (!state.usesDevicePixelBox) {
+        state.windowResizeHandler = () => {
+            const logicalWidth = canvas.clientWidth;
+            const logicalHeight = canvas.clientHeight;
+            const pixelRatio = window.devicePixelRatio || 1;
+
+            queueCanvasResize(
+                state,
+                logicalWidth,
+                logicalHeight,
+                logicalWidth * pixelRatio,
+                logicalHeight * pixelRatio);
+        };
+
+        window.addEventListener(
+            "resize",
+            state.windowResizeHandler);
+    }
+}
+
+export function getCanvasFramebufferWidth(context) {
+    return getGl(context).drawingBufferWidth;
+}
+
+export function getCanvasFramebufferHeight(context) {
+    return getGl(context).drawingBufferHeight;
+}
+
+// =============================================================================
+// Canvas resize
+// =============================================================================
+
+const canvasResizeObservers = new WeakMap();
+
+function getFirstResizeObserverBoxSize(value) {
+    if (!value) {
+        return null;
+    }
+
+    return Array.isArray(value)
+        ? value[0] ?? null
+        : value;
+}
+
+function queueCanvasResize(
+    state,
+    cssWidth,
+    cssHeight,
+    devicePixelWidth = null,
+    devicePixelHeight = null) {
+
+    if (!Number.isFinite(cssWidth) ||
+        !Number.isFinite(cssHeight) ||
+        cssWidth <= 0 ||
+        cssHeight <= 0) {
+        return;
+    }
+
+    const devicePixelRatio =
+        Number.isFinite(window.devicePixelRatio) &&
+            window.devicePixelRatio > 0
+            ? window.devicePixelRatio
+            : 1;
+
+    const framebufferWidth =
+        Number.isFinite(devicePixelWidth) &&
+            devicePixelWidth > 0
+            ? Math.round(devicePixelWidth)
+            : Math.round(cssWidth * devicePixelRatio);
+
+    const framebufferHeight =
+        Number.isFinite(devicePixelHeight) &&
+            devicePixelHeight > 0
+            ? Math.round(devicePixelHeight)
+            : Math.round(cssHeight * devicePixelRatio);
+
+    const resize = {
+        logicalWidth: Math.max(1, Math.round(cssWidth)),
+        logicalHeight: Math.max(1, Math.round(cssHeight)),
+        framebufferWidth,
+        framebufferHeight
+    };
+
+    if (resize.framebufferWidth <= 0 ||
+        resize.framebufferHeight <= 0) {
+        return;
+    }
+
+    const previous = state.pending ?? state.lastRequested;
+
+    if (previous &&
+        previous.logicalWidth === resize.logicalWidth &&
+        previous.logicalHeight === resize.logicalHeight &&
+        previous.framebufferWidth === resize.framebufferWidth &&
+        previous.framebufferHeight === resize.framebufferHeight) {
+        return;
+    }
+
+    state.pending = resize;
+}
+
+export function observeCanvasResize(context) {
+    const canvas = context?.canvas;
+
+    if (!canvas) {
+        throw new Error("Canvas is unavailable.");
+    }
+
+    if (canvasResizeObservers.has(context)) {
+        return;
+    }
+
+    const state = {
+        observer: null,
+        windowResizeHandler: null,
+        hasDevicePixelContentBox: false,
+        pending: null,
+
+        lastRequested: {
+            logicalWidth: Math.max(
+                1,
+                canvas.clientWidth || canvas.width),
+
+            logicalHeight: Math.max(
+                1,
+                canvas.clientHeight || canvas.height),
+
+            framebufferWidth: canvas.width,
+            framebufferHeight: canvas.height
+        }
+    };
+
+    canvasResizeObservers.set(context, state);
+
+    const initialRect = canvas.getBoundingClientRect();
+
+    queueCanvasResize(
+        state,
+        initialRect.width,
+        initialRect.height);
+
+    state.windowResizeHandler = () => {
+        // При наличии device-pixel-content-box ResizeObserver
+        // самостоятельно сообщит об изменении физических размеров.
+        if (state.hasDevicePixelContentBox) {
+            return;
+        }
+
+        const rect = canvas.getBoundingClientRect();
+
+        queueCanvasResize(
+            state,
+            rect.width,
+            rect.height);
+    };
+
+    window.addEventListener(
+        "resize",
+        state.windowResizeHandler);
+
+    if (typeof ResizeObserver !== "function") {
+        return;
+    }
+
+    state.observer = new ResizeObserver(entries => {
+        const entry = entries.find(
+            item => item.target === canvas);
+
+        if (!entry) {
+            return;
+        }
+
+        const devicePixelBox = getFirstResizeObserverBoxSize(
+            entry.devicePixelContentBoxSize);
+
+        state.hasDevicePixelContentBox =
+            devicePixelBox !== null &&
+            Number.isFinite(devicePixelBox.inlineSize) &&
+            Number.isFinite(devicePixelBox.blockSize);
+
+        queueCanvasResize(
+            state,
+            entry.contentRect.width,
+            entry.contentRect.height,
+            devicePixelBox?.inlineSize ?? null,
+            devicePixelBox?.blockSize ?? null);
+    });
+
+    try {
+        state.observer.observe(canvas, {
+            box: "device-pixel-content-box"
+        });
+    }
+    catch {
+        // Старые браузеры могут не поддерживать этот тип наблюдения.
+        state.observer.observe(canvas);
+    }
+}
+
+export function takePendingCanvasResize(context) {
+    const canvas = context?.canvas;
+    const state = canvasResizeObservers.get(context);
+
+    if (!canvas || !state) {
+        throw new Error(
+            "Canvas resize observation has not been initialized.");
+    }
+
+    const resize = state.pending;
+
+    if (!resize) {
+        return "";
+    }
+
+    const gl = getGl(context);
+
+    state.pending = null;
+
+    try {
+        if (canvas.width !== resize.framebufferWidth) {
+            canvas.width = resize.framebufferWidth;
+        }
+
+        if (canvas.height !== resize.framebufferHeight) {
+            canvas.height = resize.framebufferHeight;
+        }
+
+        // Используем фактические размеры drawing buffer:
+        // браузер или GPU могут ограничить запрошенный размер.
+        const framebufferWidth = gl.drawingBufferWidth;
+        const framebufferHeight = gl.drawingBufferHeight;
+
+        if (framebufferWidth <= 0 || framebufferHeight <= 0) {
+            // Например, контекст временно потерян.
+            // Оставляем запрос для повторной проверки на следующем кадре.
+            state.pending = resize;
+            return "";
+        }
+
+        state.lastRequested = resize;
+
+        return [
+            resize.logicalWidth,
+            resize.logicalHeight,
+            framebufferWidth,
+            framebufferHeight
+        ].join("|");
+    }
+    catch (error) {
+        state.pending = resize;
+        throw error;
+    }
+}
+
+export function stopCanvasResizeObserver(context) {
+    const state = canvasResizeObservers.get(context);
+
+    if (!state) {
+        return;
+    }
+
+    state.observer?.disconnect();
+
+    if (state.windowResizeHandler) {
+        window.removeEventListener(
+            "resize",
+            state.windowResizeHandler);
+    }
+
+    canvasResizeObservers.delete(context);
+}
+
+export function takePendingCanvasResize(context) {
+    const state = canvasResizeObservers.get(context);
+
+    if (!state || !state.pending) {
+        return "";
+    }
+
+    const canvas = context.canvas;
+    const gl = getGl(context);
+
+    const pending = state.pending;
+    state.pending = null;
+
+    // Не изменяем атрибуты без необходимости:
+    // каждый такой сброс очищает drawing buffer.
+    if (canvas.width !== pending.framebufferWidth) {
+        canvas.width = pending.framebufferWidth;
+    }
+
+    if (canvas.height !== pending.framebufferHeight) {
+        canvas.height = pending.framebufferHeight;
+    }
+
+    state.requested = pending;
+
+    // Реальный размер drawing buffer может отличаться
+    // от запрошенного, если браузер ограничивает размеры.
+    return [
+        pending.logicalWidth,
+        pending.logicalHeight,
+        gl.drawingBufferWidth,
+        gl.drawingBufferHeight
+    ].join("|");
+}
+
+export function stopCanvasResizeObserver(context) {
+    const state = canvasResizeObservers.get(context);
+
+    if (!state) {
+        return;
+    }
+
+    state.observer?.disconnect();
+
+    if (state.windowResizeHandler) {
+        window.removeEventListener(
+            "resize",
+            state.windowResizeHandler);
+    }
+
+    state.pending = null;
+
+    canvasResizeObservers.delete(context);
 }
 
 export function getCanvasLogicalWidth(context) {

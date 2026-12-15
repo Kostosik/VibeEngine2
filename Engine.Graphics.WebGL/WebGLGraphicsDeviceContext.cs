@@ -1,6 +1,8 @@
-﻿using System.Runtime.InteropServices.JavaScript;
+﻿using Engine.Graphics.WebGL.Interop;
+using System.Globalization;
+using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Versioning;
-using Engine.Graphics.WebGL.Interop;
 
 namespace Engine.Graphics.WebGL;
 
@@ -14,7 +16,7 @@ public sealed class WebGLGraphicsDeviceContext :
     private WebGLContextApi? _api;
     public GraphicsBackendKind Backend =>
         GraphicsBackendKind.WebGL2;
-
+    private bool _canvasResizeObserved;
     internal JSObject Handle =>
         _context ?? throw new ObjectDisposedException(
             nameof(WebGLGraphicsDeviceContext));
@@ -44,6 +46,76 @@ public sealed class WebGLGraphicsDeviceContext :
         var context = WebGLInterop.CreateContext(canvasElementId);
 
         return new WebGLGraphicsDeviceContext(context);
+    }
+
+    public void ObserveCanvasResize()
+    {
+        ObjectDisposedException.ThrowIf(
+            _disposed,
+            this);
+
+        if (_canvasResizeObserved)
+        {
+            return;
+        }
+
+        Api.ObserveCanvasResize();
+
+        _canvasResizeObserved = true;
+    }
+
+    public bool TryTakePendingCanvasResize(
+        out WebGLCanvasSize size)
+    {
+        ObjectDisposedException.ThrowIf(
+            _disposed,
+            this);
+
+        if (!_canvasResizeObserved)
+        {
+            throw new InvalidOperationException(
+                "Canvas resize observer has not been started.");
+        }
+
+        var value = Api.TakePendingCanvasResize();
+
+        if (string.IsNullOrEmpty(value))
+        {
+            size = default;
+            return false;
+        }
+
+        var parts = value.Split('|');
+
+        if (parts.Length != 4)
+        {
+            throw new InvalidOperationException(
+                "Browser returned invalid Canvas resize data.");
+        }
+
+        Span<int> dimensions = stackalloc int[4];
+
+        for (var i = 0; i < dimensions.Length; i++)
+        {
+            if (!int.TryParse(
+                    parts[i],
+                    NumberStyles.None,
+                    CultureInfo.InvariantCulture,
+                    out dimensions[i]) ||
+                dimensions[i] <= 0)
+            {
+                throw new InvalidOperationException(
+                    "Browser returned invalid Canvas dimensions.");
+            }
+        }
+
+        size = new WebGLCanvasSize(
+            dimensions[0],
+            dimensions[1],
+            dimensions[2],
+            dimensions[3]);
+
+        return true;
     }
 
     public WebGLCanvasSize GetCanvasSize()
@@ -79,10 +151,46 @@ public sealed class WebGLGraphicsDeviceContext :
         }
 
         _disposed = true;
-        _api = null;
+
         var context = _context;
         _context = null;
+        _api = null;
 
-        context?.Dispose();
+        var errors = new List<Exception>();
+
+        if (_canvasResizeObserved && context is not null)
+        {
+            try
+            {
+                WebGLInterop.StopCanvasResizeObserver(context);
+            }
+            catch (Exception exception)
+            {
+                errors.Add(exception);
+            }
+        }
+
+        try
+        {
+            context?.Dispose();
+        }
+        catch (Exception exception)
+        {
+            errors.Add(exception);
+        }
+
+        if (errors.Count == 1)
+        {
+            ExceptionDispatchInfo
+                .Capture(errors[0])
+                .Throw();
+        }
+
+        if (errors.Count > 1)
+        {
+            throw new AggregateException(
+                "WebGL context cleanup failed.",
+                errors);
+        }
     }
 }

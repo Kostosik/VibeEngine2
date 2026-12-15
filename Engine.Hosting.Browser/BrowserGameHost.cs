@@ -109,7 +109,7 @@ public static class BrowserGameHost
             cancellationToken.ThrowIfCancellationRequested();
 
             var canvasSize = graphicsContext.GetCanvasSize();
-
+            graphicsContext.ObserveCanvasResize();
             var camera = new Camera2D(
                 new Vector2(
                     canvasSize.LogicalWidth,
@@ -149,7 +149,8 @@ public static class BrowserGameHost
                 gameLoop,
                 hostedApplication,
                 graphicsDevice,
-                graphicsContext);
+                graphicsContext,
+                camera);
 
             gameLoop.Initialize();
 

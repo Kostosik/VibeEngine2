@@ -20,6 +20,20 @@ internal static partial class WebGLInterop
             cancellationToken);
     }
 
+
+
+    [JSImport("observeCanvasResize", ModuleName)]
+    internal static partial void ObserveCanvasResize(
+    JSObject context);
+
+    [JSImport("takePendingCanvasResize", ModuleName)]
+    internal static partial string TakePendingCanvasResize(
+        JSObject context);
+
+    [JSImport("stopCanvasResizeObserver", ModuleName)]
+    internal static partial void StopCanvasResizeObserver(
+        JSObject context);
+
     [JSImport("getCanvasLogicalWidth", ModuleName)]
     internal static partial int GetCanvasLogicalWidth(JSObject context);
 

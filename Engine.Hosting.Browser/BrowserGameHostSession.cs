@@ -1,6 +1,8 @@
-﻿using Engine.Core.Application;
+﻿using Engine.Camera;
+using Engine.Core.Application;
 using Engine.Core.Time;
-using Engine.Graphics;
+using Engine.Core.Math;
+using Engine.Graphics.WebGL;
 using Engine.Runtime;
 using System.Runtime.ExceptionServices;
 
@@ -13,7 +15,8 @@ public sealed class BrowserGameHostSession : IDisposable
     private readonly IDisposable _applicationLifetime;
 
     private readonly IGraphicsDevice? _graphicsDevice;
-    private readonly IDisposable? _graphicsContext;
+    private readonly WebGLGraphicsDeviceContext? _graphicsContext;
+    private readonly Camera2D? _camera;
 
     private bool _shutdown;
 
@@ -22,16 +25,46 @@ public sealed class BrowserGameHostSession : IDisposable
         GameLoop gameLoop,
         IDisposable applicationLifetime,
         IGraphicsDevice? graphicsDevice = null,
-        IDisposable? graphicsContext = null)
+        WebGLGraphicsDeviceContext? graphicsContext = null,
+        Camera2D? camera = null)
     {
         _runtime = runtime;
         _gameLoop = gameLoop;
         _applicationLifetime = applicationLifetime;
+
         _graphicsDevice = graphicsDevice;
         _graphicsContext = graphicsContext;
+        _camera = camera;
     }
 
     public bool IsShutdown => _shutdown;
+
+    private void ApplyPendingCanvasResize()
+    {
+        if (_graphicsDevice is null ||
+            _graphicsContext is null ||
+            _camera is null)
+        {
+            return;
+        }
+
+        if (!_graphicsContext.TryTakePendingCanvasResize(
+                out var size))
+        {
+            return;
+        }
+
+        _camera.SetViewportSize(
+            new Vector2(
+                size.LogicalWidth,
+                size.LogicalHeight));
+
+        _graphicsDevice.Resize(
+            size.LogicalWidth,
+            size.LogicalHeight,
+            size.FramebufferWidth,
+            size.FramebufferHeight);
+    }
 
     public bool Frame(double deltaSeconds)
     {
@@ -56,7 +89,19 @@ public sealed class BrowserGameHostSession : IDisposable
                 return false;
             }
 
+            if (_graphicsDevice is null)
+            {
+                _gameLoop.Render();
+                return !_shutdown;
+            }
+
+            ApplyPendingCanvasResize();
+
+            _graphicsDevice.BeginFrame();
+
             _gameLoop.Render();
+
+            _graphicsDevice.EndFrame();
 
             return !_shutdown;
         }

@@ -609,6 +609,7 @@ internal sealed class WebGLRenderPassExecutor :
 
         _framebufferWidth = framebufferWidth;
         _framebufferHeight = framebufferHeight;
+        _renderState.Invalidate();
     }
 
     private void EnsurePassActive()

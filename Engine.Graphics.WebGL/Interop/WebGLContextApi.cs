@@ -70,6 +70,16 @@ internal sealed class WebGLContextApi
             strideInBytes);
     }
 
+    internal void ObserveCanvasResize()
+    {
+        WebGLInterop.ObserveCanvasResize(_context);
+    }
+
+    internal string TakePendingCanvasResize()
+    {
+        return WebGLInterop.TakePendingCanvasResize(_context);
+    }
+
     internal int GetCanvasLogicalWidth() =>
     WebGLInterop.GetCanvasLogicalWidth(_context);
 

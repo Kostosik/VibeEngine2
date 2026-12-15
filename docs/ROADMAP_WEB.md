@@ -4,7 +4,7 @@
 **Ветка:** `master`  
 **Исходная ревизия:** `41d26e4863ed15c723e1ed6486f6eb3de7334549`  
 **Связанный документ:** [основной ROADMAP](ROADMAP.md)  
-**Статус:** BrowserProbe подтвердил работу выбранных общих библиотек Engine.Core и Engine.ECS в browser-wasm; этап 0 закрыт в согласованном объёме, следующий этап — проектирование Browser Host.  
+**Статус:** этап 0 закрыт; минимальная интеграция Browser Host, EngineRuntime, EngineGame и GameLoop через requestAnimationFrame подтверждена в BrowserProbe. Следующий фокус — минимальный WebGL2 backend, подключённый к общим Graphics-контрактам.  
 **Последнее обновление:** 15.12.2026.
 
 ---
@@ -13,14 +13,16 @@
 
 Проверка выполняется в отдельном standalone-проекте `BrowserProbe`, вне репозитория VibeEngine2. Проект использует `.NET 8`, `net8.0` и `browser-wasm`; опубликованный пакет запускается через обычный HTTP-сервер.
 
-BrowserProbe подключает собранные DLL VibeEngine2 через ссылки в `.csproj`. Это экспериментальная проверка совместимости выбранных общих библиотек и механизмов, а не реализация Browser Host.
+BrowserProbe подключает собранные DLL VibeEngine2 через ссылки в `.csproj`. На текущей контрольной точке он проверяет не только отдельные общие библиотеки, но и минимальный интеграционный путь `BrowserGameHost → EngineRuntime → EngineGame → GameLoop → requestAnimationFrame`. Это пока не BuildTools-публикация обычного игрового проекта и не полноценный графический backend.
 
 ### Подтверждено в BrowserProbe
 
 - Публикация standalone-приложения `.NET 8 browser-wasm` и запуск C# в браузере; `OperatingSystem.IsBrowser()` возвращает `true`.
 - JavaScript Interop в обе стороны: C# вызывает JavaScript через `[JSImport]`, JavaScript вызывает C# через `[JSExport]`; проверено изменение HTML DOM из C#.
 - Создание WebGL2 context, компиляция и связывание GLSL ES 3.00 shaders, создание vertex buffer и отрисовка треугольника.
-- Браузерный callback через `requestAnimationFrame` вызывает тестовый C# update и запускает WebGL-отрисовку. Это пока не вызов настоящего `GameLoop` из Browser Host.
+- Браузерный `requestAnimationFrame` вызывает C# export BrowserProbe; export передаёт delta в `BrowserGameHost.Frame()`, а Host — активной `BrowserGameHostSession` и настоящему `GameLoop`.
+- `BrowserGameHost` создаёт `EngineRuntime`, получает пользовательский `EngineGame` через фабрику и инициализирует игровой цикл. Проверен жизненный цикл `Initialize`, повторяющиеся `Update`/`FixedUpdate` и `Shutdown`.
+- `GameLoop` работает в browser-wasm без блокирующего C#-цикла: планирование кадров выполняет браузер через RAF. `Update(Duration)` получает delta из JavaScript.
 - DOM keyboard events доставляются в C#; получение событий клавиатуры подтверждено выводом в консоль.
 - `Engine.Core.dll`: вызовы `Duration` и `Vector2` выполняются в WASM.
 - `Engine.Core.GameLoop`: вручную проверен полный жизненный цикл `Initialize`, `Update`, `FixedUpdate`, `Render`, `Shutdown`.
@@ -31,9 +33,9 @@ BrowserProbe подключает собранные DLL VibeEngine2 через 
 
 ### Не входит в подтверждённый объём
 
-- Интеграция `EngineRuntime` и `EngineGame` в Browser Host; проверка полного графа зависимостей Runtime.
-- Вызов настоящего `GameLoop` из `requestAnimationFrame` и полный жизненный цикл Browser Host.
-- Реализация `IGraphicsDevice`, общих Graphics-контрактов и Render Graph поверх WebGL2. Текущая отрисовка выполняется напрямую из JavaScript и не является WebGL backend VibeEngine2.
+- Полный runtime dependency graph для всех опциональных сервисов и tooling-сценариев; подтверждена только конфигурация Runtime, используемая текущим Browser Host без Graphics, Content, Camera и Audio.
+- Реализация `IGraphicsDevice`, общих Graphics-контрактов и Render Graph поверх WebGL2. Текущий WebGL2 triangle probe выполняется напрямую из JavaScript и не является WebGL backend VibeEngine2.
+- Вызов `Shutdown` именно при фактическом закрытии/выгрузке вкладки не проверялся отдельно; BrowserProbe содержит best-effort обработчик `pagehide`.
 - Подключение DOM events к существующим Input interfaces и Action Map; полноценное состояние ввода, focus/blur, Pointer Lock, Gamepad, touch и IME.
 - Browser Content, Audio, BuildTools, trimming/AOT, параллельное выполнение Jobs и публикация реального игрового проекта.
 
@@ -82,8 +84,8 @@ BrowserProbe подключает собранные DLL VibeEngine2 через 
 
 - `GameLoop` уже предоставляет отдельные операции `Initialize()`, `Update(Duration)`, `Render()` и `Shutdown()`. Это подходящая основа для покадрового вызова из браузера.
 - Desktop Host передаёт цикл в `window.Run(gameLoop)`, то есть жизненный цикл окна управляет выполнением цикла.
-- Браузерный Host не должен запускать блокирующий бесконечный цикл. Вызовы должны планироваться браузером через `requestAnimationFrame`; в каждом callback Host вычисляет delta и вызывает Update/Render.
-- Нужно отдельно определить поведение при скрытии вкладки, паузе, потере фокуса, изменении размера Canvas, закрытии страницы и ошибке инициализации.
+- Браузерный Host не запускает блокирующий бесконечный цикл. Браузер планирует вызовы через `requestAnimationFrame`; JavaScript вычисляет delta и передаёт её через C# export в активную BrowserGameHostSession.
+- Минимальный путь `EngineGame` и `GameLoop` через RAF проверен. Обработка скрытия вкладки, паузы, потери фокуса, resize Canvas, WebGL context loss и диагностика ошибок остаются отдельными задачами.
 - Существующий `EngineGame` обновляет Input, Runtime и рендерит зарегистрированные общие системы. Его контракт следует сохранить; платформенные различия должны находиться ниже уровня игрового класса.
 
 ### 3.3. Graphics
@@ -169,21 +171,21 @@ WebGPU оставить возможным будущим backend-ом. Его �
 
 ### Задачи
 
-1.1. [ ] Спроектировать Browser Host как отдельную платформенную композицию. Не реализовывать браузер через `IPlatformWindow`, если его оконная семантика не соответствует Canvas и browser lifecycle.
+1.1. [x] Спроектировать и создать отдельный `Engine.Hosting.Browser` с собственной композицией Runtime и сессией. Browser Host не использует `IPlatformWindow` и не зависит от Desktop Host.
 
-1.2. [~] Подключить HTML/JavaScript host, Canvas и получение WebGL2 context. Определить точку входа и передачу управления между JS и .NET WASM. **Подтверждена технологическая часть** в standalone BrowserProbe; Browser Host VibeEngine2 ещё не создан.
+1.2. [x] Подключить HTML/JavaScript host, Canvas, WASM bootstrap и получение WebGL2 context. Проверена передача управления между JavaScript и .NET WASM через `[JSImport]`/`[JSExport]`.
 
-1.3. [~] Реализовать покадровое управление через `requestAnimationFrame`: initialize один раз; на каждом кадре вычислять delta, вызывать `GameLoop.Update(Duration)` и `GameLoop.Render()`; корректно завершать игру при ошибке/закрытии. **Подтверждено частично:** browser callback вызывает тестовый C# update и WebGL render; настоящий `GameLoop` отдельно проверен в WASM вручную (включая Initialize/Update/FixedUpdate/Render/Shutdown), но ещё не подключён к `requestAnimationFrame`.
+1.3. [x] Реализовать покадровое управление через `requestAnimationFrame`: JavaScript вычисляет delta, C# export вызывает `BrowserGameHost.Frame`, сессия передаёт delta в `GameLoop.Update(Duration)`, затем выполняется `GameLoop.Render()`. Ручной `Frame()` и непрерывный RAF-путь проверены в browser-wasm. Обработчик `pagehide` вызывает остановку цикла и best-effort `Shutdown`; фактическое выполнение callback при закрытии вкладки отдельно не инспектировалось.
 
-1.4. [ ] Использовать общую модель `EngineGame` и `EngineRuntime`. В прототипе игровые классы не должны содержать browser-specific ветвлений.
+1.4. [x] Подключить общую модель `EngineGame` и `EngineRuntime` без browser-specific ветвлений в игровом классе. Проверены создание Runtime, фабрика игры, `Initialize`, `Update`, `FixedUpdate` и `Shutdown` в browser-wasm. Подтверждена только минимальная конфигурация Runtime без Graphics, Content, Camera и Audio services.
 
-1.5. [~] Реализовать минимальный WebGL2 backend, достаточный для очистки Canvas и вывода простого примитива из игрового кода. Проверить компиляцию и связывание GLSL ES 3.00. **Подтверждён низкоуровневый WebGL2-путь** в JavaScript (context, shaders, buffer, draw); реализация backend-а под общие Graphics-контракты не начата.
+1.5. [~] Реализовать минимальный WebGL2 backend, достаточный для очистки Canvas и вывода простого примитива из игрового кода. Низкоуровневые context, shaders, buffer и draw проверены напрямую из JavaScript; подключение к `IGraphicsDevice` и общим Graphics-контрактам ещё не начато.
 
-1.6. [ ] Определить жизненный цикл Canvas: размер CSS и drawing buffer, resize, device pixel ratio, visibility change, потеря и восстановление WebGL context. Для первого прототипа допустимо корректно завершаться с диагностикой при потере контекста, если восстановление ещё не реализовано.
+1.6. [~] Определить жизненный цикл Canvas. Canvas и WebGL2 context используются в probe; CSS/drawing buffer sizing, resize, device pixel ratio, visibility change и WebGL context loss/recovery ещё не реализованы.
 
 1.7. [ ] Измерить стоимость JS interop и проверить отсутствие чрезмерного количества переходов на кадр.
 
-**Критерий завершения:** существующий класс игры на базе `EngineGame` запускается в браузере через Browser Host и рисует кадр на Canvas/WebGL2; desktop Host и desktop запуск не затронуты.
+**Критерий завершения этапа 1:** обычный класс на базе `EngineGame` запускается через Browser Host и RAF в browser-wasm. Для завершения вертикального графического прототипа дополнительно требуется отрисовка из игрового кода через общий `IGraphicsDevice`/Graphics API на Canvas/WebGL2; desktop Host и desktop запуск не затронуты.
 
 ## Этап 2. Полноценная основа WebGL2 backend
 
@@ -321,15 +323,15 @@ WebGPU оставить возможным будущим backend-ом. Его �
 
 ## 6. Первый вертикальный прототип
 
-Первый прототип намеренно ограничен. Его задача — проверить архитектурный путь, а не реализовать весь движок. **Текущий BrowserProbe не является этим вертикальным прототипом:** он не подключает сборки VibeEngine2, настоящий `GameLoop`, `EngineGame`, общие Graphics-контракты или Render Graph. Он подтверждает только нижележащие технологии, перечисленные в контрольной точке выше.
+Первый прототип намеренно ограничен. Его задача — проверить архитектурный путь, а не реализовать весь движок. **Текущий BrowserProbe подтвердил часть вертикального прототипа:** он подключает сборки VibeEngine2, запускает `EngineRuntime` и `EngineGame` через Browser Host, а настоящий `GameLoop` получает кадры от `requestAnimationFrame`. Однако игровой рендеринг ещё не проходит через общие Graphics-контракты или Render Graph; WebGL2 triangle draw остаётся отдельным JavaScript probe.
 
 **Включает:**
 - текущую игровую логику на C# и минимальную общую библиотеку;
 - Browser Host;
 - .NET WebAssembly runtime;
 - HTML Canvas и WebGL2;
-- browser-driven frame loop через `requestAnimationFrame`;
-- минимальный WebGL2 graphics device;
+- browser-driven frame loop через `requestAnimationFrame` и Browser Host;
+- минимальный WebGL2 graphics device, подключённый к общему `IGraphicsDevice`;
 - очистку Canvas и вывод простого примитива;
 - статическую публикацию и запуск через локальный HTTP server.
 

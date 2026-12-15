@@ -404,4 +404,18 @@ public sealed class WebGLTextureManager :
                 errors);
         }
     }
+
+    internal JSObject GetNativeTexture(TextureHandle texture)
+    {
+        ThrowIfDisposed();
+
+        if (!texture.IsValid ||
+            !_textures.TryGetValue(texture, out var entry))
+        {
+            throw new KeyNotFoundException(
+                $"Texture '{texture.Value}' does not exist.");
+        }
+
+        return entry.NativeTexture;
+    }
 }

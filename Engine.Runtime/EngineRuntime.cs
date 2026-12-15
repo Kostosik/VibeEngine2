@@ -317,6 +317,12 @@ Services.Graphics;
                     "Cannot access particles after runtime shutdown.");
             }
 
+            if (!Services.HasRenderingServices)
+            {
+                throw new InvalidOperationException(
+                    "Particle runtime requires configured graphics, content, and camera services.");
+            }
+
             return _particleRuntime ??=
                 new ParticleRuntime(
                     EcsWorld,
@@ -485,19 +491,23 @@ Services.Graphics;
         _rebuildEngineCommand?.DrainOutput(Console);
 
         UpdateAudio(context.Time.Delta.TotalSeconds);
-        if (_particleRuntime is null &&
-            HasParticleEffectComponents())
-        {
-            _particleRuntime = new ParticleRuntime(
-                EcsWorld,
-                Services.Graphics,
-                Services.Content,
-                Services.Camera,
-                GetTextureResources());
-        }
 
-        _particleRuntime?.Update(
-            (float)context.Time.Delta.TotalSeconds);
+        if (Services.HasRenderingServices)
+        {
+            if (_particleRuntime is null &&
+                HasParticleEffectComponents())
+            {
+                _particleRuntime = new ParticleRuntime(
+                    EcsWorld,
+                    Services.Graphics,
+                    Services.Content,
+                    Services.Camera,
+                    GetTextureResources());
+            }
+
+            _particleRuntime?.Update(
+                (float)context.Time.Delta.TotalSeconds);
+        }
     }
 
     public void FixedUpdate(
@@ -512,6 +522,11 @@ Services.Graphics;
     internal void RenderTilemaps()
     {
         EnsureNotDisposed();
+
+        if (!Services.HasRenderingServices)
+        {
+            return;
+        }
 
         var enumerator = EcsWorld
             .Query<TilemapComponent, WorldTransform2D>()
@@ -535,6 +550,11 @@ Services.Graphics;
     internal void RenderSprites()
     {
         EnsureNotDisposed();
+
+        if (!Services.HasRenderingServices)
+        {
+            return;
+        }
 
         var enumerator =
             EcsWorld
@@ -560,6 +580,11 @@ Services.Graphics;
     internal void RenderParticles()
     {
         EnsureNotDisposed();
+
+        if (!Services.HasRenderingServices)
+        {
+            return;
+        }
 
         _particleRuntime?.Render();
     }
@@ -624,6 +649,11 @@ Services.Graphics;
 
     private void UpdateAudio(double deltaSeconds)
     {
+        if (!Services.HasAudio)
+        {
+            return;
+        }
+
         if (_audioEcsSystem is null && !HasAudioComponents())
         {
             return;

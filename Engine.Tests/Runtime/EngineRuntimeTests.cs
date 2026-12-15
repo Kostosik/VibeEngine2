@@ -1,4 +1,5 @@
 ﻿using Engine.Audio;
+using Engine.Audio.Components;
 using Engine.Camera;
 using Engine.Content;
 using Engine.Content.Assets;
@@ -16,6 +17,7 @@ using Engine.Graphics.Rendering;
 using Engine.Graphics.Rendering.RenderGraph;
 using Engine.Graphics.Resources;
 using Engine.Input;
+using Engine.Particles;
 using Engine.Physics;
 using Engine.Runtime;
 using Engine.Scripting;
@@ -28,6 +30,62 @@ namespace Engine.Tests.Runtime;
 
 public sealed class EngineRuntimeTests
 {
+    [Fact]
+    public void EmptyServices_ExposeHeadlessCapabilities()
+    {
+        var services = new EngineRuntimeServices();
+
+        Assert.False(services.HasGraphics);
+        Assert.False(services.HasInput);
+        Assert.False(services.HasCamera);
+        Assert.False(services.HasAudio);
+        Assert.False(services.HasContent);
+        Assert.False(services.HasRenderingServices);
+        Assert.NotNull(services.InputActions);
+
+        Assert.Throws<InvalidOperationException>(
+            () => _ = services.Graphics);
+
+        Assert.Throws<InvalidOperationException>(
+            () => _ = services.Audio);
+    }
+
+    [Fact]
+    public void ConfiguredServices_ExposeRenderingCapabilities()
+    {
+        using var runtime = CreateRuntime();
+
+        Assert.True(runtime.Services.HasRenderingServices);
+    }
+
+    [Fact]
+    public void HeadlessRuntime_Update_SkipsUnavailableClientSystems()
+    {
+        using var runtime =
+            new EngineRuntime(
+                new EngineRuntimeOptions
+                {
+                    ToolingEnabled = false
+                });
+
+        var entity = runtime.EcsWorld.CreateEntity();
+
+        runtime.EcsWorld.Add(
+            entity,
+            new AudioSourceComponent());
+
+        runtime.EcsWorld.Add(
+            entity,
+            new AudioListenerComponent());
+
+        runtime.EcsWorld.Add(
+            entity,
+            new ParticleEffectComponent());
+
+        runtime.Initialize();
+
+        runtime.Update(default);
+    }
 
     [Fact]
     public void Profiling_IsDisabledUntilExplicitlyStarted()

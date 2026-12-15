@@ -122,7 +122,10 @@ public abstract class EngineGame : Application
     {
         EnsureActive();
 
-        Runtime.Services.Input.Update();
+        if (Runtime.Services.HasInput)
+        {
+            Runtime.Services.Input.Update();
+        }
 
         OnUpdate(time);
 
@@ -143,6 +146,11 @@ public abstract class EngineGame : Application
     public sealed override void Render(double interpolationAlpha)
     {
         EnsureActive();
+
+        if (!Runtime.Services.HasRenderingServices)
+        {
+            return;
+        }
 
         OnRender(interpolationAlpha);
 

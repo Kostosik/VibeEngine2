@@ -1,5 +1,4 @@
-﻿
-using Engine.Core.Events;
+﻿using Engine.Core.Events;
 using Engine.Core.Math;
 using Engine.Core.Systems;
 using Engine.Core.Time;
@@ -10,6 +9,25 @@ namespace Engine.Tests.Runtime;
 
 public sealed class EngineGameLifecycleTests
 {
+    [Fact]
+    public void HeadlessGame_UpdatesWithoutInputAndSkipsRender()
+    {
+        using var runtime = CreateRuntime();
+        var game = new HeadlessExecutionProbeGame(runtime);
+
+        game.Initialize();
+
+        game.Update(default);
+        game.FixedUpdate(CreateSimulationTime(1));
+        game.Render(0.0);
+
+        Assert.Equal(1, game.UpdateCount);
+        Assert.Equal(1, game.FixedUpdateCount);
+        Assert.Equal(0, game.RenderCount);
+
+        game.Shutdown();
+    }
+
     [Fact]
     public void Shutdown_WhenOnShutdownThrowsStillShutsDownRuntime()
     {
@@ -337,6 +355,35 @@ public sealed class EngineGameLifecycleTests
         protected override void OnShutdown()
         {
             ShutdownCount++;
+        }
+    }
+
+    private sealed class HeadlessExecutionProbeGame : EngineGame
+    {
+        public int UpdateCount { get; private set; }
+
+        public int FixedUpdateCount { get; private set; }
+
+        public int RenderCount { get; private set; }
+
+        public HeadlessExecutionProbeGame(EngineRuntime runtime)
+            : base(runtime)
+        {
+        }
+
+        protected override void OnUpdate(TimeSnapshot time)
+        {
+            UpdateCount++;
+        }
+
+        protected override void OnFixedUpdate(SimulationTime time)
+        {
+            FixedUpdateCount++;
+        }
+
+        protected override void OnRender(double interpolationAlpha)
+        {
+            RenderCount++;
         }
     }
 

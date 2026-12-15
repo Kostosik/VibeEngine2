@@ -26,8 +26,7 @@ public sealed class EngineRuntimeServices
         _camera = camera;
         _audio = audio;
         _content = content;
-
-        _inputActions = inputActions;
+        _inputActions = inputActions ?? new InputActionMap();
     }
 
     public IGraphicsDevice Graphics =>
@@ -66,7 +65,22 @@ public sealed class EngineRuntimeServices
     private readonly IAudioManager? _audio;
     private readonly IContentManager? _content;
     private readonly InputActionMap? _inputActions;
+
+    public bool HasGraphics => _graphics is not null;
+
+    public bool HasInput => _input is not null;
+
+    public bool HasCamera => _camera is not null;
+
+    public bool HasAudio => _audio is not null;
+
+    public bool HasContent => _content is not null;
+
+    public bool HasRenderingServices =>
+    HasGraphics && HasContent && HasCamera;
+
     public EngineRuntimeServices()
     {
+        _inputActions = new InputActionMap();
     }
 }

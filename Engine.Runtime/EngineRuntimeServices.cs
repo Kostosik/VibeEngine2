@@ -29,6 +29,16 @@ public sealed class EngineRuntimeServices
         _inputActions = inputActions ?? new InputActionMap();
     }
 
+    public EngineRuntimeServices(
+    IContentManager content,
+    InputActionMap? inputActions = null)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+
+        _content = content;
+        _inputActions = inputActions ?? new InputActionMap();
+    }
+
     public IGraphicsDevice Graphics =>
         _graphics
         ?? throw new InvalidOperationException(

@@ -37,6 +37,38 @@ public sealed class DedicatedServerHostTests
     }
 
     [Fact]
+    public async Task RunAsync_WhenInitializeAndShutdownFail_PreservesBothErrors()
+    {
+        var initializeException =
+            new InvalidOperationException("Initialize failed.");
+
+        var shutdownException =
+            new InvalidOperationException("Shutdown failed.");
+
+        var application = new FaultingApplication(
+            new InvalidOperationException("Update should not run."),
+            shutdownException,
+            initializeException);
+
+        var exception = await Assert.ThrowsAsync<AggregateException>(
+            () => DedicatedServerHost.RunAsync(
+                _ => application));
+
+        var errors = exception.Flatten().InnerExceptions;
+
+        Assert.Contains(
+            errors,
+            e => ReferenceEquals(e, initializeException));
+
+        Assert.Contains(
+            errors,
+            e => ReferenceEquals(e, shutdownException));
+
+        Assert.Equal(1, application.ShutdownCount);
+        Assert.Equal(1, application.DisposeCount);
+    }
+
+    [Fact]
     public async Task RunAsync_WhenUpdateAndShutdownFail_PreservesBothErrors()
     {
         var updateException =
@@ -75,21 +107,27 @@ public sealed class DedicatedServerHostTests
     {
         private readonly Exception _updateException;
         private readonly Exception _shutdownException;
-
+        private readonly Exception? _initializeException;
         public int ShutdownCount { get; private set; }
 
         public int DisposeCount { get; private set; }
 
         public FaultingApplication(
             Exception updateException,
-            Exception shutdownException)
+            Exception shutdownException,
+            Exception? initializeException = null)
         {
             _updateException = updateException;
             _shutdownException = shutdownException;
+            _initializeException = initializeException;
         }
 
         public void Initialize()
         {
+            if (_initializeException is not null)
+            {
+                throw _initializeException;
+            }
         }
 
         public void Update(TimeSnapshot time)

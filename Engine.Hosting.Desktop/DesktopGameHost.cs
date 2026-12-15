@@ -79,17 +79,14 @@ public static class DesktopGameHost
 
         var contentLoaders = new ContentLoaderRegistry();
 
+        contentLoaders.RegisterBuiltInLoaders();
+
+        // Только Desktop: загрузка графических ресурсов.
         contentLoaders.Register(
             new ImageTextureContentLoader());
 
-        contentLoaders.Register(
-            new JsonParticleEffectContentLoader());
-
-        contentLoaders.Register(
-    new JsonTileSetContentLoader());
-
-        contentLoaders.Register(
-            new JsonTilemapContentLoader());
+        options.ConfigureContentLoaders?.Invoke(
+            contentLoaders);
 
         options.ConfigureContentLoaders?.Invoke(
             contentLoaders);

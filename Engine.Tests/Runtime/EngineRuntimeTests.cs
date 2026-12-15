@@ -31,6 +31,33 @@ namespace Engine.Tests.Runtime;
 public sealed class EngineRuntimeTests
 {
     [Fact]
+    public void ContentOnlyServices_ExposeContentWithoutClientCapabilities()
+    {
+        using var content = new ContentManager(
+            new EmptyAssetSource(),
+            new EmptyContentCatalog(),
+            new ContentLoaderRegistry());
+
+        var services = new EngineRuntimeServices(content);
+
+        Assert.True(services.HasContent);
+        Assert.False(services.HasGraphics);
+        Assert.False(services.HasInput);
+        Assert.False(services.HasCamera);
+        Assert.False(services.HasAudio);
+        Assert.False(services.HasRenderingServices);
+
+        Assert.Same(content, services.Content);
+        Assert.NotNull(services.InputActions);
+
+        Assert.Throws<InvalidOperationException>(
+            () => _ = services.Graphics);
+
+        Assert.Throws<InvalidOperationException>(
+            () => _ = services.Audio);
+    }
+
+    [Fact]
     public void EmptyServices_ExposeHeadlessCapabilities()
     {
         var services = new EngineRuntimeServices();

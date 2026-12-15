@@ -1,5 +1,11 @@
-﻿using Engine.Core.Application;
+﻿using Engine.Content;
+using Engine.Content.Assets;
+using Engine.Content.Loading;
+using Engine.Core.Application;
+using Engine.Core.Assets;
+using Engine.Core.Time;
 using Engine.Runtime;
+using Engine.Serialization.Content;
 using System.Runtime.ExceptionServices;
 
 namespace Engine.Hosting.Server;
@@ -30,18 +36,56 @@ public static class DedicatedServerHost
                 nameof(options.UpdateInterval));
         }
 
+        if (options.MaximumFrameDelta <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options.MaximumFrameDelta));
+        }
+
+        if (options.MaximumFixedStepsPerUpdate <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options.MaximumFixedStepsPerUpdate));
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
 
-        var runtime = new EngineRuntime(
-            options.RuntimeOptions,
-            new EngineRuntimeServices());
+        var assetsDirectory = Path.GetFullPath(
+    options.AssetsDirectory
+    ?? Path.Combine(
+        AppContext.BaseDirectory,
+        "Assets"));
+
+        Directory.CreateDirectory(assetsDirectory);
+
+        var assetSource = new FileAssetSource(assetsDirectory);
+        var contentCatalog = new FileContentCatalog(assetsDirectory);
+        var contentLoaders = new ContentLoaderRegistry();
+
+        // Загрузчики данных, которым не требуется графическое устройство.
+        contentLoaders.RegisterBuiltInLoaders();
+
+        options.ConfigureContentLoaders?.Invoke(
+            contentLoaders);
+
+        // Регистрация загрузчиков конкретной игры.
+        options.ConfigureContentLoaders?.Invoke(contentLoaders);
+
+        var content = new ContentManager(
+            assetSource,
+            contentCatalog,
+            contentLoaders);
 
         HostedApplication? hostedApplication = null;
         GameLoop? gameLoop = null;
         Exception? failure = null;
-
+        EngineRuntime? runtime = null;
         try
         {
+            runtime = new EngineRuntime(
+                options.RuntimeOptions,
+                new EngineRuntimeServices(content));
+
             var application = createApplication(runtime)
                 ?? throw new InvalidOperationException(
                     "The application factory returned null.");
@@ -50,7 +94,10 @@ public static class DedicatedServerHost
 
             gameLoop = new GameLoop(
                 hostedApplication,
-                runtime.SimulationRate);
+                runtime.SimulationRate,
+                new StopwatchClock(),
+                new Duration(options.MaximumFrameDelta),
+                options.MaximumFixedStepsPerUpdate);
 
             gameLoop.Initialize();
 
@@ -71,6 +118,16 @@ public static class DedicatedServerHost
         catch (Exception exception)
         {
             failure = exception;
+
+            // GameLoop.Initialize() подавляет исключение из Shutdown().
+            // Забираем его из HostedApplication, чтобы не потерять.
+            if (hostedApplication?.ShutdownException is { } shutdownException)
+            {
+                AddFailure(
+                    ref failure,
+                    shutdownException,
+                    "Server application initialization and shutdown both failed.");
+            }
         }
         finally
         {
@@ -104,16 +161,31 @@ public static class DedicatedServerHost
                 }
             }
 
+            if (runtime is not null)
+            {
+                try
+                {
+                    runtime.Dispose();
+                }
+                catch (Exception exception)
+                {
+                    AddFailure(
+                        ref failure,
+                        exception,
+                        "Server runtime cleanup failed.");
+                }
+            }
+
             try
             {
-                runtime.Dispose();
+                content.Dispose();
             }
             catch (Exception exception)
             {
                 AddFailure(
                     ref failure,
                     exception,
-                    "Server runtime cleanup failed.");
+                    "Server content cleanup failed.");
             }
         }
 
@@ -142,6 +214,7 @@ public static class DedicatedServerHost
         IApplication,
         IDisposable
     {
+        public Exception? ShutdownException { get; private set; }
         private readonly IApplication _inner;
         private bool _shutdown;
         private bool _disposed;
@@ -175,7 +248,15 @@ public static class DedicatedServerHost
 
             _shutdown = true;
 
-            _inner.Shutdown();
+            try
+            {
+                _inner.Shutdown();
+            }
+            catch (Exception exception)
+            {
+                ShutdownException = exception;
+                throw;
+            }
         }
 
         public void Dispose()

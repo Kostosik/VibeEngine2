@@ -28,6 +28,9 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
+      - name: Установка WebAssembly workload
+        run: dotnet workload install wasm-tools
+
       - name: Восстановление пакетов
         run: dotnet restore .\VibeEngine2.sln
 

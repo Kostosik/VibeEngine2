@@ -1,7 +1,7 @@
 # Engine.Runtime — API Reference
 
 **Статус:** актуализировано по исходникам ветки `master`  
-**Дата проверки:** 7 декабря 2026 года  
+**Дата проверки:** 15 декабря 2026 года  
 **Проект:** `Engine.Runtime/Engine.Runtime.csproj`  
 **Целевая платформа:** .NET 8
 
@@ -50,11 +50,23 @@ var options = new EngineRuntimeOptions
 };
 ~~~
 
-### 2.2. Два режима создания
+### 2.2. Конфигурации Runtime Services
 
-Runtime предоставляет два конструктора.
+`EngineRuntimeServices` поддерживает три конфигурации:
 
-**Headless Runtime:**
+| Конструктор | Доступные сервисы | Назначение |
+|---|---|---|
+| `new EngineRuntimeServices()` | Нет клиентских сервисов и Content | Headless Runtime без внешних устройств и Content |
+| `new EngineRuntimeServices(content, inputActions?)` | Только Content | Headless Runtime с загрузкой игровых ресурсов; используется Dedicated Server Host |
+| `new EngineRuntimeServices(graphics, input, camera, audio, content, inputActions?)` | Graphics, Input, Camera, Audio и Content | Полная конфигурация клиентского Runtime |
+
+`InputActionMap` создаётся по умолчанию во всех трёх конфигурациях. Переданная карта заменяет созданную по умолчанию. В headless- и server-конфигурациях она доступна как конфигурационные данные, но сама по себе не означает наличия устройства ввода и не устанавливает `HasInput = true`.
+
+Для отсутствующих сервисов соответствующие строгие свойства (`Graphics`, `Input`, `Camera`, `Audio`, `Content`) выбрасывают `InvalidOperationException`. Перед обращением к ним проверяйте capability-свойства `HasGraphics`, `HasInput`, `HasCamera`, `HasAudio` и `HasContent`.
+
+`HasRenderingServices` означает одновременное наличие Graphics, Content и Camera. Input и Audio не являются обязательными условиями для рендеринга.
+
+Конструктор `EngineRuntime(options)` создаёт пустой набор сервисов:
 
 ~~~csharp
 var runtime = new EngineRuntime(
@@ -64,32 +76,20 @@ var runtime = new EngineRuntime(
     });
 ~~~
 
-Этот конструктор создаёт пустой набор `EngineRuntimeServices`. Поэтому он подходит для сценариев, которым нужны ECS, Simulation, команды, события и системы, не обращающиеся к графике, вводу, камере, аудио или Content.
-
-Для этого конструктора обязательно `ToolingEnabled = false`. При включённых инструментах он выбрасывает `ArgumentException`, поскольку инструменты требуют графический сервис.
-
-**Runtime с сервисами приложения:**
+Для Content-only конфигурации передайте сервисы явно:
 
 ~~~csharp
-var services = new EngineRuntimeServices(
-    graphics,
-    input,
-    camera,
-    audio,
-    content,
-    inputActions);
-
 var runtime = new EngineRuntime(
-    new EngineRuntimeOptions(),
-    services);
+    new EngineRuntimeOptions
+    {
+        ToolingEnabled = false
+    },
+    new EngineRuntimeServices(content));
 ~~~
 
-Конструктор `EngineRuntimeServices` требует реализации графики, ввода, камеры, аудио и Content. Карта `InputActionMap` необязательна. Если она не передана, обращение к `Services.InputActions` выбросит `InvalidOperationException`.
+Этот вариант используется Dedicated Server Host. Обычное серверное приложение следует запускать через [Dedicated Server Hosting API](Hosting-Server.md), который самостоятельно создаёт Content Pipeline и управляет ресурсами.
 
-Когда `ToolingEnabled = true`, Runtime обращается к графическому сервису уже при создании. Следовательно, сервисы должны быть полностью настроены до вызова конструктора Runtime.
-
-> **Важно:** `EngineGame.Update` всегда вызывает `Runtime.Services.Input.Update()`. Поэтому для игры на базе `EngineGame` недостаточно одного headless-конструктора — нужен Runtime с настроенным сервисом ввода. Headless-режим предназначен для прямого использования Runtime без этого игрового адаптера.
-
+Одноаргументный конструктор `EngineRuntime(options)` требует `ToolingEnabled = false`; при включённых инструментах он выбрасывает `ArgumentException`. Конструктор с явным `EngineRuntimeServices` допускает инструменты только при наличии необходимых клиентских сервисов. При `ToolingEnabled = true` Runtime обращается к Graphics уже во время создания.
 ---
 
 ## 3. Состав Runtime
@@ -174,8 +174,8 @@ protected override void ConfigureRuntime()
 
 1. `Simulation.Update`: системы фазы Update, затем диспетчеризацию ожидающих событий;
 2. обработку вывода команды пересборки движка, если инструменты включены;
-3. обновление ECS audio system при наличии audio-компонентов;
-4. обновление ParticleRuntime, если он был создан или в ECS появились particle-компоненты.
+3. обновление ECS audio system только при наличии Audio-сервиса и audio-компонентов;
+4. обновление ParticleRuntime только при наличии Rendering Services. Если Runtime ещё не создал ParticleRuntime, он создаётся при обнаружении particle-компонентов.
 
 ### 5.3. FixedUpdate
 
@@ -246,16 +246,16 @@ public sealed class MyGame : EngineGame
 }
 ~~~
 
-Публичное свойство `Runtime` предоставляет связанный Runtime. Защищённое свойство `InputActions` возвращает карту действий из `Runtime.Services.InputActions`; оно доступно только если карта была настроена.
+Публичное свойство `Runtime` предоставляет связанный Runtime. Защищённое свойство `InputActions` возвращает карту действий из `Runtime.Services.InputActions`. Карта создаётся всеми конструкторами `EngineRuntimeServices`, поэтому она доступна и в headless-конфигурации. Наличие карты не означает, что настроен физический Input-сервис.
 
 ### 6.1. Точный порядок хуков
 
 | Этап | Последовательность |
 |---|---|
 | Initialize | `ConfigureRuntime` → `Runtime.Initialize` → `OnInitialize` |
-| Update | `Runtime.Services.Input.Update` → `OnUpdate` → `Runtime.Update` |
+| Update | Если `Runtime.Services.HasInput`: `Input.Update`; затем `OnUpdate` → `Runtime.Update` |
 | FixedUpdate | `OnFixedUpdate` → `Runtime.FixedUpdate` |
-| Render | `OnRender` → встроенная отрисовка tilemaps → sprites → particles |
+| Render | При наличии `HasRenderingServices`: `OnRender` → встроенная отрисовка tilemaps → sprites → particles. Иначе весь Render пропускается. |
 | Shutdown | `OnShutdown` → `Runtime.Shutdown` |
 
 Методы жизненного цикла, объявленные в `EngineGame`, запечатаны (`sealed override`). Расширять поведение следует через защищённые хуки, а не через переопределение методов `Initialize`, `Update`, `FixedUpdate`, `Render` или `Shutdown`.
@@ -263,7 +263,7 @@ public sealed class MyGame : EngineGame
 ### 6.2. Ошибки и повторные вызовы
 
 - Повторный `Initialize()` запрещён.
-- Игровые Update/FixedUpdate/Render до успешной инициализации или после остановки завершаются `InvalidOperationException`.
+- Игровые Update/FixedUpdate/Render до успешной инициализации или после остановки завершаются `InvalidOperationException`. После проверки состояния `EngineGame.Update` обновляет Input только при `HasInput`; `EngineGame.Render` полностью пропускает отрисовку при отсутствии `HasRenderingServices`.
 - Если ConfigureRuntime или OnInitialize завершается ошибкой, EngineGame вызывает OnShutdown, пытается остановить Runtime и повторно выбрасывает исходную ошибку.
 - При Shutdown пользовательский OnShutdown вызывается до остановки Runtime. Даже если пользовательская очистка завершается ошибкой, Runtime всё равно получает попытку Shutdown.
 - Повторный Shutdown после завершения или неудачной инициализации не повторяет пользовательскую очистку.
@@ -302,10 +302,11 @@ scenes.Start(new MainMenuScene());
 |---|---|
 | Игра использует стандартные Runtime hooks, Input и встроенный ECS rendering | Наследоваться от `EngineGame` |
 | Приложение имеет собственный жизненный цикл и само решает, когда обновлять Simulation | Реализовать `IApplication` и управлять Runtime вручную |
-| Нужны ECS/Simulation без графики и сервисов Host | Создать headless Runtime с `ToolingEnabled = false` |
+| Нужны ECS/Simulation без графики и сервисов Host | Создать Runtime с пустыми Services и `ToolingEnabled = false` |
+| Нужны ECS/Simulation и Content без клиентских устройств | Использовать Content-only Services или [Dedicated Server Host](Hosting-Server.md) |
 | Нужны переходы между сценами | Подключить `SceneManager<TContext>` явно |
 | Нужен retained-mode UI | Создать `UiSystem` и явно обновлять/отрисовывать его из приложения |
 
 `Engine.UI` — отдельная подсистема. Runtime не создаёт `UiSystem`, не управляет его layout/input/render lifecycle и не освобождает UI assets автоматически. Интеграция описана в [Engine.UI API](UI.md).
 
-Core-контракты `IApplication`, `GameLoop`, Scheduler и Simulation описаны в [Core API](Core.md). Стандартная desktop-композиция и способы запуска представлены в [Desktop Hosting API](Hosting-Desktop.md).
+Core-контракты `IApplication`, `GameLoop`, Scheduler и Simulation описаны в [Core API](Core.md). Стандартная desktop-композиция представлена в [Desktop Hosting API](Hosting-Desktop.md), а запуск headless-приложения с Content Pipeline — в [Dedicated Server Hosting API](Hosting-Server.md).

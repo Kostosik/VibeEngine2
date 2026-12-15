@@ -112,6 +112,8 @@
 
 1.5. Зафиксировать, какие гарантии предоставляет транспорт, а какие требуют прикладного ответа/подтверждения.
 
+1.6. Зафиксировать независимый от provider transport connection lifecycle: исходящий Connect начинает Connecting, подтверждение/отказ приходит асинхронно, входящее соединение считается принятым только после transport-level establishment. Состояния transport не смешивать с protocol admission и Game Session membership. См. [NETWORK_CONNECTION_LIFECYCLE.md](NETWORK_CONNECTION_LIFECYCLE.md).
+
 **Критерий завершения:** выбран transport/security подход либо сформулирован проверяемый прототип для выбора; требования к протоколу и границы гарантий документированы. Не реализовывать собственные криптографические примитивы.
 
 ## Этап 2. Peer Protocol Lifecycle и Admission
@@ -366,12 +368,14 @@
 
 ## 8. Текущий следующий шаг
 
-**Этап 1.1 — предварительная оценка transport stack документирована.**
+**Этап 1.1 — оценка transport stack завершена на уровне документации.** Предварительный кандидат — LiteNetLib, но он не становится обязательной зависимостью и ещё не прошёл интеграционный прототип.
 
-Результат находится в [NETWORK_TRANSPORT_EVALUATION.md](architecture/NETWORK_TRANSPORT_EVALUATION.md).
+**Transport connection lifecycle спроектирован** в [NETWORK_CONNECTION_LIFECYCLE.md](NETWORK_CONNECTION_LIFECYCLE.md). Ключевые решения:
+- Connect() начинает попытку и возвращает ConnectionId в состоянии Connecting;
+- исходящий успех или отказ доставляется асинхронным transport result;
+- входящее соединение публикуется только после transport-level establishment;
+- NetworkConnectionState описывает только transport, а protocol admission и Game Session membership существуют отдельно;
+- lifecycle events обрабатываются через NetworkSession.Update();
+- provider-specific types остаются внутри адаптера.
 
-Предварительная рекомендация — проверить LiteNetLib как optional UDP backend через отдельный adapter project. Это не финальный выбор и не разрешение добавлять зависимость в базовый Engine.Networking.
-
-Ключевое интеграционное ограничение: текущий NetworkSession.Connect() немедленно переводит соединение в Connected, тогда как выбранный кандидат подтверждает подключение асинхронно. Перед созданием adapter необходимо согласовать lifecycle Connecting/Connected/Rejected/Disconnected и разделить transport connection от protocol admission.
-
-**Следующий шаг:** минимальный adapter spike для проверки совместимости INetworkTransport и lifecycle, после чего принять решение о транспортной основе. Security stack остаётся отдельным обязательным решением для публичного multiplayer.
+**Следующий шаг:** подготовить и согласовать конкретный API design для transport connect result / connection failure, затем реализовать lifecycle сначала на Loopback и текущем UDP. После проверки общего контракта выполнить LiteNetLib adapter spike. Не подключать сторонний пакет до готовности provider-neutral контракта.

@@ -11,29 +11,37 @@ public sealed class WebGLGraphicsDeviceContext :
 {
     private JSObject? _context;
     private bool _disposed;
-
+    private WebGLContextApi? _api;
     public GraphicsBackendKind Backend =>
         GraphicsBackendKind.WebGL2;
 
     internal JSObject Handle =>
         _context ?? throw new ObjectDisposedException(
             nameof(WebGLGraphicsDeviceContext));
-
+    internal WebGLContextApi Api =>
+    _api ?? throw new ObjectDisposedException(
+        nameof(WebGLGraphicsDeviceContext));
     private WebGLGraphicsDeviceContext(JSObject context)
     {
         ArgumentNullException.ThrowIfNull(context);
 
         _context = context;
+        _api = new WebGLContextApi(context);
     }
 
-    public static WebGLGraphicsDeviceContext Create(
-        string canvasElementId)
+    public static async Task<WebGLGraphicsDeviceContext> CreateAsync(
+        string canvasElementId,
+        string moduleUrl,
+        CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(
-            canvasElementId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(canvasElementId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(moduleUrl);
 
-        var context = WebGLInterop.CreateContext(
-            canvasElementId);
+        await WebGLInterop.LoadModuleAsync(
+            moduleUrl,
+            cancellationToken);
+
+        var context = WebGLInterop.CreateContext(canvasElementId);
 
         return new WebGLGraphicsDeviceContext(context);
     }
@@ -46,7 +54,7 @@ public sealed class WebGLGraphicsDeviceContext :
         }
 
         _disposed = true;
-
+        _api = null;
         var context = _context;
         _context = null;
 

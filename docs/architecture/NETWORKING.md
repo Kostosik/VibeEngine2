@@ -372,7 +372,7 @@ MVP должен проверить не только передачу данн�
 
 1. Принять Server-Authoritative модель и явно разделить серверную роль и способ её размещения.
 2. Зафиксировать общую серверную композицию и различия Dedicated Server / Player-Hosted (Listen Server).
-3. Детализировать protocol lifecycle: handshake, admission, Client ID, disconnect и security requirements.
+3. Детализировать protocol lifecycle: handshake, admission, `NetworkClientId`, disconnect и security requirements.
 4. Определить server command ingress, включая ввод локального игрока-хоста, и правила применения команд по Tick.
 5. Определить минимальный replication lifecycle и момент применения snapshots на удалённом клиенте.
 6. Согласовать ownership network resources и границы Game Session.

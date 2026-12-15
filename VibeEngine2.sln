@@ -103,6 +103,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BuildTools.CLI", "BuildTool
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BuildTools.Core", "BuildTools\BuildTools.Core\BuildTools.Core.csproj", "{4584D5FA-4CDF-2324-3705-A4877C07F28E}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Engine.Hosting.Server", "Engine.Hosting.Server\Engine.Hosting.Server.csproj", "{E5B4B597-A0E0-4A7E-A0B5-DC7E81B57063}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -281,6 +283,10 @@ Global
 		{4584D5FA-4CDF-2324-3705-A4877C07F28E}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{4584D5FA-4CDF-2324-3705-A4877C07F28E}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{4584D5FA-4CDF-2324-3705-A4877C07F28E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E5B4B597-A0E0-4A7E-A0B5-DC7E81B57063}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E5B4B597-A0E0-4A7E-A0B5-DC7E81B57063}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E5B4B597-A0E0-4A7E-A0B5-DC7E81B57063}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E5B4B597-A0E0-4A7E-A0B5-DC7E81B57063}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

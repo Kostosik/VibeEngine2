@@ -221,12 +221,104 @@ Loopback, собственный UDP и сторонние адаптеры ре
 
 Эти решения могут уточняться при проектировании API, но их смысл должен сохраниться. Публичные имена и сигнатуры пока не утверждены.
 
-## 10. Следующий шаг
+## 10. Предлагаемая форма API
 
-После согласования этой модели:
-1. подготовить точечный API design для transport connection result и ConnectionFailed;
-2. реализовать lifecycle на текущем Loopback/custom UDP либо сначала на Loopback с сохранением поведения UDP как отдельного следующего шага;
-3. обновить targeted NetworkSession tests;
+Ниже — рекомендуемые имена и форма контракта для следующего этапа реализации. Это API design proposal, а не уже существующий код.
+
+### 10.1. Результат исходящей попытки
+
+В пространстве имён Engine.Networking.Transport:
+
+```csharp
+public enum NetworkTransportConnectStatus : byte
+{
+    Connected = 0,
+    Failed = 1
+}
+
+public readonly record struct NetworkTransportConnectResult(
+    ConnectionId Connection,
+    NetworkTransportConnectStatus Status,
+    NetworkConnectionFailureReason? FailureReason = null);
+```
+
+В Engine.Networking.Connections:
+
+```csharp
+public enum NetworkConnectionFailureReason : byte
+{
+    Refused = 0,
+    TimedOut = 1,
+    TransportError = 2,
+    Unknown = 255
+}
+```
+
+В INetworkTransport добавить:
+
+```csharp
+bool TryReceiveConnectResult(
+    out NetworkTransportConnectResult result);
+```
+
+Контракт:
+- Connect() возвращает ID сразу после начала локальной попытки;
+- Connected result публикуется только после подтверждения transport connection;
+- Failed result обязан содержать нормализованную FailureReason;
+- provider-specific enum/exception/peer objects не покидают adapter;
+- синхронные локальные ошибки начала попытки остаются исключениями;
+- попытки и результаты обрабатываются polling-вызовами, без блокирования вызывающего потока.
+
+### 10.2. NetworkSession и NetworkConnection
+
+Предлагаемые изменения:
+- NetworkSession.Connect() возвращает NetworkConnection в Connecting;
+- NetworkSession.Update() читает TryReceiveConnectResult и переводит состояние;
+- NetworkConnectionState получает терминальное значение Failed;
+- NetworkConnection хранит nullable FailureReason для неуспешной исходящей попытки;
+- NetworkSession публикует ConnectionFailed(NetworkConnection, NetworkConnectionFailureReason);
+- ConnectionConnected вызывается только для исходящего соединения после успешного результата;
+- ConnectionAccepted вызывается для входящего соединения, которое TryAccept вернул после transport-level establishment.
+
+Failed connection удаляется из активной коллекции Connections после terminal event, но ссылка, ранее возвращённая из Connect(), сохраняет состояние Failed и FailureReason.
+
+### 10.3. Локальная отмена и порядок обработки
+
+Disconnect() для Connecting отменяет pending attempt и переводит объект в Disconnected; это не ошибка подключения. Если после отмены транспорт всё же выдаст поздний Connected/Failed result, NetworkSession игнорирует его, поскольку ConnectionId больше не зарегистрирован как pending.
+
+В NetworkSession.Update() события должны обрабатываться в порядке, который сохраняет наблюдаемую последовательность:
+1. outbound connect results;
+2. inbound accepted connections;
+3. remote disconnects;
+4. packets.
+
+Packets разрешено публиковать только для зарегистрированных Connected connections. Все callbacks остаются в потоке вызывающего NetworkSession.Update().
+
+### 10.4. Реализация по существующим transport implementations
+
+- LoopbackTransport: Connect() может завершить внутреннее связывание сразу, но должен положить результат Connected в очередь. Клиентская NetworkSession увидит Connected при следующем Update().
+- UdpTransport: требуется двустороннее подтверждение установления соединения и конечный timeout. TryAccept публикует inbound peer только после transport-level establishment. Формат wire-handshake определяется отдельно и не должен диктоваться LiteNetLib.
+- ReliableNetworkTransport: передаёт connect results внутреннего транспорта наружу и не создаёт второй независимый handshake.
+- LiteNetLib adapter: преобразует события library в те же ConnectResult/Accept/Disconnect контракты.
+
+### 10.5. Минимальная целевая проверка
+
+1. Connect возвращает Connecting.
+2. До подтверждения Send возвращает false и ConnectionConnected не вызывается.
+3. Connected result во время Update вызывает ConnectionConnected один раз и разрешает Send.
+4. Failed result переводит объект в Failed, сохраняет причину и вызывает ConnectionFailed один раз.
+5. Connecting можно отменить; поздний результат игнорируется.
+6. Входящий TryAccept создаёт Connected connection, но не подразумевает protocol admission.
+7. Remote disconnect и Stop корректно завершают соответствующие connections.
+
+Это проверяет публичное наблюдаемое поведение без тестирования внутренних деталей очереди.
+
+## 11. Следующий шаг
+
+После принятия предложенной формы API:
+1. реализовать connect-result contract в INetworkTransport, LoopbackTransport, UdpTransport и ReliableNetworkTransport;
+2. обновить NetworkSession/NetworkConnection с Connecting/Connected/Failed и ConnectionFailed;
+3. обновить точечные NetworkSession и transport tests;
 4. проверить реальные UDP connect success/timeout semantics;
 5. затем выполнить LiteNetLib adapter spike поверх готового контракта.
 

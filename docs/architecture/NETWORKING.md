@@ -380,3 +380,12 @@ MVP должен проверить не только передачу данн�
 8. Сформировать этапы ROADMAP NET, критерии завершения и точечные тесты для каждого этапа.
 
 Дорожная карта создана в [ROADMAP_NET.md](../ROADMAP_NET.md). Она разбивает работу на этапы и оставляет открытые архитектурные решения контрольными точками перед реализацией зависимых API.
+
+
+## 13. Transport connection lifecycle и сторонние реализации
+
+Транспортная реализация подключается к Engine через собственный контракт и adapter. В частности, transport connection не означает, что peer уже прошёл protocol negotiation/admission или вступил в Game Session.
+
+Состояния NetworkConnection описывают только транспортный уровень. Исходящий Connect начинает попытку; подтверждённый успех и отказ должны быть отражены асинхронно. Входящее соединение передаётся NetworkSession после установления transport connection. Пользовательские lifecycle events обрабатываются через polling point NetworkSession.Update(), а типы конкретного provider не выходят за пределы adapter.
+
+Подробная целевая модель, переходы состояний, требования к INetworkTransport и проверки зафиксированы в [NETWORK_CONNECTION_LIFECYCLE.md](NETWORK_CONNECTION_LIFECYCLE.md).

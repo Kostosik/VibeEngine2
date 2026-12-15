@@ -28,6 +28,8 @@ public sealed class LoopbackTransport :
         PeerConnection> _peers =
         new();
 
+    private readonly Queue<NetworkTransportConnectResult> _connectResults = new();
+
     private readonly Queue<PendingAccept> _accepts =
         new();
 
@@ -166,6 +168,11 @@ public sealed class LoopbackTransport :
             var remoteConnection =
                 new ConnectionId(
                     remoteTransport._nextConnectionId++);
+
+            _connectResults.Enqueue(
+                new NetworkTransportConnectResult(
+                    localConnection,
+                    NetworkTransportConnectStatus.Connected));
 
             _incoming.Add(
                 localConnection,

@@ -17,6 +17,9 @@ public interface INetworkTransport :
     ConnectionId Connect(
         NetworkEndpoint endpoint);
 
+    bool TryReceiveConnectResult(
+    out NetworkTransportConnectResult result);
+
     bool TryAccept(
         out ConnectionId connection,
         out NetworkEndpoint remoteEndpoint);

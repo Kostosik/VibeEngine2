@@ -3,9 +3,10 @@ using Engine.Graphics.Rendering;
 using Engine.Graphics.Resources;
 using Engine.Graphics.WebGL.Resources;
 using Engine.Graphics2D.Commands;
+using System.Runtime.Versioning;
 
 namespace Engine.Graphics.WebGL.Rendering;
-
+[SupportedOSPlatform("browser")]
 internal sealed class WebGLRenderCommandDispatcher : IDisposable
 {
     private readonly WebGLTextureRenderer _textureRenderer;

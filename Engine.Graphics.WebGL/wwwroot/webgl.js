@@ -1349,30 +1349,59 @@ export function drawTextureBatch(
         gl.ACTIVE_TEXTURE);
 
     let previousTexture = null;
+    let previousSampler = null;
+
+    let textureCaptured = false;
+    let samplerCaptured = false;
 
     try {
         gl.activeTexture(gl.TEXTURE0);
-        const previousSampler = gl.getParameter(
-            gl.SAMPLER_BINDING);
+
         previousTexture = gl.getParameter(
             gl.TEXTURE_BINDING_2D);
+
+        textureCaptured = true;
+
+        previousSampler = gl.getParameter(
+            gl.SAMPLER_BINDING);
+
+        samplerCaptured = true;
 
         gl.bindVertexArray(vertexArray);
         gl.bindTexture(gl.TEXTURE_2D, texture);
         gl.bindSampler(0, null);
+
         gl.drawArrays(
             gl.TRIANGLES,
             0,
             vertexCount);
     }
     finally {
-        gl.bindVertexArray(previousVertexArray);
+        try {
+            gl.bindVertexArray(previousVertexArray);
+        }
+        finally {
+            try {
+                gl.activeTexture(gl.TEXTURE0);
 
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(
-            gl.TEXTURE_2D,
-            previousTexture);
-        gl.bindSampler(0, previousSampler);
-        gl.activeTexture(previousActiveTexture);
+                try {
+                    if (textureCaptured) {
+                        gl.bindTexture(
+                            gl.TEXTURE_2D,
+                            previousTexture);
+                    }
+                }
+                finally {
+                    if (samplerCaptured) {
+                        gl.bindSampler(
+                            0,
+                            previousSampler);
+                    }
+                }
+            }
+            finally {
+                gl.activeTexture(previousActiveTexture);
+            }
+        }
     }
 }

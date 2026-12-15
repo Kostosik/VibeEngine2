@@ -86,7 +86,8 @@ public sealed class WebGLGraphicsDevice : IGraphicsDevice
         WebGLFullscreenRenderer? fullscreenRenderer = null;
         WebGLRenderPassExecutor? passExecutor = null;
         RenderGraphExecutor? graphExecutor = null;
-
+        WebGLTextureRenderer? textureRenderer = null;
+        WebGLRenderCommandDispatcher? dispatcher = null;
         try
         {
             textures = new WebGLTextureManager(context);
@@ -103,13 +104,13 @@ public sealed class WebGLGraphicsDevice : IGraphicsDevice
                 context,
                 textures);
 
-            var textureRenderer = new WebGLTextureRenderer(
+            textureRenderer = new WebGLTextureRenderer(
                 context,
                 textures,
                 buffers,
                 camera);
 
-            var dispatcher = new WebGLRenderCommandDispatcher(
+            dispatcher = new WebGLRenderCommandDispatcher(
                 textureRenderer,
                 textures,
                 renderTargets);
@@ -165,10 +166,18 @@ public sealed class WebGLGraphicsDevice : IGraphicsDevice
         }
         catch
         {
-            // Освобождаем только созданные ресурсы.
-            // Контекст принадлежит вызывающей стороне.
             TryDispose(graphExecutor);
             TryDispose(passExecutor);
+
+            if (dispatcher is not null)
+            {
+                TryDispose(dispatcher);
+            }
+            else
+            {
+                TryDispose(textureRenderer);
+            }
+
             TryDispose(fullscreenRenderer);
             TryDispose(renderTargets);
             TryDispose(textures);
@@ -187,6 +196,13 @@ public sealed class WebGLGraphicsDevice : IGraphicsDevice
     }
 
     public void Submit(IRenderCommand command)
+    {
+        ThrowIfDisposed();
+
+        _renderQueue.Submit(command);
+    }
+
+    public void Submit(DrawWorldTextureData command)
     {
         ThrowIfDisposed();
 

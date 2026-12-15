@@ -207,15 +207,6 @@ export function observeCanvasResize(context) {
     }
 }
 
-export function getCanvasFramebufferWidth(context) {
-    return getGl(context).drawingBufferWidth;
-}
-
-export function getCanvasFramebufferHeight(context) {
-    return getGl(context).drawingBufferHeight;
-}
-
-
 export function takePendingCanvasResize(context) {
     const state = canvasResizeObservers.get(context);
 
@@ -296,23 +287,11 @@ export function getCanvasLogicalHeight(context) {
 }
 
 export function getCanvasFramebufferWidth(context) {
-    const canvas = context?.canvas;
-
-    if (!canvas) {
-        throw new Error("Canvas is unavailable.");
-    }
-
-    return canvas.width;
+    return getGl(context).drawingBufferWidth;
 }
 
 export function getCanvasFramebufferHeight(context) {
-    const canvas = context?.canvas;
-
-    if (!canvas) {
-        throw new Error("Canvas is unavailable.");
-    }
-
-    return canvas.height;
+    return getGl(context).drawingBufferHeight;
 }
 
 export function viewport(context, x, y, width, height) {

@@ -16,6 +16,7 @@
 		<ProjectReference Include="..\Engine.Input\Engine.Input.csproj" />
 		<ProjectReference Include="..\Engine.Platform\Engine.Platform.csproj" />
 		<ProjectReference Include="..\Engine.Runtime\Engine.Runtime.csproj" />
+		<ProjectReference Include="..\Engine.Serialization\Engine.Serialization.csproj" />
 	</ItemGroup>
 
 </Project>

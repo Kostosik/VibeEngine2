@@ -88,9 +88,6 @@ public static class DesktopGameHost
         options.ConfigureContentLoaders?.Invoke(
             contentLoaders);
 
-        options.ConfigureContentLoaders?.Invoke(
-            contentLoaders);
-
         using var content = new ContentManager(
             assetSource,
             contentCatalog,

@@ -65,9 +65,6 @@ public static class DedicatedServerHost
         // Загрузчики данных, которым не требуется графическое устройство.
         contentLoaders.RegisterBuiltInLoaders();
 
-        options.ConfigureContentLoaders?.Invoke(
-            contentLoaders);
-
         // Регистрация загрузчиков конкретной игры.
         options.ConfigureContentLoaders?.Invoke(contentLoaders);
 

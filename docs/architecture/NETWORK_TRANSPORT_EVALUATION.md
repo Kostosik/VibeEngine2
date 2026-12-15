@@ -1,0 +1,271 @@
+# Оценка транспортной основы VibeEngine2
+
+**Дата:** 2026-12-15  
+**Статус:** предварительное исследование; окончательный transport/security stack не выбран.  
+**Область:** этап 1.1 ROADMAP NET.  
+**Связанные документы:** [Сетевая архитектура](NETWORKING.md), [ROADMAP NET](../ROADMAP_NET.md).
+
+## 1. Вывод
+
+Для нейтрального игрового UDP transport backend первым кандидатом для ограниченного интеграционного прототипа является **LiteNetLib**.
+
+Это не означает, что библиотека уже выбрана как обязательная зависимость Engine.Networking. Рекомендуется проверить её через отдельный adapter project, не связывая базовый networking API с конкретной реализацией.
+
+Отдельное решение требуется для защиты соединений. Надёжная доставка, контрольная сумма и пароль подключения сами по себе не заменяют криптографическую аутентификацию, целостность и конфиденциальность публичного сетевого канала. LiteNetLib рассматривается прежде всего как транспорт доставки, а не как законченный security stack.
+
+**Предварительное направление:**
+- сохранить INetworkTransport как границу между NetworkSession и конкретной транспортной реализацией;
+- не расширять собственный UDP/reliable протокол до завершения сравнения и прототипа;
+- проверить LiteNetLib в отдельном adapter project;
+- не подключать LiteNetLib напрямую к Engine.Runtime или игровым правилам;
+- отдельно оценить security adapter и Steam-specific transport;
+- не считать результат прототипа production-готовым решением.
+
+## 2. Текущая точка интеграции VibeEngine2
+
+Проверены:
+- Engine.Networking/Engine.Networking.csproj;
+- Engine.Networking/Transport/INetworkTransport.cs;
+- Engine.Networking/Transport/NetworkTransportCapabilities.cs;
+- Engine.Networking/Transport/UdpTransport.cs;
+- Engine.Networking/Transport/ReliableNetworkTransport.cs;
+- Engine.Networking/Sessions/NetworkSession.cs.
+
+Текущее состояние:
+- Engine.Networking нацелен на net8.0;
+- INetworkTransport предоставляет Start/Stop, Connect/Accept, Send/Receive и Disconnect;
+- API транспорта синхронный и poll-based;
+- NetworkTransportCapabilities различает только Reliable и Unreliable;
+- NetworkSession.Update() опрашивает отключения, входящие подключения и пакеты;
+- NetworkSession.Connect() сразу создаёт NetworkConnection в состоянии Connected;
+- UdpTransport использует IPv4 и собственный UDP control/data envelope;
+- ReliableNetworkTransport самостоятельно реализует ACK, sequence, retransmit и reorder logic поверх unreliable transport.
+
+### 2.1. Ограничение lifecycle
+
+Сетевые библиотеки обычно подтверждают подключение после обмена сообщениями. В LiteNetLib, например, клиент получает событие успешного подключения после сетевого handshake. В текущем API VibeEngine2 Connect() возвращает локальный ID сразу, а NetworkSession немедленно объявляет соединение подключённым.
+
+Это не означает, что библиотека несовместима. Это означает, что существующий connection lifecycle пока недостаточно точен для асинхронного подтверждения соединения.
+
+До выбора backend необходимо определить переходы как минимум:
+- попытка подключения / connecting;
+- подтверждённое подключение;
+- отказ или timeout;
+- подключение на стороне сервера после admission на transport/protocol уровне;
+- disconnect и очистка connection state.
+
+Точные имена API здесь не утверждаются. Возможные варианты — отдельные transport events/queues или более явная модель состояния соединения. Блокировать поток ожиданием handshake нельзя.
+
+### 2.2. Ограничение delivery API
+
+Текущие capabilities выражают только Reliable и Unreliable. LiteNetLib предлагает более подробные delivery modes, включая reliable ordered/unordered/sequenced и unreliable sequenced. Для первого adapter достаточно сопоставить существующие два канала с подходящими режимами, но при этом нельзя терять понимание, что семантика доставки у библиотеки богаче текущего контракта.
+
+Если появится реальный потребитель дополнительных режимов, следует расширить общий API осознанно. Не нужно заранее копировать все режимы конкретной библиотеки в Engine API.
+
+### 2.3. Не дублировать надёжность
+
+Если transport backend уже реализует reliable delivery, его нельзя дополнительно оборачивать текущим ReliableNetworkTransport для тех же пакетов. Иначе появятся два уровня sequence/ACK/retransmit, усложняя задержки, буферы и диагностику.
+
+Adapter должен сам сопоставлять engine delivery channel с выбранным режимом конкретной библиотеки. Текущий custom reliable wrapper остаётся отдельной реализацией, пока не принято решение о его дальнейшем статусе.
+
+## 3. Сравнение кандидатов
+
+### 3.1. LiteNetLib — основной кандидат для прототипа
+
+Источники: [NuGet LiteNetLib](https://www.nuget.org/packages/LiteNetLib/), [репозиторий и README](https://github.com/RevenantX/LiteNetLib).
+
+Проверенные характеристики на дату документа:
+- пакет 2.1.5, опубликован 26 октября 2026 года;
+- MIT license;
+- пакет имеет target frameworks net8.0 и netstandard2.1, без дополнительных package dependencies;
+- поддерживает Windows, macOS и Linux, а также перечисленные в README игровые/.NET платформы;
+- reliable ordered, reliable unordered, reliable sequenced, unreliable sequenced и обычную unreliable delivery;
+- automatic fragmentation reliable packets, MTU detection, packet merge;
+- IPv4/IPv6;
+- packet-loss/latency simulation и connection statistics;
+- API использует event listener и явный PollEvents(), что концептуально совместимо с polling-подходом VibeEngine2.
+
+Преимущества:
+- managed C# библиотека без отдельного native runtime package;
+- минимальный риск зависимости от конкретного игрового Host;
+- можно использовать в Player-Hosted и Dedicated Server через одну и ту же транспортную реализацию;
+- функциональность закрывает несколько ограничений текущего UDP transport.
+
+Ограничения:
+- connection establishment асинхронен и требует корректного Connecting/Connected lifecycle в Engine;
+- перечисленные transport features не решают protocol admission и игровые ownership checks;
+- README перечисляет CRC32C checksums и connection key, но это нельзя считать полноценной криптографической защитой канала;
+- NAT hole punching не равен relay-сервису и не гарантирует прохождение соединения через любой NAT/firewall;
+- более богатые delivery modes потребуют аккуратного сопоставления с Engine API.
+
+**Оценка:** лучший первый кандидат для ограниченного adapter spike. Использование как единственного публичного internet transport нельзя утверждать без отдельного решения по безопасности.
+
+### 3.2. ENet-CSharp — технически подходящий, но с native deployment cost
+
+Источник: [ENet-CSharp repository](https://github.com/nxrighthere/ENet-CSharp).
+
+Проверенные характеристики:
+- MIT license;
+- sequencing, channels, reliability, fragmentation/reassembly, aggregation;
+- dual-stack IPv4/IPv6;
+- есть managed C# assembly, но package содержит native libraries;
+- опубликованные бинарные пакеты README ограничивает традиционными платформами Windows, Linux и macOS x64;
+- API обрабатывает сетевые события polling-вызовами (CheckEvents / Service).
+
+Преимущества:
+- UDP-oriented модель для игровых пакетов;
+- доставка, фрагментация и каналы уже решаются на уровне библиотеки;
+- может быть альтернативой для desktop/server сценария.
+
+Ограничения:
+- native dependencies повышают стоимость публикации Runtime и поддержки разных OS/CPU архитектур;
+- отдельные mobile/console цели потребуют сборки и сопровождения соответствующих native binaries;
+- security не следует считать решённым только за счёт ENet transport.
+
+**Оценка:** разумный резервный кандидат, но LiteNetLib проще как первый managed backend.
+
+### 3.3. Riptide — более высокий уровень, не только transport backend
+
+Источник: [Riptide repository](https://github.com/RiptideNetworking/Riptide).
+
+Проверенные характеристики:
+- MIT license;
+- позиционируется как C# networking solution для multiplayer games;
+- заявлены UDP, TCP и Steam transports;
+- репозиторий содержит отдельные PlayerHosted и DedicatedServer demos.
+
+Преимущества:
+- примеры охватывают оба интересующих способа размещения сервера;
+- готовые игровые connection/message механизмы;
+- несколько типов transport.
+
+Ограничения:
+- Riptide предоставляет собственную messaging/connection модель, поэтому его интеграция может затронуть больше, чем только реализацию INetworkTransport;
+- не следует предполагать, что его типы и протокол можно напрямую встроить в текущие NetworkSession, packet и serializer contracts;
+- наличие Steam transport не означает универсальную security-модель для других transport implementations.
+
+**Оценка:** сравнивать как альтернативный более высокий networking stack, если будет принято решение заменять текущую модель целиком. Не основной кандидат на узкий transport adapter.
+
+### 3.4. SteamNetworkingSockets — сильный опциональный backend для Steam-игр
+
+Источники: [ISteamNetworkingSockets API](https://partner.steamgames.com/doc/api/ISteamNetworkingSockets), [Steam Datagram Relay](https://partner.steamgames.com/doc/features/multiplayer/steamdatagramrelay).
+
+Проверенные возможности:
+- message-oriented connection API;
+- reliable и unreliable delivery;
+- fragmentation/reassembly и retransmission;
+- шифрование и аутентификация;
+- direct UDP over IPv4/IPv6;
+- relayed P2P connections;
+- поддержка client-to-server и P2P схем, включая dedicated server сценарии.
+
+Преимущества:
+- закрывает transport security значительно полнее, чем обычная reliable UDP библиотека;
+- relay помогает в сценариях, где прямое соединение между игроками затруднено;
+- Steam API поддерживает как Player-Hosted/P2P, так и Dedicated Server.
+
+Ограничения:
+- интеграция с Steamworks и идентичностью Steam;
+- Valve relay network доступна через Steamworks SDK/партнёрскую инфраструктуру; открытая версия networking API не равнозначна доступу к Valve relay;
+- не может быть обязательной основой универсального движка с разными магазинами и платформенными сервисами.
+
+**Оценка:** отдельный optional backend/provider для игр, которые выбрали Steamworks. Не делать обязательной зависимостью Engine Networking.
+
+### 3.5. System.Net.Quic — не подходит как немедленная замена UDP backend
+
+Источник: [Microsoft Learn — QUIC support in .NET](https://learn.microsoft.com/en-us/dotnet/fundamentals/networking/quic/quic-overview).
+
+Проверенные характеристики:
+- QUIC использует UDP и требует TLS 1.3;
+- поддерживает независимые multiplexed streams;
+- .NET 8 публикует System.Net.Quic API как Preview; стабильный API начинается с .NET 9;
+- реализация зависит от MsQuic;
+- Windows: поддержка Windows 11 / Windows Server 2022 и новее;
+- Linux: требуется установленный libmsquic;
+- для других платформ Microsoft не заявляет ту же testing matrix.
+
+Преимущества:
+- стандартизованный transport с TLS 1.3;
+- независимые reliable streams помогают разделять потоки с разной важностью/очерёдностью;
+- меньше причин писать собственный reliable ordered stream.
+
+Ограничения:
+- текущий Engine.Networking target — net8.0, где API ещё Preview;
+- публичный .NET API, описанный Microsoft, основан на QUIC connections и streams; это не прямой аналог текущей packet-based Unreliable delivery;
+- асинхронный stream API потребует адаптации текущего synchronous polling contract;
+- платформенные зависимости важны для пользовательских Dedicated Server deployment.
+
+**Оценка:** оставить в списке дальнейших вариантов после перехода движка на стабильный runtime API и определения требований к reliable/low-latency datagrams. Не менять целевую версию .NET только ради этого эксперимента.
+
+## 4. Сравнительная матрица
+
+| Кандидат | Чистый managed backend | Reliable / unreliable game delivery | IPv6 / MTU / fragmentation | Защита канала из коробки | Совместимость с текущим API |
+|---|---|---|---|---|---|
+| Custom UDP + current wrapper | Да | Базовые два режима | Сейчас IPv4; MTU/fragmentation не оформлены | Нет | Уже встроен, но lifecycle слабый |
+| LiteNetLib | Да | Богатый набор режимов | IPv4/IPv6, MTU detection, fragmentation | Не заявлена как готовый secure channel | Высокая после уточнения connect lifecycle |
+| ENet-CSharp | Нет, есть native runtime | Reliable/unreliable, channels | IPv4/IPv6, fragmentation | Не заявлена как готовый secure channel | Средняя; event polling, native deployment |
+| Riptide | C# package, transport-specific | Зависит от встроенного transport | Различается по transport | Не считать подтверждённой универсальной security гарантией | Ниже: собственная messaging/connection модель |
+| SteamNetworkingSockets | Native Steamworks integration | Reliable/unreliable messages | Есть fragmentation/reassembly; IPv4/IPv6 | Да, в Steam identity/network model | Средняя/низкая без отдельного adapter |
+| System.Net.Quic | .NET API + MsQuic | Reliable streams | QUIC manages packetization; no current packet-Unreliable match | TLS 1.3 | Низкая без асинхронного transport adapter |
+
+Матрица сравнивает заявленные возможности, а не benchmark/performance. Производительность и корректность интеграции не предполагаются из документации — их требуется проверить на целевой конфигурации.
+
+## 5. Архитектурная рекомендация
+
+### 5.1. Не заменять универсальный Engine API библиотечными типами
+
+Ни LiteNetLib.NetPeer, ни ENet.Peer, ни Steam handle, ни QUIC stream не должны выходить в общие Game/Runtime contracts.
+
+Если LiteNetLib подтвердится, предпочтительный контур:
+
+Game / Hosting composition → NetworkSession → INetworkTransport → LiteNetLib adapter → LiteNetLib package
+
+Для сохранения optional dependency адаптер целесообразно держать вне базового Engine.Networking, например в отдельном Engine.Networking.LiteNetLib project. Это пример границы, а не утверждение о принятом имени проекта.
+
+### 5.2. Сначала исправить lifecycle, а не только заменить UDP
+
+До интеграции нужно согласовать:
+- как NetworkSession представляет Connecting, Connected, Rejected/Failed и Disconnected;
+- как транспорт уведомляет о завершении connect attempt;
+- когда сервер считает входящего peer транспортно подключённым;
+- где заканчивается transport connection и начинается protocol handshake/admission;
+- как polling происходит без блокировки основного игрового потока.
+
+Не следует использовать NetworkConnectionState.Connected как синоним «сервер разрешил клиенту играть». Transport connected и protocol admitted — разные стадии.
+
+### 5.3. Не смешивать transport и protocol security
+
+Даже если выбранный транспорт обеспечивает delivery, Engine всё равно должен определить:
+- подтверждение версии и совместимости;
+- идентичность peer;
+- admission/rejection;
+- серверную проверку полномочий и ownership;
+- лимиты, rate limiting и валидацию входных сообщений.
+
+Для публичного multiplayer необходимы подтверждённые механизмы аутентификации, целостности и конфиденциальности. Не разрабатывать собственную криптографию.
+
+## 6. Следующий проверяемый шаг
+
+До утверждения LiteNetLib как зависимости нужен небольшой adapter spike без изменения Game/Runtime API сверх необходимых lifecycle решений.
+
+Проверить:
+
+1. Adapter запускает server endpoint и client endpoint через текущую композицию.
+2. Подключение клиента сначала отражается как pending/connecting, затем как confirmed connected.
+3. Сервер корректно получает inbound peer после принятия connection request.
+4. Existing Reliable и Unreliable contracts сопоставляются с delivery modes без второго reliable wrapper.
+5. Потеря/задержка/переупорядочивание пакетов не ломают receive loop.
+6. IPv4 и IPv6 endpoints работают на целевых Desktop/Server платформах.
+7. MTU/fragmentation поведение и лимиты сообщений понятны и проверяемы.
+8. Disconnect, timeout, reconnect attempt и disposal очищают peer state.
+9. Один и тот же adapter работает в Player-Hosted и Dedicated Server composition.
+10. Измерены allocations, CPU и throughput на простом локальном профиле.
+
+Не расширять прототип до matchmaking, NAT relay, account system, rollback, prediction или масштабирования.
+
+**Критерий решения:** на основании прототипа выбрать один из вариантов:
+- принять LiteNetLib adapter как нейтральный UDP backend;
+- оставить custom UDP, если прототип выявит несовместимость или неприемлемые ограничения;
+- выбрать другой stack, если security/platform requirements требуют его возможностей.
+
+До этого момента LiteNetLib — рекомендуемый кандидат, но не утверждённая инфраструктурная зависимость.

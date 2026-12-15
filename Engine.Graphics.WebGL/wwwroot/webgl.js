@@ -29,6 +29,50 @@ function getGl(context) {
     return context.gl;
 }
 
+export function getCanvasLogicalWidth(context) {
+    const canvas = context?.canvas;
+
+    if (!canvas) {
+        throw new Error("Canvas is unavailable.");
+    }
+
+    return canvas.clientWidth > 0
+        ? canvas.clientWidth
+        : canvas.width;
+}
+
+export function getCanvasLogicalHeight(context) {
+    const canvas = context?.canvas;
+
+    if (!canvas) {
+        throw new Error("Canvas is unavailable.");
+    }
+
+    return canvas.clientHeight > 0
+        ? canvas.clientHeight
+        : canvas.height;
+}
+
+export function getCanvasFramebufferWidth(context) {
+    const canvas = context?.canvas;
+
+    if (!canvas) {
+        throw new Error("Canvas is unavailable.");
+    }
+
+    return canvas.width;
+}
+
+export function getCanvasFramebufferHeight(context) {
+    const canvas = context?.canvas;
+
+    if (!canvas) {
+        throw new Error("Canvas is unavailable.");
+    }
+
+    return canvas.height;
+}
+
 export function viewport(context, x, y, width, height) {
     getGl(context).viewport(
         x,

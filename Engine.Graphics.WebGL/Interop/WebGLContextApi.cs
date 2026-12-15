@@ -70,6 +70,18 @@ internal sealed class WebGLContextApi
             strideInBytes);
     }
 
+    internal int GetCanvasLogicalWidth() =>
+    WebGLInterop.GetCanvasLogicalWidth(_context);
+
+    internal int GetCanvasLogicalHeight() =>
+        WebGLInterop.GetCanvasLogicalHeight(_context);
+
+    internal int GetCanvasFramebufferWidth() =>
+        WebGLInterop.GetCanvasFramebufferWidth(_context);
+
+    internal int GetCanvasFramebufferHeight() =>
+        WebGLInterop.GetCanvasFramebufferHeight(_context);
+
     internal void DrawTextureBatch(
         JSObject vertexArray,
         JSObject texture,

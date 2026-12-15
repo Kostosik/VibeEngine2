@@ -46,6 +46,31 @@ public sealed class WebGLGraphicsDeviceContext :
         return new WebGLGraphicsDeviceContext(context);
     }
 
+    public WebGLCanvasSize GetCanvasSize()
+    {
+        ObjectDisposedException.ThrowIf(
+            _disposed,
+            this);
+
+        var size = new WebGLCanvasSize(
+            Api.GetCanvasLogicalWidth(),
+            Api.GetCanvasLogicalHeight(),
+            Api.GetCanvasFramebufferWidth(),
+            Api.GetCanvasFramebufferHeight());
+
+        if (size.LogicalWidth <= 0 ||
+            size.LogicalHeight <= 0 ||
+            size.FramebufferWidth <= 0 ||
+            size.FramebufferHeight <= 0)
+        {
+            throw new InvalidOperationException(
+                "Canvas has invalid dimensions. " +
+                "Ensure the Canvas is visible and has a valid drawing buffer size.");
+        }
+
+        return size;
+    }
+
     public void Dispose()
     {
         if (_disposed)

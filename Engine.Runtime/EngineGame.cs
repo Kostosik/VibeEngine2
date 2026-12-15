@@ -147,12 +147,17 @@ public abstract class EngineGame : Application
     {
         EnsureActive();
 
-        if (!Runtime.Services.HasRenderingServices)
+        if (!Runtime.Services.HasGraphics)
         {
             return;
         }
 
         OnRender(interpolationAlpha);
+
+        if (!Runtime.Services.HasRenderingServices)
+        {
+            return;
+        }
 
         Runtime.RenderTilemaps();
         Runtime.RenderSprites();

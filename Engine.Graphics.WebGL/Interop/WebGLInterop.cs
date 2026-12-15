@@ -20,6 +20,18 @@ internal static partial class WebGLInterop
             cancellationToken);
     }
 
+    [JSImport("getCanvasLogicalWidth", ModuleName)]
+    internal static partial int GetCanvasLogicalWidth(JSObject context);
+
+    [JSImport("getCanvasLogicalHeight", ModuleName)]
+    internal static partial int GetCanvasLogicalHeight(JSObject context);
+
+    [JSImport("getCanvasFramebufferWidth", ModuleName)]
+    internal static partial int GetCanvasFramebufferWidth(JSObject context);
+
+    [JSImport("getCanvasFramebufferHeight", ModuleName)]
+    internal static partial int GetCanvasFramebufferHeight(JSObject context);
+
     [JSImport("configureTextureVertexArray", ModuleName)]
     internal static partial void ConfigureTextureVertexArray(
     JSObject context,

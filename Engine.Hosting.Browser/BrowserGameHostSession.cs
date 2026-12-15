@@ -1,5 +1,6 @@
 ﻿using Engine.Core.Application;
 using Engine.Core.Time;
+using Engine.Graphics;
 using Engine.Runtime;
 using System.Runtime.ExceptionServices;
 
@@ -10,16 +11,24 @@ public sealed class BrowserGameHostSession : IDisposable
     private readonly EngineRuntime _runtime;
     private readonly GameLoop _gameLoop;
     private readonly IDisposable _applicationLifetime;
+
+    private readonly IGraphicsDevice? _graphicsDevice;
+    private readonly IDisposable? _graphicsContext;
+
     private bool _shutdown;
 
     internal BrowserGameHostSession(
         EngineRuntime runtime,
         GameLoop gameLoop,
-        IDisposable applicationLifetime)
+        IDisposable applicationLifetime,
+        IGraphicsDevice? graphicsDevice = null,
+        IDisposable? graphicsContext = null)
     {
         _runtime = runtime;
         _gameLoop = gameLoop;
         _applicationLifetime = applicationLifetime;
+        _graphicsDevice = graphicsDevice;
+        _graphicsContext = graphicsContext;
     }
 
     public bool IsShutdown => _shutdown;
@@ -77,32 +86,34 @@ public sealed class BrowserGameHostSession : IDisposable
 
         var errors = new List<Exception>();
 
-        try
+        TryCleanup(() =>
         {
             if (_gameLoop.IsInitialized && !_gameLoop.IsShutdown)
             {
                 _gameLoop.Shutdown();
             }
-        }
-        catch (Exception exception)
+        }, errors);
+
+        TryCleanup(
+            _applicationLifetime.Dispose,
+            errors);
+
+        TryCleanup(
+            _runtime.Dispose,
+            errors);
+
+        if (_graphicsDevice is not null)
         {
-            errors.Add(exception);
+            TryCleanup(
+                _graphicsDevice.Dispose,
+                errors);
         }
-        try
+
+        if (_graphicsContext is not null)
         {
-            _applicationLifetime.Dispose();
-        }
-        catch (Exception exception)
-        {
-            errors.Add(exception);
-        }
-        try
-        {
-            _runtime.Dispose();
-        }
-        catch (Exception exception)
-        {
-            errors.Add(exception);
+            TryCleanup(
+                _graphicsContext.Dispose,
+                errors);
         }
 
         BrowserGameHost.ReleaseSession(this);
@@ -119,6 +130,20 @@ public sealed class BrowserGameHostSession : IDisposable
             throw new AggregateException(
                 "Browser game session shutdown failed.",
                 errors);
+        }
+    }
+
+    private static void TryCleanup(
+        Action cleanup,
+        List<Exception> errors)
+    {
+        try
+        {
+            cleanup();
+        }
+        catch (Exception exception)
+        {
+            errors.Add(exception);
         }
     }
 

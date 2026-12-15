@@ -1,12 +1,18 @@
-﻿using Engine.Core.Application;
+﻿using Engine.Camera;
+using Engine.Core.Application;
+using Engine.Core.Math;
+using Engine.Graphics;
+using Engine.Graphics.WebGL;
 using Engine.Runtime;
 using System.Runtime.ExceptionServices;
+using System.Runtime.Versioning;
 
 namespace Engine.Hosting.Browser;
 
 public static class BrowserGameHost
 {
     private static BrowserGameHostSession? _activeSession;
+    private static bool _startupInProgress;
 
     internal static BrowserGameHostSession? ActiveSession =>
         _activeSession;
@@ -19,23 +25,12 @@ public static class BrowserGameHost
 
         options ??= new BrowserGameHostOptions();
 
-        ArgumentNullException.ThrowIfNull(options.RuntimeOptions);
-
-        if (options.RuntimeOptions.ToolingEnabled)
-        {
-            throw new ArgumentException(
-                "Browser Host currently requires tooling to be disabled.",
-                nameof(options));
-        }
-
-        if (_activeSession is not null)
-        {
-            throw new InvalidOperationException(
-                "A browser game session is already active.");
-        }
+        ValidateOptions(options);
+        BeginStartup();
 
         EngineRuntime? runtime = null;
         HostedApplication? hostedApplication = null;
+        GameLoop? gameLoop = null;
 
         try
         {
@@ -47,7 +42,7 @@ public static class BrowserGameHost
 
             hostedApplication = new HostedApplication(application);
 
-            var gameLoop = new GameLoop(
+            gameLoop = new GameLoop(
                 hostedApplication,
                 runtime.SimulationRate);
 
@@ -64,41 +59,150 @@ public static class BrowserGameHost
         }
         catch (Exception startupException)
         {
-            var cleanupErrors = new List<Exception>();
-
-            try
-            {
-                hostedApplication?.Dispose();
-            }
-            catch (Exception exception)
-            {
-                cleanupErrors.Add(exception);
-            }
-
-            try
-            {
-                runtime?.Dispose();
-            }
-            catch (Exception exception)
-            {
-                cleanupErrors.Add(exception);
-            }
-
-            if (cleanupErrors.Count > 0)
-            {
-                cleanupErrors.Insert(0, startupException);
-
-                throw new AggregateException(
-                    "Browser Host startup and cleanup failed.",
-                    cleanupErrors);
-            }
-
-            ExceptionDispatchInfo
-                .Capture(startupException)
-                .Throw();
+            ThrowStartupException(
+                startupException,
+                CleanupStartup(
+                    gameLoop,
+                    hostedApplication,
+                    runtime,
+                    graphicsDevice: null,
+                    graphicsContext: null));
 
             throw;
         }
+        finally
+        {
+            _startupInProgress = false;
+        }
+    }
+
+    [SupportedOSPlatform("browser")]
+    public static async Task<BrowserGameHostSession> StartAsync(
+        Func<EngineRuntime, IApplication> createApplication,
+        BrowserGraphicsOptions graphicsOptions,
+        BrowserGameHostOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(createApplication);
+        ArgumentNullException.ThrowIfNull(graphicsOptions);
+
+        graphicsOptions.Validate();
+
+        options ??= new BrowserGameHostOptions();
+
+        ValidateOptions(options);
+        BeginStartup();
+
+        WebGLGraphicsDeviceContext? graphicsContext = null;
+        IGraphicsDevice? graphicsDevice = null;
+        EngineRuntime? runtime = null;
+        HostedApplication? hostedApplication = null;
+        GameLoop? gameLoop = null;
+
+        try
+        {
+            graphicsContext = await WebGLGraphicsDeviceContext.CreateAsync(
+                graphicsOptions.CanvasElementId,
+                graphicsOptions.WebGLModuleUrl,
+                cancellationToken);
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var canvasSize = graphicsContext.GetCanvasSize();
+
+            var camera = new Camera2D(
+                new Vector2(
+                    canvasSize.LogicalWidth,
+                    canvasSize.LogicalHeight));
+
+            var deviceFactory = new WebGLGraphicsDeviceFactory();
+
+            graphicsDevice = deviceFactory.CreateDevice(
+                graphicsContext,
+                new WebGLGraphicsDeviceOptions(
+                    canvasSize.LogicalWidth,
+                    canvasSize.LogicalHeight,
+                    canvasSize.FramebufferWidth,
+                    canvasSize.FramebufferHeight,
+                    camera));
+
+            var services = new EngineRuntimeServices(
+                graphicsDevice,
+                camera);
+
+            runtime = new EngineRuntime(
+                options.RuntimeOptions,
+                services);
+
+            var application = createApplication(runtime)
+                ?? throw new InvalidOperationException(
+                    "The application factory returned null.");
+
+            hostedApplication = new HostedApplication(application);
+
+            gameLoop = new GameLoop(
+                hostedApplication,
+                runtime.SimulationRate);
+
+            var session = new BrowserGameHostSession(
+                runtime,
+                gameLoop,
+                hostedApplication,
+                graphicsDevice,
+                graphicsContext);
+
+            gameLoop.Initialize();
+
+            _activeSession = session;
+
+            return session;
+        }
+        catch (Exception startupException)
+        {
+            ThrowStartupException(
+                startupException,
+                CleanupStartup(
+                    gameLoop,
+                    hostedApplication,
+                    runtime,
+                    graphicsDevice,
+                    graphicsContext));
+
+            throw;
+        }
+        finally
+        {
+            _startupInProgress = false;
+        }
+    }
+
+    public static BrowserGameHostSession Start<TGame>(
+        Func<EngineRuntime, TGame> createGame,
+        BrowserGameHostOptions? options = null)
+        where TGame : EngineGame
+    {
+        ArgumentNullException.ThrowIfNull(createGame);
+
+        return Start(
+            runtime => (IApplication)createGame(runtime),
+            options);
+    }
+
+    [SupportedOSPlatform("browser")]
+    public static Task<BrowserGameHostSession> StartAsync<TGame>(
+        Func<EngineRuntime, TGame> createGame,
+        BrowserGraphicsOptions graphicsOptions,
+        BrowserGameHostOptions? options = null,
+        CancellationToken cancellationToken = default)
+        where TGame : EngineGame
+    {
+        ArgumentNullException.ThrowIfNull(createGame);
+
+        return StartAsync(
+            runtime => (IApplication)createGame(runtime),
+            graphicsOptions,
+            options,
+            cancellationToken);
     }
 
     public static bool Frame(double deltaSeconds)
@@ -114,19 +218,6 @@ public static class BrowserGameHost
         _activeSession?.Shutdown();
     }
 
-    public static BrowserGameHostSession Start<TGame>(
-        Func<EngineRuntime, TGame> createGame,
-        BrowserGameHostOptions? options = null)
-        where TGame : EngineGame
-    {
-        ArgumentNullException.ThrowIfNull(createGame);
-
-        Func<EngineRuntime, IApplication> factory = runtime =>
-            createGame(runtime);
-
-        return Start(factory, options);
-    }
-
     internal static void ReleaseSession(
         BrowserGameHostSession session)
     {
@@ -134,6 +225,112 @@ public static class BrowserGameHost
         {
             _activeSession = null;
         }
+    }
+
+    private static void ValidateOptions(
+        BrowserGameHostOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options.RuntimeOptions);
+
+        if (options.RuntimeOptions.ToolingEnabled)
+        {
+            throw new ArgumentException(
+                "Browser Host currently requires tooling to be disabled.",
+                nameof(options));
+        }
+    }
+
+    private static void BeginStartup()
+    {
+        if (_activeSession is not null || _startupInProgress)
+        {
+            throw new InvalidOperationException(
+                "A browser game session is already active or starting.");
+        }
+
+        _startupInProgress = true;
+    }
+
+    private static List<Exception> CleanupStartup(
+        GameLoop? gameLoop,
+        HostedApplication? hostedApplication,
+        EngineRuntime? runtime,
+        IGraphicsDevice? graphicsDevice,
+        IDisposable? graphicsContext)
+    {
+        var errors = new List<Exception>();
+
+        TryCleanup(() =>
+        {
+            if (gameLoop is not null &&
+                gameLoop.IsInitialized &&
+                !gameLoop.IsShutdown)
+            {
+                gameLoop.Shutdown();
+            }
+        }, errors);
+
+        if (hostedApplication is not null)
+        {
+            TryCleanup(
+                hostedApplication.Dispose,
+                errors);
+        }
+
+        if (runtime is not null)
+        {
+            TryCleanup(
+                runtime.Dispose,
+                errors);
+        }
+
+        if (graphicsDevice is not null)
+        {
+            TryCleanup(
+                graphicsDevice.Dispose,
+                errors);
+        }
+
+        if (graphicsContext is not null)
+        {
+            TryCleanup(
+                graphicsContext.Dispose,
+                errors);
+        }
+
+        return errors;
+    }
+
+    private static void TryCleanup(
+        Action cleanup,
+        List<Exception> errors)
+    {
+        try
+        {
+            cleanup();
+        }
+        catch (Exception exception)
+        {
+            errors.Add(exception);
+        }
+    }
+
+    private static void ThrowStartupException(
+        Exception startupException,
+        List<Exception> cleanupErrors)
+    {
+        if (cleanupErrors.Count > 0)
+        {
+            cleanupErrors.Insert(0, startupException);
+
+            throw new AggregateException(
+                "Browser Host startup and cleanup failed.",
+                cleanupErrors);
+        }
+
+        ExceptionDispatchInfo
+            .Capture(startupException)
+            .Throw();
     }
 
     private sealed class HostedApplication :

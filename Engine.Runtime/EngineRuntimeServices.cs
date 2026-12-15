@@ -10,10 +10,24 @@ public sealed class EngineRuntimeServices
 {
     public EngineRuntimeServices(
         IGraphicsDevice graphics,
+        Camera2D camera,
+        InputActionMap? inputActions = null)
+    {
+        ArgumentNullException.ThrowIfNull(graphics);
+        ArgumentNullException.ThrowIfNull(camera);
+
+        _graphics = graphics;
+        _camera = camera;
+        _inputActions = inputActions ?? new InputActionMap();
+    }
+
+    public EngineRuntimeServices(
+        IGraphicsDevice graphics,
         IInput input,
         Camera2D camera,
         IAudioManager audio,
-        IContentManager content, InputActionMap? inputActions = null)
+        IContentManager content,
+        InputActionMap? inputActions = null)
     {
         ArgumentNullException.ThrowIfNull(graphics);
         ArgumentNullException.ThrowIfNull(input);
@@ -30,8 +44,8 @@ public sealed class EngineRuntimeServices
     }
 
     public EngineRuntimeServices(
-    IContentManager content,
-    InputActionMap? inputActions = null)
+        IContentManager content,
+        InputActionMap? inputActions = null)
     {
         ArgumentNullException.ThrowIfNull(content);
 
@@ -65,9 +79,9 @@ public sealed class EngineRuntimeServices
             "Content service is not configured.");
 
     public InputActionMap InputActions =>
-    _inputActions
-    ?? throw new InvalidOperationException(
-        "Input action map is not configured.");
+        _inputActions
+        ?? throw new InvalidOperationException(
+            "Input action map is not configured.");
 
     private readonly IGraphicsDevice? _graphics;
     private readonly IInput? _input;
@@ -87,7 +101,7 @@ public sealed class EngineRuntimeServices
     public bool HasContent => _content is not null;
 
     public bool HasRenderingServices =>
-    HasGraphics && HasContent && HasCamera;
+        HasGraphics && HasContent && HasCamera;
 
     public EngineRuntimeServices()
     {

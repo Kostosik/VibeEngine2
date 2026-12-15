@@ -246,7 +246,7 @@ SilkNetDesktopHost задаёт стандартные реализации Open
 
 ## 12. Dedicated Server Host и граница серверного исполнения
 
-`Engine.Hosting.Server` предоставляет отдельную точку композиции для запуска игровой логики без клиентских устройств. Проект нацелен на `.NET 8` и ссылается на `Engine.Content`, `Engine.Core`, `Engine.Runtime` и `Engine.Serialization`; зависимости на Desktop Host, Platform, OpenGL и OpenAL в проекте Server Host отсутствуют.
+`Engine.Hosting.Server` предоставляет отдельную точку композиции для запуска игровой логики без клиентских устройств. Проект нацелен на `.NET 8`. Его прямые `ProjectReference` — `Engine.Content`, `Engine.Core`, `Engine.Runtime` и `Engine.Serialization`; прямых ссылок на Desktop Host, Platform или конкретные OpenGL/OpenAL backend-проекты нет.
 
 ### 12.1. Сборка серверного окружения
 
@@ -353,7 +353,7 @@ ExternalGameAssemblyRegistrationTests создаёт отдельный .NET п�
 1. **Не менять lifecycle без пользовательского сценария.** Текущая последовательность EngineGame/GameLoop/Host уже имеет явные границы и тесты ошибок очистки.
 2. **Определить требование к параллельному исполнению систем.** Если оно действительно нужно Runtime, отдельно спроектировать конфигурацию ISystemExecutionStrategy и владение JobScheduler; не включать параллельность только потому, что strategy-класс существует.
 3. **Уточнить общую политику ошибок пользовательских систем.** Сейчас ScriptRuntime изолирует ошибки скриптов, а исключения систем и handlers завершают проход/кадр. Решение о per-system recovery должно учитывать целостность состояния игры.
-4. **При необходимости добавить Host integration test.** Проверять его только в подходящей CI/графической среде; не подменять реальную проверку окна тестом с моками.
+4. **При необходимости добавить integration test полноценного Desktop Host.** Проверять его только в подходящей CI/графической среде; не подменять реальную проверку окна тестом с моками. Dedicated Server Host уже имеет отдельные host и game integration suites.
 5. **Сохранить текущую границу ответственности ресурсов.** Host владеет injected services, Runtime — созданными им runtime systems/caches, Game — пользовательскими подписками и объектами.
 
 Следующий пункт нулевого аудита — **0.6. 2D Engine**: сквозная интеграция Sprite/Materials, TileSet/Tilemap, Camera/Viewport, Animation, Lighting/Normal Mapping, Physics 2D, Particles, UI, Audio и Navigation. Результаты ранее проведённых аудитов RenderGraph и 2D Lighting следует использовать без повторения уже проверенных работ.

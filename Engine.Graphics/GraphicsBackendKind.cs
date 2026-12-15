@@ -2,5 +2,6 @@
 
 public enum GraphicsBackendKind
 {
-    OpenGL
+    OpenGL,
+    WebGL2
 }

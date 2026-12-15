@@ -76,12 +76,14 @@ Shutdown вызывает OnShutdown и в finally завершает Runtime. �
 
 Для стандартного EngineGame:
 
-| Фаза | Порядок |
-|---|---|
-| Update | Input.Update → OnUpdate → EngineRuntime.Update |
-| FixedUpdate | OnFixedUpdate → EngineRuntime.FixedUpdate |
-| Render | OnRender → RenderTilemaps → RenderSprites → RenderParticles |
-| Shutdown | OnShutdown → EngineRuntime.Shutdown |
+| Фаза | Обычный Runtime | Headless Runtime |
+|---|---|---|
+| Update | Input.Update → OnUpdate → EngineRuntime.Update | OnUpdate → EngineRuntime.Update |
+| FixedUpdate | OnFixedUpdate → EngineRuntime.FixedUpdate | OnFixedUpdate → EngineRuntime.FixedUpdate |
+| Render | OnRender → RenderTilemaps → RenderSprites → RenderParticles | Пропускается |
+| Shutdown | OnShutdown → EngineRuntime.Shutdown | OnShutdown → EngineRuntime.Shutdown |
+
+В Headless Runtime физический ввод не опрашивается, но пользовательские Update и FixedUpdate продолжают выполняться. Графическая часть полностью пропускается: OnRender и встроенные Render-проходы не вызываются. В обычном клиентском Runtime порядок вызовов сохраняется.
 
 Таким образом, пользовательский OnUpdate выполняется до систем EngineRuntime.Update. Пользовательский OnFixedUpdate выполняется перед fixed системами. OnRender выполняется до встроенной последовательности отрисовки Tilemap, Sprite и Particle.
 
@@ -205,13 +207,23 @@ EngineRuntimeServices принимает внешние сервисы:
 - IContentManager;
 - необязательный InputActionMap.
 
-Свойства сервисов выбрасывают InvalidOperationException, если соответствующий сервис не был настроен. Поэтому headless Runtime может работать без Host-сервисов только в конфигурации ToolingEnabled = false и при условии, что пользовательский код не обращается к графике, аудио, Content или вводу.
+EngineRuntimeServices поддерживает конфигурацию без Host-сервисов. Свойства HasGraphics, HasInput, HasCamera, HasAudio и HasContent позволяют проверить доступность отдельных сервисов. HasRenderingServices указывает, что одновременно настроены Graphics, Content и Camera.
+
+Получение отсутствующего сервиса через его строгое свойство (Graphics, Input, Camera, Audio или Content) выбрасывает InvalidOperationException. InputActionMap является конфигурационными данными, а не физическим устройством ввода, поэтому доступен и в Headless Runtime.
+
+При ToolingEnabled = false EngineRuntime может выполнять Simulation и пользовательские системы без Graphics, Input, Audio, Camera и Content. EngineGame пропускает опрос ввода при отсутствии Input и графическую часть при отсутствии HasRenderingServices.
+
+Runtime не создаёт AudioEcsSystem без Audio. ParticleRuntime, объединяющий симуляцию визуальных частиц и их рендеринг, обновляется только при наличии HasRenderingServices. Прямой доступ к Runtime.Particles без необходимых графических сервисов завершается InvalidOperationException. Внутренние Render-методы безопасно пропускают выполнение без графических сервисов.
+
+Headless Runtime не означает автоматическую нейтрализацию произвольного пользовательского кода: прямое обращение к отсутствующему сервису по-прежнему является ошибкой. Игровые правила и серверная логика должны использовать независимые от клиентских устройств механизмы.
 
 По умолчанию EngineRuntimeOptions.ToolingEnabled = true. Включённый Tooling требует создания Runtime с настроенными EngineRuntimeServices; конструктор EngineRuntime(options) без services специально отклоняет такую конфигурацию.
 
 EngineRuntime лениво создаёт TextureResourceManager и render/audio/particle systems по мере необходимости. При Shutdown/Dispose освобождает принадлежащие Runtime кеши и системы. Переданные сервисы не принадлежат EngineRuntime: например, тест Dispose_DoesNotDisposeInjectedAudioService прямо проверяет, что Runtime не уничтожает внешний Audio service.
 
 В стандартной DesktopGameHost именно Host владеет жизненным циклом Window/Graphics, AudioManager и ContentManager. Порядок using scopes обеспечивает освобождение Runtime перед Audio и Content, чтобы внутренние runtime-кеши могли освободиться до уничтожения внешних сервисов.
+
+Headless Runtime не является отдельной сборкой или отдельным игровым движком. Это конфигурация общего Engine.Runtime без клиентских Host-сервисов. Существующие зависимости проекта Engine.Runtime сохранены. Dedicated Server Host, сетевой транспорт, WebSocket и браузерная платформа не входят в этот контракт и рассматриваются отдельно.
 
 ## 11. Desktop Host и граница платформы
 

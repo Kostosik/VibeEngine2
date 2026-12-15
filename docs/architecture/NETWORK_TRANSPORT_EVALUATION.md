@@ -269,3 +269,19 @@ Game / Hosting composition → NetworkSession → INetworkTransport → LiteNetL
 - выбрать другой stack, если security/platform requirements требуют его возможностей.
 
 До этого момента LiteNetLib — рекомендуемый кандидат, но не утверждённая инфраструктурная зависимость.
+
+
+## 7. Connection lifecycle как обязательная интеграционная предпосылка
+
+Отдельное проектное решение зафиксировано в [NETWORK_CONNECTION_LIFECYCLE.md](NETWORK_CONNECTION_LIFECYCLE.md).
+
+LiteNetLib нельзя подключать простым прямым отображением её Connect API на текущий NetworkSession.Connect(): текущая Session объявляет connection Connected немедленно, в то время как backend должен сообщать результат установления соединения асинхронно.
+
+До adapter spike необходимо:
+- реализовать transport-neutral результат исходящей попытки Connected/Failed;
+- публиковать inbound connection только после transport-level establishment;
+- сохранить отдельную protocol admission стадию;
+- обрабатывать все observable lifecycle transitions через NetworkSession.Update();
+- подтвердить одинаковую семантику на Loopback, UDP и стороннем adapter.
+
+Это общее улучшение Engine.Networking, а не специальный workaround для LiteNetLib.

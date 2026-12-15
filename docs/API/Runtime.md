@@ -89,7 +89,7 @@ var runtime = new EngineRuntime(
 
 Этот вариант используется Dedicated Server Host. Обычное серверное приложение следует запускать через [Dedicated Server Hosting API](Hosting-Server.md), который самостоятельно создаёт Content Pipeline и управляет ресурсами.
 
-Одноаргументный конструктор `EngineRuntime(options)` требует `ToolingEnabled = false`; при включённых инструментах он выбрасывает `ArgumentException`. Конструктор с явным `EngineRuntimeServices` допускает инструменты только при наличии необходимых клиентских сервисов. При `ToolingEnabled = true` Runtime обращается к Graphics уже во время создания.
+Одноаргументный конструктор `EngineRuntime(options)` требует `ToolingEnabled = false`; при включённых инструментах он выбрасывает `ArgumentException`. Конструктор с явным `EngineRuntimeServices` при `ToolingEnabled = true` требует доступный Graphics-сервис: Runtime обращается к `Services.Graphics` уже во время создания. Остальные сервисы проверяются по мере использования соответствующих подсистем.
 ---
 
 ## 3. Состав Runtime

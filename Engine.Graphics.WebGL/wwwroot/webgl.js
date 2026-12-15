@@ -1,205 +1,6 @@
-﻿export function createContext(canvasElementId) {
-    const canvas = document.getElementById(canvasElementId);
-
-    if (!(canvas instanceof HTMLCanvasElement)) {
-        throw new Error(
-            `Canvas '${canvasElementId}' not found.`);
-    }
-
-    const gl = canvas.getContext("webgl2");
-
-    if (!gl) {
-        throw new Error(
-            "WebGL2 context creation failed.");
-    }
-
-    return { canvas, gl };
-}
-
-export function getMaxAnisotropy(context) {
-    const gl = getGl(context);
-
-    const extension = gl.getExtension(
-        "EXT_texture_filter_anisotropic");
-
-    if (!extension) {
-        return 1.0;
-    }
-
-    const maxAnisotropy = gl.getParameter(
-        extension.MAX_TEXTURE_MAX_ANISOTROPY_EXT);
-
-    return Number.isFinite(maxAnisotropy)
-        ? maxAnisotropy
-        : 1.0;
-}
-
-function getGl(context) {
-    if (!context?.gl) {
-        throw new Error("Invalid WebGL2 context handle.");
-    }
-
-    return context.gl;
-}
-
-function createTextureSourceData(pixels, pixelType) {
-    if (!pixels) {
-        throw new TypeError("Texture pixel data is missing.");
-    }
-
-    // byte[] из C# interop преобразуется в массив чисел.
-    // Нормализуем данные к Uint8Array.
-    const bytes = pixels instanceof Uint8Array
-        ? new Uint8Array(pixels)
-        : Uint8Array.from(pixels);
-
-    switch (pixelType) {
-        case 0x1401: // UNSIGNED_BYTE
-            return bytes;
-
-        case 0x140B: // HALF_FLOAT
-            if (bytes.byteLength % 2 !== 0) {
-                throw new RangeError(
-                    "Half-float texture data must contain an even number of bytes.");
-            }
-
-            return new Uint16Array(
-                bytes.buffer,
-                bytes.byteOffset,
-                bytes.byteLength / 2);
-
-        case 0x1406: // FLOAT
-            if (bytes.byteLength % 4 !== 0) {
-                throw new RangeError(
-                    "Float texture data must contain a multiple of four bytes.");
-            }
-
-            return new Float32Array(
-                bytes.buffer,
-                bytes.byteOffset,
-                bytes.byteLength / 4);
-
-        default:
-            throw new Error(
-                `Unsupported WebGL texture pixel type: ${pixelType}.`);
-    }
-}
-
-export function createTexture(
-    context,
-    width,
-    height,
-    internalFormat,
-    pixelFormat,
-    pixelType,
-    minFilter,
-    magFilter,
-    wrapS,
-    wrapT,
-    anisotropy,
-    pixels,
-    hasPixelData,
-    generateMipmaps) {
-
-    const gl = getGl(context);
-
-    const texture = gl.createTexture();
-
-    if (!texture) {
-        throw new Error("WebGL failed to create a texture.");
-    }
-
-    try {
-        gl.bindTexture(gl.TEXTURE_2D, texture);
-
-        gl.texParameteri(
-            gl.TEXTURE_2D,
-            gl.TEXTURE_MIN_FILTER,
-            minFilter);
-
-        gl.texParameteri(
-            gl.TEXTURE_2D,
-            gl.TEXTURE_MAG_FILTER,
-            magFilter);
-
-        gl.texParameteri(
-            gl.TEXTURE_2D,
-            gl.TEXTURE_WRAP_S,
-            wrapS);
-
-        gl.texParameteri(
-            gl.TEXTURE_2D,
-            gl.TEXTURE_WRAP_T,
-            wrapT);
-
-        if (anisotropy > 1.0) {
-            const extension = gl.getExtension(
-                "EXT_texture_filter_anisotropic");
-
-            if (!extension) {
-                throw new Error(
-                    "Anisotropic filtering is not supported.");
-            }
-
-            gl.texParameterf(
-                gl.TEXTURE_2D,
-                extension.TEXTURE_MAX_ANISOTROPY_EXT,
-                anisotropy);
-        }
-
-        const sourceData = hasPixelData
-            ? createTextureSourceData(pixels, pixelType)
-            : null;
-
-        gl.texImage2D(
-            gl.TEXTURE_2D,
-            0,
-            internalFormat,
-            width,
-            height,
-            0,
-            pixelFormat,
-            pixelType,
-            sourceData);
-
-        if (generateMipmaps) {
-            gl.generateMipmap(gl.TEXTURE_2D);
-        }
-
-        return texture;
-    }
-    catch (error) {
-        gl.deleteTexture(texture);
-        throw error;
-    }
-    finally {
-        gl.bindTexture(gl.TEXTURE_2D, null);
-    }
-}
-
-export function deleteTexture(context, texture) {
-    const gl = getGl(context);
-
-    if (texture) {
-        gl.deleteTexture(texture);
-    }
-}
-
-export function viewport(context, x, y, width, height) {
-    getGl(context).viewport(x, y, width, height);
-}
-
-export function clearColor(context, red, green, blue, alpha) {
-    getGl(context).clearColor(red, green, blue, alpha);
-}
-
-export function clear(context, mask) {
-    getGl(context).clear(mask);
-}
-
-export function flush(context) {
-    getGl(context).flush();
-}
+﻿// =============================================================================
+// Context
+// =============================================================================
 
 export function createContext(canvasElementId) {
     const canvas = document.getElementById(canvasElementId);
@@ -221,22 +22,27 @@ export function createContext(canvasElementId) {
 
 function getGl(context) {
     if (!context?.gl) {
-        throw new Error("Invalid WebGL2 context handle.");
+        throw new Error(
+            "Invalid WebGL2 context handle.");
     }
 
     return context.gl;
 }
 
-// -----------------------------------------------------------------------------
-// Context
-// -----------------------------------------------------------------------------
-
 export function viewport(context, x, y, width, height) {
-    getGl(context).viewport(x, y, width, height);
+    getGl(context).viewport(
+        x,
+        y,
+        width,
+        height);
 }
 
 export function clearColor(context, red, green, blue, alpha) {
-    getGl(context).clearColor(red, green, blue, alpha);
+    getGl(context).clearColor(
+        red,
+        green,
+        blue,
+        alpha);
 }
 
 export function clear(context, mask) {
@@ -245,6 +51,296 @@ export function clear(context, mask) {
 
 export function flush(context) {
     getGl(context).flush();
+}
+
+// =============================================================================
+// Render state
+// =============================================================================
+
+export function applyRenderState(
+    context,
+    blendEnabled,
+    sourceColorFactor,
+    destinationColorFactor,
+    colorEquation,
+    sourceAlphaFactor,
+    destinationAlphaFactor,
+    alphaEquation,
+    depthTestEnabled,
+    depthWriteEnabled,
+    depthFunction,
+    cullEnabled,
+    cullFace,
+    frontFace,
+    polygonOffsetEnabled,
+    polygonOffsetFactor,
+    polygonOffsetUnits,
+    scissorEnabled,
+    scissorX,
+    scissorY,
+    scissorWidth,
+    scissorHeight) {
+
+    const gl = getGl(context);
+
+    // Blending.
+    if (blendEnabled) {
+        gl.enable(gl.BLEND);
+
+        gl.blendFuncSeparate(
+            sourceColorFactor,
+            destinationColorFactor,
+            sourceAlphaFactor,
+            destinationAlphaFactor);
+
+        gl.blendEquationSeparate(
+            colorEquation,
+            alphaEquation);
+    }
+    else {
+        gl.disable(gl.BLEND);
+    }
+
+    // Depth.
+    if (depthTestEnabled) {
+        gl.enable(gl.DEPTH_TEST);
+    }
+    else {
+        gl.disable(gl.DEPTH_TEST);
+    }
+
+    gl.depthMask(depthWriteEnabled);
+    gl.depthFunc(depthFunction);
+
+    // Face culling.
+    if (cullEnabled) {
+        gl.enable(gl.CULL_FACE);
+        gl.cullFace(cullFace);
+    }
+    else {
+        gl.disable(gl.CULL_FACE);
+    }
+
+    gl.frontFace(frontFace);
+
+    // Polygon offset.
+    if (polygonOffsetEnabled) {
+        gl.enable(gl.POLYGON_OFFSET_FILL);
+
+        gl.polygonOffset(
+            polygonOffsetFactor,
+            polygonOffsetUnits);
+    }
+    else {
+        gl.disable(gl.POLYGON_OFFSET_FILL);
+    }
+
+    // Scissor.
+    if (scissorEnabled) {
+        gl.enable(gl.SCISSOR_TEST);
+
+        gl.scissor(
+            scissorX,
+            scissorY,
+            scissorWidth,
+            scissorHeight);
+    }
+    else {
+        gl.disable(gl.SCISSOR_TEST);
+    }
+}
+
+// =============================================================================
+// Buffer clearing
+// =============================================================================
+
+export function clearBuffers(
+    context,
+    clearColor,
+    clearDepth,
+    red,
+    green,
+    blue,
+    alpha) {
+
+    const gl = getGl(context);
+
+    if (!clearColor && !clearDepth) {
+        return;
+    }
+
+    const previousScissorEnabled = gl.isEnabled(
+        gl.SCISSOR_TEST);
+
+    const previousDepthWrite = gl.getParameter(
+        gl.DEPTH_WRITEMASK);
+
+    let mask = 0;
+
+    try {
+        // Clear the complete attachment regardless of the active scissor.
+        if (previousScissorEnabled) {
+            gl.disable(gl.SCISSOR_TEST);
+        }
+
+        if (clearColor) {
+            gl.clearColor(
+                red,
+                green,
+                blue,
+                alpha);
+
+            mask |= gl.COLOR_BUFFER_BIT;
+        }
+
+        if (clearDepth) {
+            // Depth clear is affected by DEPTH_WRITEMASK.
+            gl.depthMask(true);
+
+            mask |= gl.DEPTH_BUFFER_BIT;
+        }
+
+        gl.clear(mask);
+    }
+    finally {
+        gl.depthMask(previousDepthWrite);
+
+        if (previousScissorEnabled) {
+            gl.enable(gl.SCISSOR_TEST);
+        }
+    }
+}
+
+// =============================================================================
+// Buffers
+// =============================================================================
+
+function createBufferSourceData(data) {
+    if (data == null) {
+        throw new TypeError(
+            "Graphics buffer data is missing.");
+    }
+
+    if (data instanceof Uint8Array) {
+        return new Uint8Array(data);
+    }
+
+    if (ArrayBuffer.isView(data)) {
+        return new Uint8Array(
+            data.buffer,
+            data.byteOffset,
+            data.byteLength).slice();
+    }
+
+    if (data instanceof ArrayBuffer) {
+        return new Uint8Array(data.slice(0));
+    }
+
+    return Uint8Array.from(data);
+}
+
+export function createBuffer(
+    context,
+    sizeInBytes,
+    usage) {
+
+    const gl = getGl(context);
+
+    if (!Number.isSafeInteger(sizeInBytes) ||
+        sizeInBytes <= 0) {
+        throw new RangeError(
+            "Graphics buffer size must be positive.");
+    }
+
+    const buffer = gl.createBuffer();
+
+    if (!buffer) {
+        throw new Error(
+            "WebGL failed to create a graphics buffer.");
+    }
+
+    // COPY_WRITE_BUFFER позволяет выделять память,
+    // не меняя состояние текущего VAO.
+    const previousBuffer = gl.getParameter(
+        gl.COPY_WRITE_BUFFER_BINDING);
+
+    try {
+        gl.bindBuffer(
+            gl.COPY_WRITE_BUFFER,
+            buffer);
+
+        gl.bufferData(
+            gl.COPY_WRITE_BUFFER,
+            sizeInBytes,
+            usage);
+
+        return buffer;
+    }
+    catch (error) {
+        gl.deleteBuffer(buffer);
+        throw error;
+    }
+    finally {
+        gl.bindBuffer(
+            gl.COPY_WRITE_BUFFER,
+            previousBuffer);
+    }
+}
+
+export function updateBuffer(
+    context,
+    buffer,
+    offsetInBytes,
+    data) {
+
+    const gl = getGl(context);
+
+    if (!buffer) {
+        throw new TypeError(
+            "Graphics buffer is missing.");
+    }
+
+    if (!Number.isSafeInteger(offsetInBytes) ||
+        offsetInBytes < 0) {
+        throw new RangeError(
+            "Graphics buffer offset must be non-negative.");
+    }
+
+    const bytes = createBufferSourceData(data);
+
+    if (bytes.byteLength === 0) {
+        return;
+    }
+
+    const previousBuffer = gl.getParameter(
+        gl.COPY_WRITE_BUFFER_BINDING);
+
+    try {
+        gl.bindBuffer(
+            gl.COPY_WRITE_BUFFER,
+            buffer);
+
+        gl.bufferSubData(
+            gl.COPY_WRITE_BUFFER,
+            offsetInBytes,
+            bytes);
+    }
+    finally {
+        gl.bindBuffer(
+            gl.COPY_WRITE_BUFFER,
+            previousBuffer);
+    }
+}
+
+export function deleteBuffer(
+    context,
+    buffer) {
+
+    const gl = getGl(context);
+
+    if (buffer) {
+        gl.deleteBuffer(buffer);
+    }
 }
 
 export function getMaxAnisotropy(context) {
@@ -265,9 +361,9 @@ export function getMaxAnisotropy(context) {
         : 1.0;
 }
 
-// -----------------------------------------------------------------------------
+// =============================================================================
 // Textures
-// -----------------------------------------------------------------------------
+// =============================================================================
 
 function createTextureSourceData(pixels, pixelType) {
     if (!pixels) {
@@ -275,6 +371,7 @@ function createTextureSourceData(pixels, pixelType) {
             "Texture pixel data is missing.");
     }
 
+    // byte[] из C# interop нормализуется к Uint8Array.
     const bytes = pixels instanceof Uint8Array
         ? new Uint8Array(pixels)
         : Uint8Array.from(pixels);
@@ -329,12 +426,20 @@ export function createTexture(
 
     const gl = getGl(context);
 
+    if (width <= 0 || height <= 0) {
+        throw new RangeError(
+            "Texture dimensions must be positive.");
+    }
+
     const texture = gl.createTexture();
 
     if (!texture) {
         throw new Error(
             "WebGL failed to create a texture.");
     }
+
+    const previousTexture = gl.getParameter(
+        gl.TEXTURE_BINDING_2D);
 
     try {
         gl.bindTexture(
@@ -392,7 +497,8 @@ export function createTexture(
             sourceData);
 
         if (generateMipmaps) {
-            gl.generateMipmap(gl.TEXTURE_2D);
+            gl.generateMipmap(
+                gl.TEXTURE_2D);
         }
 
         return texture;
@@ -402,9 +508,10 @@ export function createTexture(
         throw error;
     }
     finally {
+        // Не изменяем состояние текстур, установленное вызывающей стороной.
         gl.bindTexture(
             gl.TEXTURE_2D,
-            null);
+            previousTexture);
     }
 }
 
@@ -416,9 +523,9 @@ export function deleteTexture(context, texture) {
     }
 }
 
-// -----------------------------------------------------------------------------
+// =============================================================================
 // Render targets
-// -----------------------------------------------------------------------------
+// =============================================================================
 
 export function createRenderTarget(
     context,
@@ -448,10 +555,12 @@ export function createRenderTarget(
     }
 
     const useDepthTexture =
-        hasDepthAttachment && depthAttachmentMode === 1;
+        hasDepthAttachment &&
+        depthAttachmentMode === 1;
 
     const useDepthRenderbuffer =
-        hasDepthAttachment && depthAttachmentMode === 0;
+        hasDepthAttachment &&
+        depthAttachmentMode === 0;
 
     if (useDepthTexture && !depthTexture) {
         throw new Error(
@@ -465,6 +574,7 @@ export function createRenderTarget(
             `Unsupported depth attachment mode: ${depthAttachmentMode}.`);
     }
 
+    // Сохраняем состояние WebGL перед созданием framebuffer.
     const previousFramebuffer = gl.getParameter(
         gl.FRAMEBUFFER_BINDING);
 
@@ -485,7 +595,10 @@ export function createRenderTarget(
             gl.FRAMEBUFFER,
             framebuffer);
 
-        // Color attachment.
+        // ---------------------------------------------------------------------
+        // Color attachment
+        // ---------------------------------------------------------------------
+
         if (hasColorAttachment) {
             gl.framebufferTexture2D(
                 gl.FRAMEBUFFER,
@@ -511,7 +624,10 @@ export function createRenderTarget(
                 gl.NONE);
         }
 
-        // Depth attachment.
+        // ---------------------------------------------------------------------
+        // Depth attachment
+        // ---------------------------------------------------------------------
+
         if (useDepthTexture) {
             gl.framebufferTexture2D(
                 gl.FRAMEBUFFER,
@@ -545,6 +661,10 @@ export function createRenderTarget(
                 depthRenderbuffer);
         }
 
+        // ---------------------------------------------------------------------
+        // Validation
+        // ---------------------------------------------------------------------
+
         const status = gl.checkFramebufferStatus(
             gl.FRAMEBUFFER);
 
@@ -560,14 +680,17 @@ export function createRenderTarget(
     }
     catch (error) {
         if (depthRenderbuffer) {
-            gl.deleteRenderbuffer(depthRenderbuffer);
+            gl.deleteRenderbuffer(
+                depthRenderbuffer);
         }
 
-        gl.deleteFramebuffer(framebuffer);
+        gl.deleteFramebuffer(
+            framebuffer);
 
         throw error;
     }
     finally {
+        // Восстанавливаем состояние вызывающей стороны.
         gl.bindRenderbuffer(
             gl.RENDERBUFFER,
             previousRenderbuffer);
@@ -589,6 +712,7 @@ export function deleteRenderTarget(context, target) {
         const currentFramebuffer = gl.getParameter(
             gl.FRAMEBUFFER_BINDING);
 
+        // Нельзя оставлять удалённый framebuffer привязанным.
         if (currentFramebuffer === target.framebuffer) {
             gl.bindFramebuffer(
                 gl.FRAMEBUFFER,
@@ -624,4 +748,448 @@ export function bindRenderTarget(context, target, hasTarget) {
     gl.bindFramebuffer(
         gl.FRAMEBUFFER,
         framebuffer);
+}
+
+// =============================================================================
+// Shaders
+// =============================================================================
+
+function compileShader(gl, type, source, stageName) {
+    if (!source || typeof source !== "string") {
+        throw new TypeError(
+            `${stageName} shader source is missing.`);
+    }
+
+    const shader = gl.createShader(type);
+
+    if (!shader) {
+        throw new Error(
+            `WebGL failed to create ${stageName} shader.`);
+    }
+
+    try {
+        gl.shaderSource(
+            shader,
+            source);
+
+        gl.compileShader(shader);
+
+        const compiled = gl.getShaderParameter(
+            shader,
+            gl.COMPILE_STATUS);
+
+        if (!compiled) {
+            const log = gl.getShaderInfoLog(shader);
+
+            throw new Error(
+                `WebGL ${stageName} shader compilation failed:\n` +
+                (log || "No compiler diagnostics available."));
+        }
+
+        return shader;
+    }
+    catch (error) {
+        gl.deleteShader(shader);
+        throw error;
+    }
+}
+
+export function createProgram(
+    context,
+    vertexSource,
+    fragmentSource) {
+
+    const gl = getGl(context);
+
+    let vertexShader = null;
+    let fragmentShader = null;
+    let program = null;
+
+    try {
+        vertexShader = compileShader(
+            gl,
+            gl.VERTEX_SHADER,
+            vertexSource,
+            "vertex");
+
+        fragmentShader = compileShader(
+            gl,
+            gl.FRAGMENT_SHADER,
+            fragmentSource,
+            "fragment");
+
+        program = gl.createProgram();
+
+        if (!program) {
+            throw new Error(
+                "WebGL failed to create a shader program.");
+        }
+
+        gl.attachShader(
+            program,
+            vertexShader);
+
+        gl.attachShader(
+            program,
+            fragmentShader);
+
+        gl.linkProgram(program);
+
+        const linked = gl.getProgramParameter(
+            program,
+            gl.LINK_STATUS);
+
+        if (!linked) {
+            const log = gl.getProgramInfoLog(program);
+
+            throw new Error(
+                "WebGL shader program linking failed:\n" +
+                (log || "No linker diagnostics available."));
+        }
+
+        return program;
+    }
+    catch (error) {
+        if (program) {
+            gl.deleteProgram(program);
+        }
+
+        throw error;
+    }
+    finally {
+        if (program && vertexShader) {
+            gl.detachShader(
+                program,
+                vertexShader);
+        }
+
+        if (program && fragmentShader) {
+            gl.detachShader(
+                program,
+                fragmentShader);
+        }
+
+        if (vertexShader) {
+            gl.deleteShader(vertexShader);
+        }
+
+        if (fragmentShader) {
+            gl.deleteShader(fragmentShader);
+        }
+    }
+}
+
+export function deleteProgram(context, program) {
+    const gl = getGl(context);
+
+    if (program) {
+        gl.deleteProgram(program);
+    }
+}
+
+// =============================================================================
+// Shader program parameters
+// =============================================================================
+
+// Uniform locations are cached per native WebGL program.
+const uniformLocationCache = new WeakMap();
+
+function getUniformLocation(gl, program, name) {
+    if (!program) {
+        throw new TypeError(
+            "Shader program is missing.");
+    }
+
+    if (!name || typeof name !== "string") {
+        throw new TypeError(
+            "Uniform name is missing.");
+    }
+
+    let locations = uniformLocationCache.get(program);
+
+    if (!locations) {
+        locations = new Map();
+        uniformLocationCache.set(program, locations);
+    }
+
+    if (locations.has(name)) {
+        const cached = locations.get(name);
+
+        if (cached === null) {
+            throw new Error(
+                `Shader uniform '${name}' was not found.`);
+        }
+
+        return cached;
+    }
+
+    const location = gl.getUniformLocation(
+        program,
+        name);
+
+    locations.set(name, location);
+
+    if (location === null) {
+        throw new Error(
+            `Shader uniform '${name}' was not found.`);
+    }
+
+    return location;
+}
+
+export function useProgram(context, program) {
+    const gl = getGl(context);
+
+    if (!program) {
+        throw new TypeError(
+            "Shader program is missing.");
+    }
+
+    gl.useProgram(program);
+}
+
+export function stopUsingProgram(context) {
+    getGl(context).useProgram(null);
+}
+
+export function setProgramInt32(
+    context,
+    program,
+    name,
+    value) {
+
+    const gl = getGl(context);
+
+    const location = getUniformLocation(
+        gl,
+        program,
+        name);
+
+    gl.uniform1i(
+        location,
+        value);
+}
+
+export function setProgramFloat(
+    context,
+    program,
+    name,
+    value) {
+
+    const gl = getGl(context);
+
+    const location = getUniformLocation(
+        gl,
+        program,
+        name);
+
+    gl.uniform1f(
+        location,
+        value);
+}
+
+export function setProgramVector2(
+    context,
+    program,
+    name,
+    x,
+    y) {
+
+    const gl = getGl(context);
+
+    const location = getUniformLocation(
+        gl,
+        program,
+        name);
+
+    gl.uniform2f(
+        location,
+        x,
+        y);
+}
+
+export function setProgramVector3(
+    context,
+    program,
+    name,
+    x,
+    y,
+    z) {
+
+    const gl = getGl(context);
+
+    const location = getUniformLocation(
+        gl,
+        program,
+        name);
+
+    gl.uniform3f(
+        location,
+        x,
+        y,
+        z);
+}
+
+export function setProgramMatrix4x4(
+    context,
+    program,
+    name,
+    m11, m12, m13, m14,
+    m21, m22, m23, m24,
+    m31, m32, m33, m34,
+    m41, m42, m43, m44) {
+    const gl = getGl(context);
+    const location = getUniformLocation(gl, program, name);
+
+    gl.uniformMatrix4fv(
+        location,
+        false,
+        new Float32Array([
+            m11, m12, m13, m14,
+            m21, m22, m23, m24,
+            m31, m32, m33, m34,
+            m41, m42, m43, m44
+        ]));
+}
+
+// -----------------------------------------------------------------------------
+// Shader resource binding
+// -----------------------------------------------------------------------------
+
+export function getMaxTextureImageUnits(context) {
+    const gl = getGl(context);
+
+    const maxUnits = gl.getParameter(
+        gl.MAX_TEXTURE_IMAGE_UNITS);
+
+    if (!Number.isInteger(maxUnits) || maxUnits <= 0) {
+        throw new Error(
+            "WebGL2 does not expose fragment texture units.");
+    }
+
+    return maxUnits;
+}
+
+export function createSampler(
+    context,
+    minFilter,
+    magFilter,
+    wrapS,
+    wrapT,
+    anisotropy) {
+
+    const gl = getGl(context);
+
+    if (!Number.isFinite(anisotropy) || anisotropy < 1.0) {
+        throw new RangeError(
+            "Anisotropy must be finite and at least 1.");
+    }
+
+    const sampler = gl.createSampler();
+
+    if (!sampler) {
+        throw new Error(
+            "WebGL failed to create a sampler.");
+    }
+
+    try {
+        gl.samplerParameteri(
+            sampler,
+            gl.TEXTURE_MIN_FILTER,
+            minFilter);
+
+        gl.samplerParameteri(
+            sampler,
+            gl.TEXTURE_MAG_FILTER,
+            magFilter);
+
+        gl.samplerParameteri(
+            sampler,
+            gl.TEXTURE_WRAP_S,
+            wrapS);
+
+        gl.samplerParameteri(
+            sampler,
+            gl.TEXTURE_WRAP_T,
+            wrapT);
+
+        if (anisotropy > 1.0) {
+            const extension = gl.getExtension(
+                "EXT_texture_filter_anisotropic");
+
+            if (!extension) {
+                throw new Error(
+                    "Anisotropic filtering is not supported.");
+            }
+
+            gl.samplerParameterf(
+                sampler,
+                extension.TEXTURE_MAX_ANISOTROPY_EXT,
+                anisotropy);
+        }
+
+        return sampler;
+    }
+    catch (error) {
+        gl.deleteSampler(sampler);
+        throw error;
+    }
+}
+
+export function deleteSampler(context, sampler) {
+    const gl = getGl(context);
+
+    if (sampler) {
+        gl.deleteSampler(sampler);
+    }
+}
+
+export function bindTextureUnit(context, unit, texture) {
+    const gl = getGl(context);
+
+    if (!texture) {
+        throw new Error(
+            "Cannot bind an invalid WebGL texture.");
+    }
+
+    gl.activeTexture(gl.TEXTURE0 + unit);
+
+    try {
+        gl.bindTexture(
+            gl.TEXTURE_2D,
+            texture);
+    }
+    finally {
+        gl.activeTexture(gl.TEXTURE0);
+    }
+}
+
+export function unbindTextureUnit(context, unit) {
+    const gl = getGl(context);
+
+    gl.activeTexture(gl.TEXTURE0 + unit);
+
+    try {
+        gl.bindTexture(
+            gl.TEXTURE_2D,
+            null);
+    }
+    finally {
+        gl.activeTexture(gl.TEXTURE0);
+    }
+}
+
+export function bindSampler(context, unit, sampler) {
+    const gl = getGl(context);
+
+    if (!sampler) {
+        throw new Error(
+            "Cannot bind an invalid WebGL sampler.");
+    }
+
+    gl.bindSampler(unit, sampler);
+}
+
+export function unbindSampler(context, unit) {
+    getGl(context).bindSampler(unit, null);
 }

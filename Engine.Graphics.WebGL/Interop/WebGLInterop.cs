@@ -94,4 +94,158 @@ internal static partial class WebGLInterop
         JSObject context,
         JSObject target,
         bool hasTarget);
+
+    [JSImport("applyRenderState", ModuleName)]
+    internal static partial void ApplyRenderState(
+    JSObject context,
+    bool blendEnabled,
+    int sourceColorFactor,
+    int destinationColorFactor,
+    int colorEquation,
+    int sourceAlphaFactor,
+    int destinationAlphaFactor,
+    int alphaEquation,
+    bool depthTestEnabled,
+    bool depthWriteEnabled,
+    int depthFunction,
+    bool cullEnabled,
+    int cullFace,
+    int frontFace,
+    bool polygonOffsetEnabled,
+    float polygonOffsetFactor,
+    float polygonOffsetUnits,
+    bool scissorEnabled,
+    int scissorX,
+    int scissorY,
+    int scissorWidth,
+    int scissorHeight);
+
+    [JSImport("clearBuffers", ModuleName)]
+    internal static partial void ClearBuffers(
+        JSObject context,
+        bool clearColor,
+        bool clearDepth,
+        float red,
+        float green,
+        float blue,
+        float alpha);
+
+    [JSImport("createBuffer", ModuleName)]
+    internal static partial JSObject CreateBuffer(
+    JSObject context,
+    int sizeInBytes,
+    int usage);
+
+    [JSImport("updateBuffer", ModuleName)]
+    internal static partial void UpdateBuffer(
+        JSObject context,
+        JSObject buffer,
+        int offsetInBytes,
+        byte[] data);
+
+    [JSImport("deleteBuffer", ModuleName)]
+    internal static partial void DeleteBuffer(
+        JSObject context,
+        JSObject buffer);
+
+    [JSImport("createProgram", ModuleName)]
+    internal static partial JSObject CreateProgram(
+    JSObject context,
+    string vertexSource,
+    string fragmentSource);
+
+    [JSImport("deleteProgram", ModuleName)]
+    internal static partial void DeleteProgram(
+        JSObject context,
+        JSObject program);
+
+    [JSImport("useProgram", ModuleName)]
+    internal static partial void UseProgram(
+    JSObject context,
+    JSObject program);
+
+    [JSImport("stopUsingProgram", ModuleName)]
+    internal static partial void StopUsingProgram(
+        JSObject context);
+
+    [JSImport("setProgramInt32", ModuleName)]
+    internal static partial void SetProgramInt32(
+        JSObject context,
+        JSObject program,
+        string name,
+        int value);
+
+    [JSImport("setProgramFloat", ModuleName)]
+    internal static partial void SetProgramFloat(
+        JSObject context,
+        JSObject program,
+        string name,
+        float value);
+
+    [JSImport("setProgramVector2", ModuleName)]
+    internal static partial void SetProgramVector2(
+        JSObject context,
+        JSObject program,
+        string name,
+        float x,
+        float y);
+
+    [JSImport("setProgramVector3", ModuleName)]
+    internal static partial void SetProgramVector3(
+        JSObject context,
+        JSObject program,
+        string name,
+        float x,
+        float y,
+        float z);
+
+    [JSImport("setProgramMatrix4x4", ModuleName)]
+    internal static partial void SetProgramMatrix4x4(
+        JSObject context,
+        JSObject program,
+        string name,
+        float m11, float m12, float m13, float m14,
+        float m21, float m22, float m23, float m24,
+        float m31, float m32, float m33, float m34,
+        float m41, float m42, float m43, float m44);
+
+    [JSImport("getMaxTextureImageUnits", ModuleName)]
+    internal static partial int GetMaxTextureImageUnits(
+    JSObject context);
+
+    [JSImport("createSampler", ModuleName)]
+    internal static partial JSObject CreateSampler(
+        JSObject context,
+        int minFilter,
+        int magFilter,
+        int wrapS,
+        int wrapT,
+        float anisotropy);
+
+    [JSImport("deleteSampler", ModuleName)]
+    internal static partial void DeleteSampler(
+        JSObject context,
+        JSObject sampler);
+
+    [JSImport("bindTextureUnit", ModuleName)]
+    internal static partial void BindTextureUnit(
+        JSObject context,
+        int unit,
+        JSObject texture);
+
+    [JSImport("unbindTextureUnit", ModuleName)]
+    internal static partial void UnbindTextureUnit(
+        JSObject context,
+        int unit);
+
+    [JSImport("bindSampler", ModuleName)]
+    internal static partial void BindSampler(
+        JSObject context,
+        int unit,
+        JSObject sampler);
+
+    [JSImport("unbindSampler", ModuleName)]
+    internal static partial void UnbindSampler(
+        JSObject context,
+        int unit);
 }

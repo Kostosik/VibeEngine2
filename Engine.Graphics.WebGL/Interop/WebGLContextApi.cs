@@ -383,4 +383,37 @@ internal sealed class WebGLContextApi
     {
         WebGLInterop.UnbindSampler(_context, unit);
     }
+
+    internal JSObject CreateVertexArray()
+    {
+        return WebGLInterop.CreateVertexArray(_context);
+    }
+
+    internal void DeleteVertexArray(JSObject vertexArray)
+    {
+        WebGLInterop.DeleteVertexArray(
+            _context,
+            vertexArray);
+    }
+
+    internal void DrawFullscreen(JSObject vertexArray)
+    {
+        WebGLInterop.DrawFullscreen(
+            _context,
+            vertexArray);
+    }
+
+    internal bool TrySetProgramVector2(
+        JSObject program,
+        string name,
+        float x,
+        float y)
+    {
+        return WebGLInterop.TrySetProgramVector2(
+            _context,
+            program,
+            name,
+            x,
+            y);
+    }
 }

@@ -894,7 +894,7 @@ export function deleteProgram(context, program) {
 // Uniform locations are cached per native WebGL program.
 const uniformLocationCache = new WeakMap();
 
-function getUniformLocation(gl, program, name) {
+function tryGetUniformLocation(gl, program, name) {
     if (!program) {
         throw new TypeError(
             "Shader program is missing.");
@@ -913,14 +913,7 @@ function getUniformLocation(gl, program, name) {
     }
 
     if (locations.has(name)) {
-        const cached = locations.get(name);
-
-        if (cached === null) {
-            throw new Error(
-                `Shader uniform '${name}' was not found.`);
-        }
-
-        return cached;
+        return locations.get(name);
     }
 
     const location = gl.getUniformLocation(
@@ -929,12 +922,47 @@ function getUniformLocation(gl, program, name) {
 
     locations.set(name, location);
 
+    return location;
+}
+
+function getUniformLocation(gl, program, name) {
+    const location = tryGetUniformLocation(
+        gl,
+        program,
+        name);
+
     if (location === null) {
         throw new Error(
             `Shader uniform '${name}' was not found.`);
     }
 
     return location;
+}
+
+export function trySetProgramVector2(
+    context,
+    program,
+    name,
+    x,
+    y) {
+
+    const gl = getGl(context);
+
+    const location = tryGetUniformLocation(
+        gl,
+        program,
+        name);
+
+    if (location === null) {
+        return false;
+    }
+
+    gl.uniform2f(
+        location,
+        x,
+        y);
+
+    return true;
 }
 
 export function useProgram(context, program) {
@@ -1192,4 +1220,48 @@ export function bindSampler(context, unit, sampler) {
 
 export function unbindSampler(context, unit) {
     getGl(context).bindSampler(unit, null);
+}
+
+export function createVertexArray(context) {
+    const gl = getGl(context);
+    const vertexArray = gl.createVertexArray();
+
+    if (!vertexArray) {
+        throw new Error(
+            "WebGL failed to create a vertex array.");
+    }
+
+    return vertexArray;
+}
+
+export function deleteVertexArray(context, vertexArray) {
+    const gl = getGl(context);
+
+    if (vertexArray) {
+        gl.deleteVertexArray(vertexArray);
+    }
+}
+
+export function drawFullscreen(context, vertexArray) {
+    const gl = getGl(context);
+
+    if (!vertexArray) {
+        throw new TypeError(
+            "Fullscreen vertex array is missing.");
+    }
+
+    const previousVertexArray = gl.getParameter(
+        gl.VERTEX_ARRAY_BINDING);
+
+    try {
+        gl.bindVertexArray(vertexArray);
+
+        gl.drawArrays(
+            gl.TRIANGLES,
+            0,
+            3);
+    }
+    finally {
+        gl.bindVertexArray(previousVertexArray);
+    }
 }

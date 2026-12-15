@@ -142,6 +142,26 @@ internal sealed class WebGLShaderProgram :
             float.IsFinite(value.M43) && float.IsFinite(value.M44);
     }
 
+    internal bool TrySetVector2(
+    string name,
+    Vector2 value)
+    {
+        ThrowIfDisposed();
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+
+        if (!value.IsFinite)
+        {
+            throw new ArgumentOutOfRangeException(nameof(value));
+        }
+
+        return _api.TrySetProgramVector2(
+            _nativeProgram,
+            name,
+            value.X,
+            value.Y);
+    }
+
     internal JSObject NativeHandle
     {
         get

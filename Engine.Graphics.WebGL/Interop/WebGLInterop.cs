@@ -248,4 +248,26 @@ internal static partial class WebGLInterop
     internal static partial void UnbindSampler(
         JSObject context,
         int unit);
+
+    [JSImport("createVertexArray", ModuleName)]
+    internal static partial JSObject CreateVertexArray(
+    JSObject context);
+
+    [JSImport("deleteVertexArray", ModuleName)]
+    internal static partial void DeleteVertexArray(
+        JSObject context,
+        JSObject vertexArray);
+
+    [JSImport("drawFullscreen", ModuleName)]
+    internal static partial void DrawFullscreen(
+        JSObject context,
+        JSObject vertexArray);
+
+    [JSImport("trySetProgramVector2", ModuleName)]
+    internal static partial bool TrySetProgramVector2(
+        JSObject context,
+        JSObject program,
+        string name,
+        float x,
+        float y);
 }

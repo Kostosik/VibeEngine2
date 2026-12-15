@@ -13,6 +13,8 @@ public sealed class LoopbackTransport :
     NetworkTransportCapabilities.Reliable |
     NetworkTransportCapabilities.Unreliable;
 
+
+
     private static readonly Dictionary<
         NetworkEndpoint,
         LoopbackTransport> Transports =
@@ -114,6 +116,7 @@ public sealed class LoopbackTransport :
             _peers.Clear();
             _accepts.Clear();
             _disconnects.Clear();
+            _connectResults.Clear();
 
             if (_endpoint.HasValue &&
                 Transports.TryGetValue(
@@ -129,7 +132,26 @@ public sealed class LoopbackTransport :
 
             _endpoint = null;
             _running = false;
+
         }
+    }
+
+    public bool TryReceiveConnectResult(
+out NetworkTransportConnectResult result)
+    {
+        EnsureRunning();
+
+        lock (Sync)
+        {
+            if (_connectResults.TryDequeue(
+                    out result))
+            {
+                return true;
+            }
+        }
+
+        result = default;
+        return false;
     }
 
     public ConnectionId Connect(

@@ -170,6 +170,15 @@ public sealed class UdpTransport :
             false;
     }
 
+    public bool TryReceiveConnectResult(
+    out NetworkTransportConnectResult result)
+    {
+        EnsureRunning();
+
+        result = default;
+        return false;
+    }
+
     public ConnectionId Connect(
         NetworkEndpoint endpoint)
     {

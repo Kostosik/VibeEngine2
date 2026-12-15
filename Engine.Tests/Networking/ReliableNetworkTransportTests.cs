@@ -8,6 +8,46 @@ namespace Engine.Tests.Networking;
 public sealed class ReliableNetworkTransportTests
 {
     [Fact]
+    public void ConnectResult_IsForwardedFromInnerTransport()
+    {
+        using var server =
+            new ReliableNetworkTransport(
+                new LoopbackTransport());
+
+        using var client =
+            new ReliableNetworkTransport(
+                new LoopbackTransport());
+
+        var serverEndpoint =
+            new NetworkEndpoint(
+                "server",
+                3100);
+
+        var clientEndpoint =
+            new NetworkEndpoint(
+                "client",
+                3101);
+
+        server.Start(serverEndpoint);
+        client.Start(clientEndpoint);
+
+        var clientConnection =
+            client.Connect(serverEndpoint);
+
+        Assert.True(
+            client.TryReceiveConnectResult(
+                out var result));
+
+        Assert.Equal(
+            clientConnection,
+            result.Connection);
+
+        Assert.Equal(
+            NetworkTransportConnectStatus.Connected,
+            result.Status);
+    }
+
+    [Fact]
     public void ReliablePacket_IsDeliveredThroughTransport()
     {
         using var server =

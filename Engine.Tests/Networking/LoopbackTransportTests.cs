@@ -7,6 +7,49 @@ namespace Engine.Tests.Networking;
 public sealed class LoopbackTransportTests
 {
     [Fact]
+    public void Connect_QueuesSuccessfulConnectResult()
+    {
+        using var server =
+            new LoopbackTransport();
+
+        using var client =
+            new LoopbackTransport();
+
+        var serverEndpoint =
+            new NetworkEndpoint(
+                "server",
+                1900);
+
+        var clientEndpoint =
+            new NetworkEndpoint(
+                "client",
+                1901);
+
+        server.Start(serverEndpoint);
+        client.Start(clientEndpoint);
+
+        var clientConnection =
+            client.Connect(serverEndpoint);
+
+        Assert.True(
+            client.TryReceiveConnectResult(
+                out var result));
+
+        Assert.Equal(
+            clientConnection,
+            result.Connection);
+
+        Assert.Equal(
+            NetworkTransportConnectStatus.Connected,
+            result.Status);
+
+        Assert.Null(result.FailureReason);
+
+        Assert.False(
+            client.TryReceiveConnectResult(out _));
+    }
+
+    [Fact]
     public void Connect_FromClient_IsAcceptedByServer()
     {
         using var server =

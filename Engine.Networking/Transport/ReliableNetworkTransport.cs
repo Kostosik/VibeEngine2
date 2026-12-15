@@ -98,6 +98,15 @@ public sealed class ReliableNetworkTransport :
         _inner.Stop();
     }
 
+    public bool TryReceiveConnectResult(
+    out NetworkTransportConnectResult result)
+    {
+        EnsureRunning();
+
+        return _inner.TryReceiveConnectResult(
+            out result);
+    }
+
     public ConnectionId Connect(
         NetworkEndpoint endpoint)
     {

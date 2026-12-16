@@ -32,12 +32,48 @@ public static class BrowserRuntimeBuilder
     public static IReadOnlyList<string> GetMissingFiles(
         string directory)
     {
-        return RequiredFiles
+        var missing = RequiredFiles
             .Where(file => !File.Exists(
                 Path.Combine(
                     directory,
                     file.Replace('/', Path.DirectorySeparatorChar))))
-            .ToArray();
+            .ToList();
+
+        var frameworkDirectory = Path.Combine(
+            directory,
+            "_framework");
+
+        if (!Directory.Exists(frameworkDirectory))
+        {
+            return missing;
+        }
+
+        var runtimeAssemblies = Directory.GetFiles(
+            frameworkDirectory,
+            "Engine.*.dll",
+            SearchOption.TopDirectoryOnly);
+
+        if (runtimeAssemblies.Length == 0)
+        {
+            missing.Add("_framework/Engine.*.dll");
+            return missing;
+        }
+
+        var referenceDirectory = Path.Combine(
+            directory,
+            "Engine.Reference");
+
+        foreach (var assembly in runtimeAssemblies)
+        {
+            var fileName = Path.GetFileName(assembly);
+
+            if (!File.Exists(Path.Combine(referenceDirectory, fileName)))
+            {
+                missing.Add($"Engine.Reference/{fileName}");
+            }
+        }
+
+        return missing;
     }
 
     public static bool ContainsRequiredFiles(string directory)
@@ -135,6 +171,12 @@ public static class BrowserRuntimeBuilder
                     Path.Combine(publishedSite, "_content"),
                     Path.Combine(runtimeDirectory, "_content"));
 
+                CopyEngineReferenceAssemblies(
+                    sourceRoot,
+                    configuration,
+                    Path.Combine(publishedSite, "_framework"),
+                    Path.Combine(runtimeDirectory, "Engine.Reference"));
+
                 var missing = GetMissingFiles(runtimeDirectory);
 
                 if (missing.Count > 0)
@@ -191,6 +233,8 @@ public static class BrowserRuntimeBuilder
         startInfo.ArgumentList.Add(configuration);
         startInfo.ArgumentList.Add("--output");
         startInfo.ArgumentList.Add(outputDirectory);
+        startInfo.ArgumentList.Add("-p:PublishTrimmed=false");
+        startInfo.ArgumentList.Add("-p:ProduceReferenceAssembly=true");
 
         using var process = new Process
         {
@@ -286,6 +330,101 @@ public static class BrowserRuntimeBuilder
                 + Environment.NewLine
                 + details);
         }
+    }
+
+    private static void CopyEngineReferenceAssemblies(
+    string sourceRoot,
+    string configuration,
+    string frameworkDirectory,
+    string destinationDirectory)
+    {
+        var runtimeAssemblies = Directory.GetFiles(
+            frameworkDirectory,
+            "Engine.*.dll",
+            SearchOption.TopDirectoryOnly);
+
+        if (runtimeAssemblies.Length == 0)
+        {
+            throw new InvalidOperationException(
+                "No Engine assemblies were found in the published browser runtime.");
+        }
+
+        var referenceAssemblies = Directory
+            .EnumerateFiles(
+                sourceRoot,
+                "Engine.*.dll",
+                SearchOption.AllDirectories)
+            .Where(path => IsEngineReferenceAssembly(
+                path,
+                sourceRoot,
+                configuration))
+            .GroupBy(
+                Path.GetFileName,
+                StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                group => group.Key,
+                group => group.ToArray(),
+                StringComparer.OrdinalIgnoreCase);
+
+        Directory.CreateDirectory(destinationDirectory);
+
+        foreach (var runtimeAssembly in runtimeAssemblies)
+        {
+            var fileName = Path.GetFileName(runtimeAssembly);
+
+            if (!referenceAssemblies.TryGetValue(
+                    fileName,
+                    out var candidates))
+            {
+                throw new FileNotFoundException(
+                    $"Reference assembly was not found for '{fileName}'.");
+            }
+
+            if (candidates.Length != 1)
+            {
+                throw new InvalidOperationException(
+                    $"Expected exactly one reference assembly for '{fileName}', " +
+                    $"but found {candidates.Length}.");
+            }
+
+            File.Copy(
+                candidates[0],
+                Path.Combine(destinationDirectory, fileName),
+                overwrite: true);
+        }
+    }
+
+    private static bool IsEngineReferenceAssembly(
+        string path,
+        string sourceRoot,
+        string configuration)
+    {
+        var relativePath = Path.GetRelativePath(sourceRoot, path);
+
+        var parts = relativePath.Split(
+            Path.DirectorySeparatorChar,
+            Path.AltDirectorySeparatorChar);
+
+        if (parts.Length < 5 ||
+            !string.Equals(
+                parts[^2],
+                "ref",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        for (var i = 0; i < parts.Length - 3; i++)
+        {
+            if (string.Equals(parts[i], "obj", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(parts[i + 1], configuration, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(parts[i + 2], "net8.0", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static void CopyDirectory(

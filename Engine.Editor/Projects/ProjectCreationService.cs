@@ -133,6 +133,29 @@ public sealed class ProjectCreationService
                     StringComparer.OrdinalIgnoreCase)
                 .ToArray();
 
+        var referenceAssemblies = isBrowser
+    ? GetBrowserRuntimeReferenceAssemblies(runtimeDirectory)
+    : Array.Empty<string>();
+
+        if (isBrowser)
+        {
+            var referenceNames = referenceAssemblies
+                .Select(Path.GetFileName)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var missingReferences = runtimeAssemblies
+                .Select(Path.GetFileName)
+                .Where(name => !referenceNames.Contains(name))
+                .ToArray();
+
+            if (missingReferences.Length > 0)
+            {
+                throw new InvalidOperationException(
+                    "Browser runtime has no reference assemblies for: " +
+                    string.Join(", ", missingReferences));
+            }
+        }
+
         if (runtimeAssemblies.Length == 0)
         {
             throw new InvalidOperationException(
@@ -168,6 +191,21 @@ public sealed class ProjectCreationService
                             Path.GetFileName(assemblyPath)));
                 }
 
+                var referenceDirectory = Path.Combine(
+                    stagingDirectory,
+                    "Engine.Reference");
+
+                Directory.CreateDirectory(referenceDirectory);
+
+                foreach (var assemblyPath in referenceAssemblies)
+                {
+                    File.Copy(
+                        assemblyPath,
+                        Path.Combine(
+                            referenceDirectory,
+                            Path.GetFileName(assemblyPath)));
+                }
+
                 var contentDirectory = Path.Combine(
                     runtimeDirectory,
                     "_content");
@@ -194,7 +232,9 @@ public sealed class ProjectCreationService
             WriteFile(
                 Path.Combine(stagingDirectory, projectFileName),
                 isBrowser
-                    ? CreateBrowserProjectFileContents(runtimeAssemblies)
+                        ? CreateBrowserProjectFileContents(
+                                runtimeAssemblies,
+                                referenceAssemblies)
                     : CreateProjectFileContents(runtimeAssemblies));
 
             WriteFile(
@@ -872,7 +912,8 @@ public sealed class ProjectCreationService
     }
 
     private static string CreateBrowserProjectFileContents(
-    IReadOnlyList<string> runtimeAssemblies)
+    IReadOnlyList<string> runtimeAssemblies,
+    IReadOnlyList<string> referenceAssemblies)
     {
         var lines = new List<string>
     {
@@ -882,12 +923,14 @@ public sealed class ProjectCreationService
         "    <ImplicitUsings>enable</ImplicitUsings>",
         "    <Nullable>enable</Nullable>",
         "    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>",
+        "    <WasmEnableWebcil>false</WasmEnableWebcil>",
         "  </PropertyGroup>",
         "",
         "  <ItemGroup>"
     };
 
-        foreach (var assemblyPath in runtimeAssemblies)
+        // Compile-time references.
+        foreach (var assemblyPath in referenceAssemblies)
         {
             var assemblyFile = Path.GetFileName(assemblyPath);
             var assemblyName = Path.GetFileNameWithoutExtension(
@@ -897,10 +940,10 @@ public sealed class ProjectCreationService
                 $"    <Reference Include=\"{XmlEscape(assemblyName)}\">");
 
             lines.Add(
-                $"      <HintPath>Engine\\{XmlEscape(assemblyFile)}</HintPath>");
+                $"      <HintPath>Engine.Reference\\{XmlEscape(assemblyFile)}</HintPath>");
 
             lines.Add(
-                "      <Private>true</Private>");
+                "      <Private>false</Private>");
 
             lines.Add(
                 "    </Reference>");
@@ -909,6 +952,13 @@ public sealed class ProjectCreationService
         lines.AddRange(
             new[]
             {
+            "  </ItemGroup>",
+            "",
+            "  <ItemGroup>",
+            "    <None Update=\"Engine\\Engine.*.dll\">",
+            "      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>",
+            "    </None>",
+            "    <WasmAssembliesToBundle Include=\"Engine\\Engine.*.dll\" />",
             "  </ItemGroup>",
             "</Project>"
             });
@@ -1425,6 +1475,30 @@ public sealed class ProjectCreationService
         return Directory
             .GetFiles(
                 frameworkDirectory,
+                "Engine.*.dll",
+                SearchOption.TopDirectoryOnly)
+            .Where(IsManagedAssembly)
+            .OrderBy(
+                Path.GetFileName,
+                StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    private static string[] GetBrowserRuntimeReferenceAssemblies(
+    string directory)
+    {
+        var referenceDirectory = Path.Combine(
+            directory,
+            "Engine.Reference");
+
+        if (!Directory.Exists(referenceDirectory))
+        {
+            return Array.Empty<string>();
+        }
+
+        return Directory
+            .GetFiles(
+                referenceDirectory,
                 "Engine.*.dll",
                 SearchOption.TopDirectoryOnly)
             .Where(IsManagedAssembly)

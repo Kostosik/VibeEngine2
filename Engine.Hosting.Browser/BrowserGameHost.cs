@@ -3,6 +3,7 @@ using Engine.Core.Application;
 using Engine.Core.Math;
 using Engine.Graphics;
 using Engine.Graphics.WebGL;
+using Engine.Input;
 using Engine.Runtime;
 using System.Runtime.ExceptionServices;
 using System.Runtime.Versioning;
@@ -91,6 +92,7 @@ public static class BrowserGameHost
         options ??= new BrowserGameHostOptions();
 
         ValidateOptions(options);
+        options.Input.Validate();
         BeginStartup();
 
         WebGLGraphicsDeviceContext? graphicsContext = null;
@@ -98,7 +100,7 @@ public static class BrowserGameHost
         EngineRuntime? runtime = null;
         HostedApplication? hostedApplication = null;
         GameLoop? gameLoop = null;
-
+        BrowserInputBackend? inputBackend = null;
         try
         {
             graphicsContext = await WebGLGraphicsDeviceContext.CreateAsync(
@@ -126,9 +128,22 @@ public static class BrowserGameHost
                     canvasSize.FramebufferHeight,
                     camera));
 
+            inputBackend = await BrowserInputBackend.CreateAsync(
+                graphicsOptions.CanvasElementId,
+                options.Input.ModuleUrl,
+                cancellationToken);
+
+            var inputActions = new InputActionMap();
+
+            var input = new ActionInput(
+                inputBackend,
+                inputActions);
+
             var services = new EngineRuntimeServices(
                 graphicsDevice,
-                camera);
+                input,
+                camera,
+                inputActions);
 
             runtime = new EngineRuntime(
                 options.RuntimeOptions,
@@ -150,7 +165,8 @@ public static class BrowserGameHost
                 hostedApplication,
                 graphicsDevice,
                 graphicsContext,
-                camera);
+                camera,
+                inputBackend);
 
             gameLoop.Initialize();
 
@@ -162,12 +178,13 @@ public static class BrowserGameHost
         {
             ThrowStartupException(
                 startupException,
-                CleanupStartup(
-                    gameLoop,
-                    hostedApplication,
-                    runtime,
-                    graphicsDevice,
-                    graphicsContext));
+            CleanupStartup(
+                gameLoop,
+                hostedApplication,
+                runtime,
+                graphicsDevice,
+                graphicsContext,
+                inputBackend));
 
             throw;
         }
@@ -257,7 +274,7 @@ public static class BrowserGameHost
         HostedApplication? hostedApplication,
         EngineRuntime? runtime,
         IGraphicsDevice? graphicsDevice,
-        IDisposable? graphicsContext)
+        IDisposable? graphicsContext, IDisposable? inputBackend = null)
     {
         var errors = new List<Exception>();
 
@@ -284,7 +301,12 @@ public static class BrowserGameHost
                 runtime.Dispose,
                 errors);
         }
-
+        if (inputBackend is not null)
+        {
+            TryCleanup(
+                inputBackend.Dispose,
+                errors);
+        }
         if (graphicsDevice is not null)
         {
             TryCleanup(

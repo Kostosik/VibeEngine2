@@ -17,7 +17,7 @@ public sealed class BrowserGameHostSession : IDisposable
     private readonly IGraphicsDevice? _graphicsDevice;
     private readonly WebGLGraphicsDeviceContext? _graphicsContext;
     private readonly Camera2D? _camera;
-
+    private readonly IDisposable? _inputBackend;
     private bool _shutdown;
 
     internal BrowserGameHostSession(
@@ -26,7 +26,8 @@ public sealed class BrowserGameHostSession : IDisposable
         IDisposable applicationLifetime,
         IGraphicsDevice? graphicsDevice = null,
         WebGLGraphicsDeviceContext? graphicsContext = null,
-        Camera2D? camera = null)
+        Camera2D? camera = null,
+        IDisposable? inputBackend = null)
     {
         _runtime = runtime;
         _gameLoop = gameLoop;
@@ -35,6 +36,7 @@ public sealed class BrowserGameHostSession : IDisposable
         _graphicsDevice = graphicsDevice;
         _graphicsContext = graphicsContext;
         _camera = camera;
+        _inputBackend = inputBackend;
     }
 
     public bool IsShutdown => _shutdown;
@@ -146,6 +148,13 @@ public sealed class BrowserGameHostSession : IDisposable
         TryCleanup(
             _runtime.Dispose,
             errors);
+
+        if (_inputBackend is not null)
+        {
+            TryCleanup(
+                _inputBackend.Dispose,
+                errors);
+        }
 
         if (_graphicsDevice is not null)
         {

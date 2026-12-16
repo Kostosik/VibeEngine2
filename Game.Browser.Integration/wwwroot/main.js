@@ -42,8 +42,6 @@ async function getBrowserEntryPoint() {
                 await runtime.getAssemblyExports(
                     config.mainAssemblyName);
 
-            await runtime.runMain();
-
             return assemblyExports.Game
                 .Browser.Integration.BrowserEntryPoint;
         })();

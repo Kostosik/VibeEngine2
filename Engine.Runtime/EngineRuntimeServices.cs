@@ -21,6 +21,24 @@ public sealed class EngineRuntimeServices
         _inputActions = inputActions ?? new InputActionMap();
     }
 
+
+    public EngineRuntimeServices(
+        IGraphicsDevice graphics,
+        IInput input,
+        Camera2D camera,
+        InputActionMap? inputActions = null)
+    {
+        ArgumentNullException.ThrowIfNull(graphics);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(camera);
+
+        _graphics = graphics;
+        _input = input;
+        _camera = camera;
+        _inputActions = inputActions ?? new InputActionMap();
+    }
+
+
     public EngineRuntimeServices(
         IGraphicsDevice graphics,
         IInput input,

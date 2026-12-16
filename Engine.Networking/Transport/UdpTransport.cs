@@ -158,26 +158,32 @@ public sealed class UdpTransport :
         var connections =
             _connections.Values.ToArray();
 
-        foreach (var endpoint in
-                 connections)
+        foreach (var pair in _connections)
         {
-            try
+            if (_remoteConnectionIds.TryGetValue(
+                    pair.Key,
+                    out var remoteConnection))
             {
-                SendControl(
-                    endpoint,
+                TrySendControl(
+                    pair.Value,
                     DisconnectMessage,
-                    ConnectionId.Invalid);
-            }
-            catch (SocketException)
-            {
+                    pair.Key,
+                    remoteConnection);
             }
         }
 
         _connections.Clear();
         _connectionsByEndpoint.Clear();
+        _remoteConnectionIds.Clear();
+
+        _pendingOutbound.Clear();
+        _pendingOutboundByEndpoint.Clear();
+        _pendingInbound.Clear();
+
         _accepts.Clear();
         _disconnects.Clear();
         _packets.Clear();
+        _connectResults.Clear();
 
         _socket?.Dispose();
 
@@ -304,9 +310,15 @@ public sealed class UdpTransport :
     }
 
     public void Disconnect(
-        ConnectionId connection)
+    ConnectionId connection)
     {
         EnsureRunning();
+
+        if (_pendingOutbound.ContainsKey(connection))
+        {
+            RemovePendingOutbound(connection);
+            return;
+        }
 
         if (!_connections.TryGetValue(
                 connection,
@@ -315,17 +327,25 @@ public sealed class UdpTransport :
             return;
         }
 
+        if (!_remoteConnectionIds.TryGetValue(
+                connection,
+                out var remoteConnection))
+        {
+            RemoveConnection(connection);
+            return;
+        }
+
         try
         {
             SendControl(
                 endpoint,
                 DisconnectMessage,
-                connection);
+                connection,
+                remoteConnection);
         }
         finally
         {
-            RemoveConnection(
-                connection);
+            RemoveConnection(connection);
         }
     }
 
@@ -468,26 +488,23 @@ public sealed class UdpTransport :
 
         while (socket.Available > 0)
         {
-            EndPoint remote =
-                new IPEndPoint(
-                    IPAddress.Any,
-                    0);
+            EndPoint remote = new IPEndPoint(
+                IPAddress.Any,
+                0);
 
             int length;
 
             try
             {
-                length =
-                    socket.ReceiveFrom(
-                        _receiveBuffer,
-                        SocketFlags.None,
-                        ref remote);
+                length = socket.ReceiveFrom(
+                    _receiveBuffer,
+                    SocketFlags.None,
+                    ref remote);
             }
             catch (SocketException exception)
-                when (exception.SocketErrorCode ==
-                      SocketError.WouldBlock)
+                when (exception.SocketErrorCode == SocketError.WouldBlock)
             {
-                return;
+                break;
             }
 
             if (remote is not IPEndPoint remoteEndpoint)
@@ -500,119 +517,389 @@ public sealed class UdpTransport :
                 length,
                 remoteEndpoint);
         }
+
+        UpdatePendingConnections();
+    }
+
+    private void UpdatePendingConnections()
+    {
+        var now = Stopwatch.GetTimestamp();
+
+        foreach (var pair in _pendingOutbound.ToArray())
+        {
+            var connection = pair.Key;
+            var pending = pair.Value;
+
+            if (HasElapsed(
+                    pending.StartedTimestamp,
+                    now,
+                    ConnectTimeout))
+            {
+                RemovePendingOutbound(connection);
+
+                _connectResults.Enqueue(
+                    new NetworkTransportConnectResult(
+                        connection,
+                        NetworkTransportConnectStatus.Failed,
+                        NetworkConnectionFailureReason.TimedOut));
+
+                continue;
+            }
+
+            if (!HasElapsed(
+                    pending.LastSentTimestamp,
+                    now,
+                    HandshakeRetryInterval))
+            {
+                continue;
+            }
+
+            var message = pending.RemoteConnection.IsValid
+                ? ConnectConfirmMessage
+                : ConnectRequestMessage;
+
+            TrySendControl(
+                pending.Endpoint,
+                message,
+                connection,
+                pending.RemoteConnection);
+
+            pending.LastSentTimestamp = now;
+        }
+
+        foreach (var pair in _pendingInbound.ToArray())
+        {
+            if (HasElapsed(
+                    pair.Value.StartedTimestamp,
+                    now,
+                    ConnectTimeout))
+            {
+                _pendingInbound.Remove(pair.Key);
+            }
+        }
     }
 
     private void ProcessDatagram(
-        byte[] buffer,
-        int length,
-        IPEndPoint remoteEndpoint)
+    byte[] buffer,
+    int length,
+    IPEndPoint remoteEndpoint)
     {
-        if (length <
-            HeaderSize)
+        if (length < HeaderSize)
         {
             return;
         }
 
-        var span =
-            buffer.AsSpan(
-                0,
-                length);
+        var span = buffer.AsSpan(0, length);
 
-        if (BinaryPrimitives.ReadUInt16LittleEndian(
-                span[..2]) !=
-            Magic)
+        if (BinaryPrimitives.ReadUInt16LittleEndian(span[..2]) != Magic ||
+            span[2] != Version)
         {
             return;
         }
 
-        if (span[2] !=
-            Version)
+        var kind = span[3];
+
+        var senderConnection = new ConnectionId(
+            BinaryPrimitives.ReadUInt64LittleEndian(span[4..12]));
+
+        if (kind == PacketMessage)
+        {
+            ProcessPacket(
+                span,
+                remoteEndpoint,
+                senderConnection);
+
+            return;
+        }
+
+        if (length != ControlHeaderSize)
         {
             return;
         }
 
-        var kind =
-            span[3];
-
-        var remoteConnection =
-            new ConnectionId(
-                BinaryPrimitives.ReadUInt64LittleEndian(
-                    span[4..12]));
+        var targetConnection = new ConnectionId(
+            BinaryPrimitives.ReadUInt64LittleEndian(span[12..20]));
 
         switch (kind)
         {
             case ConnectRequestMessage:
-                ProcessConnect(
-                    remoteEndpoint,
-                    remoteConnection);
+                ProcessConnectRequest(remoteEndpoint, senderConnection);
+                break;
 
+            case ConnectChallengeMessage:
+                ProcessConnectChallenge(
+                    remoteEndpoint,
+                    senderConnection,
+                    targetConnection);
+                break;
+
+            case ConnectConfirmMessage:
+                ProcessConnectConfirm(
+                    remoteEndpoint,
+                    senderConnection,
+                    targetConnection);
+                break;
+
+            case ConnectEstablishedMessage:
+                ProcessConnectEstablished(
+                    remoteEndpoint,
+                    senderConnection,
+                    targetConnection);
                 break;
 
             case DisconnectMessage:
                 ProcessDisconnect(
-                    remoteEndpoint);
-
-                break;
-
-            case PacketMessage:
-                ProcessPacket(
-                    span,
-                    remoteEndpoint);
-
+                    remoteEndpoint,
+                    senderConnection,
+                    targetConnection);
                 break;
         }
     }
 
-    private void ProcessConnect(
-        IPEndPoint remoteEndpoint,
-        ConnectionId remoteConnection)
+    private void ProcessConnectRequest(
+    IPEndPoint remoteEndpoint,
+    ConnectionId remoteConnection)
     {
         if (!remoteConnection.IsValid)
         {
             return;
         }
 
-        if (_connectionsByEndpoint.ContainsKey(
-                remoteEndpoint))
+        if (_connectionsByEndpoint.TryGetValue(
+                remoteEndpoint,
+                out var existingConnection))
+        {
+            if (_remoteConnectionIds.TryGetValue(
+                    existingConnection,
+                    out var knownRemote) &&
+                knownRemote == remoteConnection)
+            {
+                TrySendControl(
+                    remoteEndpoint,
+                    ConnectChallengeMessage,
+                    existingConnection,
+                    remoteConnection);
+            }
+
+            return;
+        }
+
+        if (_pendingInbound.TryGetValue(
+                remoteEndpoint,
+                out var existingPending))
+        {
+            if (existingPending.RemoteConnection == remoteConnection)
+            {
+                TrySendControl(
+                    remoteEndpoint,
+                    ConnectChallengeMessage,
+                    existingPending.LocalConnection,
+                    remoteConnection);
+            }
+
+            return;
+        }
+
+        if (_connections.Count + _pendingInbound.Count >= MaxPendingConnections)
         {
             return;
         }
 
-        var connection =
-            CreateConnection(
-                remoteEndpoint);
+        var localConnection = new ConnectionId(_nextConnectionId++);
+
+        _pendingInbound.Add(
+            remoteEndpoint,
+            new PendingInboundConnection(
+                localConnection,
+                remoteConnection,
+                Stopwatch.GetTimestamp()));
+
+        TrySendControl(
+            remoteEndpoint,
+            ConnectChallengeMessage,
+            localConnection,
+            remoteConnection);
+    }
+
+    private void ProcessConnectChallenge(
+        IPEndPoint remoteEndpoint,
+        ConnectionId remoteConnection,
+        ConnectionId targetConnection)
+    {
+        if (!_pendingOutboundByEndpoint.TryGetValue(
+                remoteEndpoint,
+                out var localConnection))
+        {
+            return;
+        }
+
+        if (targetConnection != localConnection ||
+            !_pendingOutbound.TryGetValue(
+                localConnection,
+                out var pending))
+        {
+            return;
+        }
+
+        if (!remoteConnection.IsValid)
+        {
+            return;
+        }
+
+        if (pending.RemoteConnection.IsValid &&
+            pending.RemoteConnection != remoteConnection)
+        {
+            return;
+        }
+
+        pending.RemoteConnection = remoteConnection;
+        pending.LastSentTimestamp = Stopwatch.GetTimestamp();
+
+        TrySendControl(
+            remoteEndpoint,
+            ConnectConfirmMessage,
+            localConnection,
+            remoteConnection);
+    }
+
+    private void ProcessConnectConfirm(
+        IPEndPoint remoteEndpoint,
+        ConnectionId remoteConnection,
+        ConnectionId targetConnection)
+    {
+        if (!_pendingInbound.TryGetValue(
+                remoteEndpoint,
+                out var pending))
+        {
+            if (_connectionsByEndpoint.TryGetValue(
+                    remoteEndpoint,
+                    out var existingConnection) &&
+                existingConnection == targetConnection &&
+                _remoteConnectionIds.TryGetValue(
+                    existingConnection,
+                    out var knownRemote) &&
+                knownRemote == remoteConnection)
+            {
+                TrySendControl(
+                    remoteEndpoint,
+                    ConnectEstablishedMessage,
+                    existingConnection,
+                    remoteConnection);
+            }
+
+            return;
+        }
+
+        if (pending.LocalConnection != targetConnection ||
+            pending.RemoteConnection != remoteConnection)
+        {
+            return;
+        }
+
+        _pendingInbound.Remove(remoteEndpoint);
+
+        ActivateConnection(
+            pending.LocalConnection,
+            remoteEndpoint,
+            pending.RemoteConnection);
 
         _accepts.Enqueue(
             new PendingAccept(
-                connection,
+                pending.LocalConnection,
                 new NetworkEndpoint(
                     remoteEndpoint.Address.ToString(),
                     remoteEndpoint.Port)));
+
+        TrySendControl(
+            remoteEndpoint,
+            ConnectEstablishedMessage,
+            pending.LocalConnection,
+            pending.RemoteConnection);
     }
 
-    private void ProcessDisconnect(
-        IPEndPoint remoteEndpoint)
+    private void ProcessConnectEstablished(
+        IPEndPoint remoteEndpoint,
+        ConnectionId remoteConnection,
+        ConnectionId targetConnection)
     {
-        if (!_connectionsByEndpoint.TryGetValue(
+        if (!_pendingOutboundByEndpoint.TryGetValue(
                 remoteEndpoint,
-                out var connection))
+                out var localConnection))
         {
             return;
         }
 
-        RemoveConnection(
-            connection);
+        if (targetConnection != localConnection ||
+            !_pendingOutbound.TryGetValue(
+                localConnection,
+                out var pending) ||
+            pending.RemoteConnection != remoteConnection)
+        {
+            return;
+        }
 
-        _disconnects.Enqueue(
-            connection);
+        RemovePendingOutbound(localConnection);
+
+        ActivateConnection(
+            localConnection,
+            remoteEndpoint,
+            remoteConnection);
+
+        _connectResults.Enqueue(
+            new NetworkTransportConnectResult(
+                localConnection,
+                NetworkTransportConnectStatus.Connected));
+    }
+
+    private void ProcessDisconnect(
+        IPEndPoint remoteEndpoint,
+        ConnectionId remoteConnection,
+        ConnectionId targetConnection)
+    {
+        if (!_connectionsByEndpoint.TryGetValue(
+                remoteEndpoint,
+                out var localConnection) ||
+            localConnection != targetConnection)
+        {
+            return;
+        }
+
+        if (!_remoteConnectionIds.TryGetValue(
+                localConnection,
+                out var knownRemote) ||
+            knownRemote != remoteConnection)
+        {
+            return;
+        }
+
+        RemoveConnection(localConnection);
+        _disconnects.Enqueue(localConnection);
+    }
+
+    private void ActivateConnection(
+    ConnectionId localConnection,
+    IPEndPoint endpoint,
+    ConnectionId remoteConnection)
+    {
+        _connections.Add(
+            localConnection,
+            endpoint);
+
+        _connectionsByEndpoint.Add(
+            endpoint,
+            localConnection);
+
+        _remoteConnectionIds.Add(
+            localConnection,
+            remoteConnection);
     }
 
     private void ProcessPacket(
         ReadOnlySpan<byte> span,
-        IPEndPoint remoteEndpoint)
+        IPEndPoint remoteEndpoint,
+        ConnectionId remoteConnection)
     {
-        if (span.Length <
-            PacketHeaderSize)
+        if (span.Length < PacketHeaderSize)
         {
             return;
         }
@@ -620,6 +907,14 @@ public sealed class UdpTransport :
         if (!_connectionsByEndpoint.TryGetValue(
                 remoteEndpoint,
                 out var connection))
+        {
+            return;
+        }
+
+        if (!_remoteConnectionIds.TryGetValue(
+                connection,
+                out var knownRemote) ||
+            knownRemote != remoteConnection)
         {
             return;
         }
@@ -696,6 +991,8 @@ public sealed class UdpTransport :
     private void RemoveConnection(
         ConnectionId connection)
     {
+        _remoteConnectionIds.Remove(connection);
+
         if (!_connections.Remove(
                 connection,
                 out var endpoint))
@@ -703,8 +1000,7 @@ public sealed class UdpTransport :
             return;
         }
 
-        _connectionsByEndpoint.Remove(
-            endpoint);
+        _connectionsByEndpoint.Remove(endpoint);
     }
 
     private void SendControl(

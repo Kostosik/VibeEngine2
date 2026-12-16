@@ -7,6 +7,47 @@ namespace Engine.Tests.Networking;
 public sealed class UdpTransportTests
 {
     [Fact]
+    public void Connect_WithoutPeer_FailsAfterTimeout()
+    {
+        using var client = new UdpTransport();
+
+        client.Start(
+            new NetworkEndpoint("127.0.0.1", 29102));
+
+        var connection = client.Connect(
+            new NetworkEndpoint("127.0.0.1", 29103));
+
+        NetworkTransportConnectResult? result = null;
+
+        for (var i = 0; i < 3000; i++)
+        {
+            while (client.TryReceiveConnectResult(out var candidate))
+            {
+                if (candidate.Connection == connection)
+                {
+                    result = candidate;
+                }
+            }
+
+            if (result.HasValue)
+            {
+                break;
+            }
+
+            Thread.Sleep(2);
+        }
+
+        Assert.True(result.HasValue);
+        Assert.Equal(
+            NetworkTransportConnectStatus.Failed,
+            result.Value.Status);
+
+        Assert.Equal(
+            NetworkConnectionFailureReason.TimedOut,
+            result.Value.FailureReason);
+    }
+
+    [Fact]
     public void Connect_SendAndReceive_UsesRealUdpSocket()
     {
         using var server =
@@ -36,8 +77,10 @@ public sealed class UdpTransportTests
                 serverEndpoint);
 
         var accepted =
-            WaitForAccept(
-                server);
+            WaitForConnection(
+                client,
+                server,
+                clientConnection);
 
         var packet =
             new NetworkPacket(
@@ -154,5 +197,54 @@ public sealed class UdpTransportTests
 
         throw new Xunit.Sdk.XunitException(
             "Condition was not satisfied before timeout.");
+    }
+
+    private static (
+    ConnectionId Connection,
+    NetworkEndpoint Endpoint) WaitForConnection(
+    UdpTransport client,
+    UdpTransport server,
+    ConnectionId clientConnection)
+    {
+        NetworkTransportConnectResult? result = null;
+
+        (ConnectionId Connection, NetworkEndpoint Endpoint)? accepted = null;
+
+        for (var i = 0; i < 1000; i++)
+        {
+            if (server.TryAccept(
+                    out var serverConnection,
+                    out var endpoint))
+            {
+                accepted = (serverConnection, endpoint);
+            }
+
+            while (client.TryReceiveConnectResult(out var candidate))
+            {
+                if (candidate.Connection == clientConnection)
+                {
+                    result = candidate;
+                }
+            }
+
+            if (result.HasValue &&
+                result.Value.Status == NetworkTransportConnectStatus.Failed)
+            {
+                throw new Xunit.Sdk.XunitException(
+                    $"UDP connection failed: {result.Value.FailureReason}");
+            }
+
+            if (result.HasValue &&
+                result.Value.Status == NetworkTransportConnectStatus.Connected &&
+                accepted.HasValue)
+            {
+                return accepted.Value;
+            }
+
+            Thread.Sleep(2);
+        }
+
+        throw new Xunit.Sdk.XunitException(
+            "Timed out waiting for UDP handshake.");
     }
 }

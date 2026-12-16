@@ -118,6 +118,8 @@ public sealed class ProjectCreationService
         // Resolve all required binaries before creating any project files.
         var isBrowser = templateId == BrowserTemplateId;
 
+
+
         var runtimeDirectory = isBrowser
             ? ResolveBrowserRuntimeDirectory()
             : ResolveEngineRuntimeDirectory();
@@ -132,6 +134,27 @@ public sealed class ProjectCreationService
                     Path.GetFileName,
                     StringComparer.OrdinalIgnoreCase)
                 .ToArray();
+
+        var browserManifest = isBrowser
+    ? BrowserRuntimeManifest.Load(runtimeDirectory)
+    : null;
+
+        var desktopRuntimeAssemblies = isBrowser
+            ? Array.Empty<string>()
+            : Directory.GetFiles(
+                runtimeDirectory,
+                "*.dll",
+                SearchOption.TopDirectoryOnly)
+                .OrderBy(
+                    Path.GetFileName,
+                    StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
+        if (!isBrowser && desktopRuntimeAssemblies.Length == 0)
+        {
+            throw new InvalidOperationException(
+                $"No runtime assemblies were found in '{runtimeDirectory}'.");
+        }
 
         var referenceAssemblies = isBrowser
     ? GetBrowserRuntimeReferenceAssemblies(runtimeDirectory)
@@ -180,48 +203,31 @@ public sealed class ProjectCreationService
 
             if (isBrowser)
             {
-                Directory.CreateDirectory(engineDirectory);
-
-                foreach (var assemblyPath in runtimeAssemblies)
+                foreach (var assembly in browserManifest!.RuntimeAssemblies)
                 {
-                    File.Copy(
-                        assemblyPath,
-                        Path.Combine(
-                            engineDirectory,
-                            Path.GetFileName(assemblyPath)));
+                    CopyDistributionFile(
+                        runtimeDirectory,
+                        assembly.RelativePath,
+                        stagingDirectory);
                 }
 
-                var referenceDirectory = Path.Combine(
-                    stagingDirectory,
-                    "Engine.Reference");
-
-                Directory.CreateDirectory(referenceDirectory);
-
-                foreach (var assemblyPath in referenceAssemblies)
+                foreach (var assembly in browserManifest.CompileReferences)
                 {
-                    File.Copy(
-                        assemblyPath,
-                        Path.Combine(
-                            referenceDirectory,
-                            Path.GetFileName(assemblyPath)));
+                    CopyDistributionFile(
+                        runtimeDirectory,
+                        assembly.RelativePath,
+                        stagingDirectory);
                 }
-
-                var contentDirectory = Path.Combine(
-                    runtimeDirectory,
-                    "_content");
 
                 CopyDirectory(
-                    contentDirectory,
-                    Path.Combine(
-                        stagingDirectory,
-                        "wwwroot",
-                        "_content"));
+                    Path.Combine(runtimeDirectory, "_content"),
+                    Path.Combine(stagingDirectory, "wwwroot", "_content"));
             }
             else
             {
                 CopyDirectory(
                     runtimeDirectory,
-                    engineDirectory);
+                    Path.Combine(stagingDirectory, "Engine"));
             }
 
             Directory.CreateDirectory(
@@ -232,9 +238,7 @@ public sealed class ProjectCreationService
             WriteFile(
                 Path.Combine(stagingDirectory, projectFileName),
                 isBrowser
-                        ? CreateBrowserProjectFileContents(
-                                runtimeAssemblies,
-                                referenceAssemblies)
+                        ? CreateBrowserProjectFileContents(browserManifest!)
                     : CreateProjectFileContents(runtimeAssemblies));
 
             WriteFile(
@@ -329,6 +333,31 @@ public sealed class ProjectCreationService
 
             throw;
         }
+    }
+
+    private static void CopyDistributionFile(
+    string sourceRoot,
+    string relativePath,
+    string destinationRoot)
+    {
+        var normalizedPath = relativePath.Replace(
+            '/',
+            Path.DirectorySeparatorChar);
+
+        var source = Path.Combine(sourceRoot, normalizedPath);
+        var destination = Path.Combine(destinationRoot, normalizedPath);
+
+        if (!File.Exists(source))
+        {
+            throw new FileNotFoundException(
+                $"Distribution file was not found: {relativePath}",
+                source);
+        }
+
+        Directory.CreateDirectory(
+            Path.GetDirectoryName(destination)!);
+
+        File.Copy(source, destination);
     }
 
     private static void CreateEmptyStartupScene(
@@ -912,8 +941,7 @@ public sealed class ProjectCreationService
     }
 
     private static string CreateBrowserProjectFileContents(
-    IReadOnlyList<string> runtimeAssemblies,
-    IReadOnlyList<string> referenceAssemblies)
+    BrowserRuntimeManifest manifest)
     {
         var lines = new List<string>
     {
@@ -930,38 +958,44 @@ public sealed class ProjectCreationService
     };
 
         // Compile-time references.
-        foreach (var assemblyPath in referenceAssemblies)
+        foreach (var assembly in manifest.CompileReferences)
         {
-            var assemblyFile = Path.GetFileName(assemblyPath);
-            var assemblyName = Path.GetFileNameWithoutExtension(
-                assemblyFile);
+            var path = assembly.RelativePath.Replace('/', '\\');
 
             lines.Add(
-                $"    <Reference Include=\"{XmlEscape(assemblyName)}\">");
+                $"    <Reference Include=\"{XmlEscape(assembly.AssemblyName)}\">");
 
             lines.Add(
-                $"      <HintPath>Engine.Reference\\{XmlEscape(assemblyFile)}</HintPath>");
+                $"      <HintPath>{XmlEscape(path)}</HintPath>");
 
-            lines.Add(
-                "      <Private>false</Private>");
-
-            lines.Add(
-                "    </Reference>");
+            lines.Add("      <Private>false</Private>");
+            lines.Add("    </Reference>");
         }
 
-        lines.AddRange(
-            new[]
-            {
-            "  </ItemGroup>",
-            "",
-            "  <ItemGroup>",
-            "    <None Update=\"Engine\\Engine.*.dll\">",
-            "      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>",
-            "    </None>",
-            "    <WasmAssembliesToBundle Include=\"Engine\\Engine.*.dll\" />",
-            "  </ItemGroup>",
-            "</Project>"
-            });
+        lines.AddRange(new[]
+        {
+        "  </ItemGroup>",
+        "",
+        "  <ItemGroup>",
+        "    <None Update=\"Engine\\**\\*.dll\">",
+        "      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>",
+        "    </None>"
+    });
+
+        // Runtime assemblies are bundled explicitly.
+        foreach (var assembly in manifest.RuntimeAssemblies)
+        {
+            var path = assembly.RelativePath.Replace('/', '\\');
+
+            lines.Add(
+                $"    <WasmAssembliesToBundle Include=\"{XmlEscape(path)}\" />");
+        }
+
+        lines.AddRange(new[]
+        {
+        "  </ItemGroup>",
+        "</Project>"
+    });
 
         return string.Join(
             Environment.NewLine,
@@ -1448,14 +1482,22 @@ public sealed class ProjectCreationService
     Write-Host "Root: $site"
     Write-Host "Press Ctrl+C to stop the server.`n"
 
-    if (Get-Command py -ErrorAction SilentlyContinue) {
-        py -m http.server $Port --directory $site
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+
+    try {
+        if (Get-Command py -ErrorAction SilentlyContinue) {
+            py -m http.server $Port --directory $site
+        }
+        elseif (Get-Command python -ErrorAction SilentlyContinue) {
+            python -m http.server $Port --directory $site
+        }
+        else {
+            throw "Python launcher not found. Install Python or add it to PATH."
+        }
     }
-    elseif (Get-Command python -ErrorAction SilentlyContinue) {
-        python -m http.server $Port --directory $site
-    }
-    else {
-        throw "Python launcher not found. Install Python or add it to PATH."
+    finally {
+        $ErrorActionPreference = $previousPreference
     }
     """ + Environment.NewLine;
     }

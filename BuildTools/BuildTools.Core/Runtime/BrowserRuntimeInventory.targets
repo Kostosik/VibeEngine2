@@ -1,0 +1,35 @@
+﻿<Project>
+  <Target
+    Name="_VibeEngineCollectBrowserDependencies"
+    AfterTargets="ResolveReferences"
+    Condition="'$(MSBuildProjectFullPath)' == '$(VibeEngineInventoryProject)'
+           And '$(VibeEngineInventoryFile)' != ''">
+
+    <ItemGroup>
+      <_VibeCompileReference
+        Include="@(ReferencePath)"
+        Condition="'%(ReferencePath.Extension)' == '.dll'
+          And (
+            '%(ReferencePath.NuGetPackageId)' != ''
+            Or '%(ReferencePath.NuGetSourceType)' == 'Package'
+            Or '%(ReferencePath.ReferenceSourceTarget)' == 'ProjectReference'
+            Or '%(ReferencePath.MSBuildSourceProjectFile)' != ''
+          )" />
+
+      <_VibeRuntimeAssembly
+        Include="@(ReferenceCopyLocalPaths)"
+        Condition="'%(ReferenceCopyLocalPaths.Extension)' == '.dll'" />
+    </ItemGroup>
+
+    <WriteLinesToFile
+      File="$(VibeEngineInventoryFile)"
+      Lines="@(_VibeCompileReference->'C|%(FullPath)')"
+      Overwrite="true" />
+
+    <WriteLinesToFile
+      File="$(VibeEngineInventoryFile)"
+      Lines="@(_VibeRuntimeAssembly->'R|%(FullPath)|%(DestinationSubPath)')"
+      Overwrite="false" />
+
+  </Target>
+</Project>

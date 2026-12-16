@@ -1,5 +1,6 @@
 ﻿
 using System.Diagnostics;
+using System.Reflection;
 using System.Text;
 
 namespace BuildTools.Core.Runtime;
@@ -38,6 +39,31 @@ public static class BrowserRuntimeBuilder
                     directory,
                     file.Replace('/', Path.DirectorySeparatorChar))))
             .ToList();
+
+        var manifestPath = Path.Combine(
+    directory,
+    "BrowserRuntimeManifest.json");
+
+        if (!File.Exists(manifestPath))
+        {
+            missing.Add("BrowserRuntimeManifest.json");
+        }
+        else
+        {
+            try
+            {
+                _ = BrowserRuntimeManifest.Load(directory);
+            }
+            catch (Exception exception) when (
+                exception is IOException
+                    or InvalidDataException
+                    or System.Text.Json.JsonException
+                    or BadImageFormatException)
+            {
+                missing.Add(
+                    $"BrowserRuntimeManifest.json: {exception.Message}");
+            }
+        }
 
         var frameworkDirectory = Path.Combine(
             directory,
@@ -128,6 +154,16 @@ public static class BrowserRuntimeBuilder
                 parent,
                 $".BrowserRuntimeBuild-{Guid.NewGuid():N}");
 
+            var inventoryFile = Path.Combine(
+                workspace,
+                "browser-runtime.items");
+
+            var inventoryTargetsFile = Path.Combine(
+                workspace,
+                "BrowserRuntimeInventory.targets");
+
+            CopyInventoryTargets(inventoryTargetsFile);
+
             var publishDirectory = Path.Combine(
                 workspace,
                 "publish");
@@ -150,6 +186,8 @@ public static class BrowserRuntimeBuilder
                     projectPath,
                     publishDirectory,
                     configuration,
+                    inventoryFile,
+                    inventoryTargetsFile,
                     onOutput,
                     cancellationToken).ConfigureAwait(false);
 
@@ -171,11 +209,12 @@ public static class BrowserRuntimeBuilder
                     Path.Combine(publishedSite, "_content"),
                     Path.Combine(runtimeDirectory, "_content"));
 
-                CopyEngineReferenceAssemblies(
-                    sourceRoot,
-                    configuration,
+                var manifest = CreateRuntimeManifest(
+                    inventoryFile,
                     Path.Combine(publishedSite, "_framework"),
-                    Path.Combine(runtimeDirectory, "Engine.Reference"));
+                    runtimeDirectory);
+
+                manifest.Save(runtimeDirectory);
 
                 var missing = GetMissingFiles(runtimeDirectory);
 
@@ -210,6 +249,8 @@ public static class BrowserRuntimeBuilder
         string projectPath,
         string outputDirectory,
         string configuration,
+        string inventoryFile,
+        string inventoryTargetsFile,
         Action<string, bool>? onOutput,
         CancellationToken cancellationToken)
     {
@@ -235,6 +276,18 @@ public static class BrowserRuntimeBuilder
         startInfo.ArgumentList.Add(outputDirectory);
         startInfo.ArgumentList.Add("-p:PublishTrimmed=false");
         startInfo.ArgumentList.Add("-p:ProduceReferenceAssembly=true");
+
+        startInfo.ArgumentList.Add(
+    "-p:RuntimeIdentifier=browser-wasm");
+
+        startInfo.ArgumentList.Add(
+            $"-p:VibeEngineInventoryProject={Path.GetFullPath(projectPath)}");
+
+        startInfo.ArgumentList.Add(
+            $"-p:VibeEngineInventoryFile={inventoryFile}");
+
+        startInfo.ArgumentList.Add(
+            $"-p:CustomAfterMicrosoftCommonTargets={inventoryTargetsFile}");
 
         using var process = new Process
         {
@@ -332,99 +385,314 @@ public static class BrowserRuntimeBuilder
         }
     }
 
-    private static void CopyEngineReferenceAssemblies(
-    string sourceRoot,
-    string configuration,
-    string frameworkDirectory,
-    string destinationDirectory)
+    private static void CopyInventoryTargets(string destination)
     {
-        var runtimeAssemblies = Directory.GetFiles(
-            frameworkDirectory,
-            "Engine.*.dll",
-            SearchOption.TopDirectoryOnly);
+        const string resourceName =
+            "BuildTools.Core.Runtime.BrowserRuntimeInventory.targets";
 
-        if (runtimeAssemblies.Length == 0)
+        using var resource = typeof(BrowserRuntimeBuilder)
+            .Assembly
+            .GetManifestResourceStream(resourceName)
+            ?? throw new InvalidOperationException(
+                $"Embedded resource was not found: {resourceName}");
+
+        using var output = File.Create(destination);
+
+        resource.CopyTo(output);
+    }
+
+    private static BrowserRuntimeManifest CreateRuntimeManifest(
+    string inventoryFile,
+    string publishedFrameworkDirectory,
+    string runtimeDirectory)
+    {
+        if (!File.Exists(inventoryFile))
         {
-            throw new InvalidOperationException(
-                "No Engine assemblies were found in the published browser runtime.");
+            throw new FileNotFoundException(
+                "Browser dependency inventory was not generated.",
+                inventoryFile);
         }
 
-        var referenceAssemblies = Directory
-            .EnumerateFiles(
-                sourceRoot,
-                "Engine.*.dll",
-                SearchOption.AllDirectories)
-            .Where(path => IsEngineReferenceAssembly(
-                path,
-                sourceRoot,
-                configuration))
-            .GroupBy(
-                Path.GetFileName,
-                StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(
-                group => group.Key,
-                group => group.ToArray(),
-                StringComparer.OrdinalIgnoreCase);
+        var compileReferences = new Dictionary<string, BrowserRuntimeAssembly>(
+            StringComparer.OrdinalIgnoreCase);
 
-        Directory.CreateDirectory(destinationDirectory);
+        var runtimeAssemblies = new Dictionary<string, BrowserRuntimeAssembly>(
+            StringComparer.OrdinalIgnoreCase);
 
-        foreach (var runtimeAssembly in runtimeAssemblies)
+        var lines = File.ReadAllLines(inventoryFile);
+
+        foreach (var line in lines)
         {
-            var fileName = Path.GetFileName(runtimeAssembly);
+            if (string.IsNullOrWhiteSpace(line))
+                continue;
 
-            if (!referenceAssemblies.TryGetValue(
-                    fileName,
-                    out var candidates))
-            {
+            var parts = line.Split('|', 3);
+
+            if (parts.Length < 2)
+                throw new InvalidDataException(
+                    $"Invalid dependency inventory entry: {line}");
+
+            var source = Path.GetFullPath(parts[1]);
+
+            if (!File.Exists(source))
                 throw new FileNotFoundException(
-                    $"Reference assembly was not found for '{fileName}'.");
+                    "Resolved dependency was not found.",
+                    source);
+
+            if (!string.Equals(
+                    Path.GetExtension(source),
+                    ".dll",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
             }
+
+            AssemblyName identity;
+
+            try
+            {
+                identity = AssemblyName.GetAssemblyName(source);
+            }
+            catch (BadImageFormatException)
+            {
+                // Native DLLs are not managed assembly references.
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(identity.Name))
+                continue;
+
+            if (parts[0] == "C")
+            {
+                if (identity.Name.EndsWith(
+                        ".resources",
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                AddCompileReference(
+                    source,
+                    identity,
+                    runtimeDirectory,
+                    compileReferences);
+            }
+            else if (parts[0] == "R")
+            {
+                var destinationSubPath =
+                    parts.Length >= 3 && !string.IsNullOrWhiteSpace(parts[2])
+                        ? parts[2]
+                        : Path.GetFileName(source);
+
+                AddRuntimeAssembly(
+                    source,
+                    identity,
+                    destinationSubPath,
+                    publishedFrameworkDirectory,
+                    runtimeDirectory,
+                    runtimeAssemblies);
+            }
+            else
+            {
+                throw new InvalidDataException(
+                    $"Unknown dependency inventory type: {parts[0]}");
+            }
+        }
+
+        if (compileReferences.Count == 0)
+            throw new InvalidOperationException(
+                "No compile-time browser dependencies were resolved.");
+
+        if (runtimeAssemblies.Count == 0)
+            throw new InvalidOperationException(
+                "No runtime browser dependencies were resolved.");
+
+        return new BrowserRuntimeManifest
+        {
+            CompileReferences = compileReferences.Values
+                .OrderBy(x => x.AssemblyName, StringComparer.OrdinalIgnoreCase)
+                .ToArray(),
+
+            RuntimeAssemblies = runtimeAssemblies.Values
+                .OrderBy(x => x.RelativePath, StringComparer.OrdinalIgnoreCase)
+                .ToArray()
+        };
+    }
+
+    private static void AddCompileReference(
+    string source,
+    AssemblyName identity,
+    string runtimeDirectory,
+    IDictionary<string, BrowserRuntimeAssembly> result)
+    {
+        var name = identity.Name!;
+
+        var relativePath = $"Engine.Reference/{Path.GetFileName(source)}";
+
+        var entry = new BrowserRuntimeAssembly(
+            name,
+            identity.FullName!,
+            relativePath);
+
+        if (result.TryGetValue(name, out var existing))
+        {
+            if (!string.Equals(
+                    existing.AssemblyIdentity,
+                    entry.AssemblyIdentity,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    $"Conflicting compile references for '{name}'.");
+            }
+
+            return;
+        }
+
+        var destination = GetDistributionPath(
+            runtimeDirectory,
+            relativePath);
+
+        Directory.CreateDirectory(
+            Path.GetDirectoryName(destination)!);
+
+        File.Copy(source, destination, overwrite: true);
+
+        result.Add(name, entry);
+    }
+
+    private static void AddRuntimeAssembly(
+        string source,
+        AssemblyName identity,
+        string destinationSubPath,
+        string publishedFrameworkDirectory,
+        string runtimeDirectory,
+        IDictionary<string, BrowserRuntimeAssembly> result)
+    {
+        var normalizedSubPath = NormalizeRelativePath(
+            destinationSubPath);
+
+        var publishedPath = Path.Combine(
+            publishedFrameworkDirectory,
+            normalizedSubPath.Replace(
+                '/',
+                Path.DirectorySeparatorChar));
+
+        if (!File.Exists(publishedPath))
+        {
+            var candidates = Directory.GetFiles(
+                    publishedFrameworkDirectory,
+                    Path.GetFileName(source),
+                    SearchOption.AllDirectories)
+                .Where(path => HasAssemblyIdentity(
+                    path,
+                    identity.FullName!))
+                .ToArray();
 
             if (candidates.Length != 1)
             {
-                throw new InvalidOperationException(
-                    $"Expected exactly one reference assembly for '{fileName}', " +
-                    $"but found {candidates.Length}.");
+                throw new FileNotFoundException(
+                    $"Published browser assembly was not found: " +
+                    $"{destinationSubPath}");
             }
 
-            File.Copy(
-                candidates[0],
-                Path.Combine(destinationDirectory, fileName),
-                overwrite: true);
+            publishedPath = candidates[0];
+
+            normalizedSubPath = Path.GetRelativePath(
+                    publishedFrameworkDirectory,
+                    publishedPath)
+                .Replace('\\', '/');
         }
+
+        if (!HasAssemblyIdentity(
+                publishedPath,
+                identity.FullName!))
+        {
+            throw new InvalidDataException(
+                $"Published assembly identity differs from resolved dependency: " +
+                $"{identity.FullName}");
+        }
+
+        var relativePath = $"Engine/{normalizedSubPath}";
+
+        var entry = new BrowserRuntimeAssembly(
+            identity.Name!,
+            identity.FullName!,
+            relativePath);
+
+        // A managed assembly can have only one selected runtime identity
+        // for a given culture.
+        var key = $"{identity.Name}|{identity.CultureName}";
+
+        if (result.TryGetValue(key, out var existing))
+        {
+            if (!string.Equals(
+                    existing.AssemblyIdentity,
+                    entry.AssemblyIdentity,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    $"Conflicting runtime assemblies: {identity.Name}");
+            }
+
+            return;
+        }
+
+        var destination = GetDistributionPath(
+            runtimeDirectory,
+            relativePath);
+
+        Directory.CreateDirectory(
+            Path.GetDirectoryName(destination)!);
+
+        File.Copy(publishedPath, destination, overwrite: true);
+
+        result.Add(key, entry);
     }
 
-    private static bool IsEngineReferenceAssembly(
-        string path,
-        string sourceRoot,
-        string configuration)
+    private static string NormalizeRelativePath(string path)
     {
-        var relativePath = Path.GetRelativePath(sourceRoot, path);
+        var normalized = path.Replace('\\', '/');
 
-        var parts = relativePath.Split(
-            Path.DirectorySeparatorChar,
-            Path.AltDirectorySeparatorChar);
+        if (Path.IsPathRooted(path) ||
+            normalized.Split('/').Any(
+                part => part is "." or ".."))
+        {
+            throw new InvalidDataException(
+                $"Invalid runtime destination path: {path}");
+        }
 
-        if (parts.Length < 5 ||
-            !string.Equals(
-                parts[^2],
-                "ref",
-                StringComparison.OrdinalIgnoreCase))
+        return normalized;
+    }
+
+    private static string GetDistributionPath(
+        string root,
+        string relativePath)
+    {
+        return Path.GetFullPath(
+            Path.Combine(
+                root,
+                relativePath.Replace(
+                    '/',
+                    Path.DirectorySeparatorChar)));
+    }
+
+    private static bool HasAssemblyIdentity(
+        string path,
+        string expectedIdentity)
+    {
+        try
+        {
+            var actual = AssemblyName.GetAssemblyName(path);
+
+            return string.Equals(
+                actual.FullName,
+                expectedIdentity,
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch (BadImageFormatException)
         {
             return false;
         }
-
-        for (var i = 0; i < parts.Length - 3; i++)
-        {
-            if (string.Equals(parts[i], "obj", StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(parts[i + 1], configuration, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(parts[i + 2], "net8.0", StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static void CopyDirectory(

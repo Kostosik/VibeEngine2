@@ -6,4 +6,10 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+	<ItemGroup>
+		<EmbeddedResource
+		  Include="Runtime\BrowserRuntimeInventory.targets"
+		  LogicalName="BuildTools.Core.Runtime.BrowserRuntimeInventory.targets" />
+	</ItemGroup>
+
 </Project>

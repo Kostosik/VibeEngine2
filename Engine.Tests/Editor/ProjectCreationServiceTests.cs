@@ -291,32 +291,108 @@ public sealed class ProjectCreationServiceTests
 
     private static string CreateBrowserRuntime(string rootDirectory)
     {
-        var runtimeDirectory = Path.Combine(rootDirectory, "BrowserRuntime");
-        var frameworkDirectory = Path.Combine(runtimeDirectory, "_framework");
-        Directory.CreateDirectory(frameworkDirectory);
+        var runtimeDirectory = Path.Combine(
+            rootDirectory,
+            "BrowserRuntime");
 
-        // A valid managed assembly provides readable PE metadata for generated references.
+        var frameworkDirectory = Path.Combine(
+            runtimeDirectory,
+            "_framework");
+
+        var engineDirectory = Path.Combine(
+            runtimeDirectory,
+            "Engine");
+
+        var referenceDirectory = Path.Combine(
+            runtimeDirectory,
+            "Engine.Reference");
+
+        Directory.CreateDirectory(frameworkDirectory);
+        Directory.CreateDirectory(engineDirectory);
+        Directory.CreateDirectory(referenceDirectory);
+
+        // Используем настоящую managed DLL тестовой сборки.
+        // Этот тест проверяет создание структуры проекта,
+        // а не компиляцию игровых зависимостей.
         var testAssembly = typeof(ProjectCreationServiceTests).Assembly.Location;
 
-        foreach (var assembly in new[]
+        var identity = System.Reflection.AssemblyName.GetAssemblyName(
+            testAssembly);
+
+        var assemblyNames = new[]
         {
-            "Engine.Core.dll",
-            "Engine.Camera.dll",
-            "Engine.Graphics.dll",
-            "Engine.Graphics2D.dll",
-            "Engine.Input.dll",
-            "Engine.Runtime.dll",
-            "Engine.Hosting.Browser.dll",
-            "Engine.Graphics.WebGL.dll"
-        })
+        "Engine.Core.dll",
+        "Engine.Camera.dll",
+        "Engine.Graphics.dll",
+        "Engine.Graphics2D.dll",
+        "Engine.Input.dll",
+        "Engine.Runtime.dll",
+        "Engine.Hosting.Browser.dll",
+        "Engine.Graphics.WebGL.dll",
+        "SharpGLTF.Core.dll",
+        "StbiSharp.dll"
+    };
+
+        var compileReferences =
+            new List<BrowserRuntimeAssembly>();
+
+        var runtimeAssemblies =
+            new List<BrowserRuntimeAssembly>();
+
+        foreach (var assemblyName in assemblyNames)
         {
-            File.Copy(testAssembly, Path.Combine(frameworkDirectory, assembly));
+            // Browser framework files.
+            File.Copy(
+                testAssembly,
+                Path.Combine(frameworkDirectory, assemblyName));
+
+            // Runtime distribution.
+            File.Copy(
+                testAssembly,
+                Path.Combine(engineDirectory, assemblyName));
+
+            // Compile-time references.
+            File.Copy(
+                testAssembly,
+                Path.Combine(referenceDirectory, assemblyName));
+
+            compileReferences.Add(
+                new BrowserRuntimeAssembly(
+                    identity.Name!,
+                    identity.FullName!,
+                    $"Engine.Reference/{assemblyName}"));
+
+            runtimeAssemblies.Add(
+                new BrowserRuntimeAssembly(
+                    identity.Name!,
+                    identity.FullName!,
+                    $"Engine/{assemblyName}"));
         }
 
-        WriteBrowserRuntimeFile(runtimeDirectory, "_framework/dotnet.js");
-        WriteBrowserRuntimeFile(runtimeDirectory, "_framework/dotnet.native.wasm");
-        WriteBrowserRuntimeFile(runtimeDirectory, "_content/Engine.Graphics.WebGL/webgl.js");
-        WriteBrowserRuntimeFile(runtimeDirectory, "_content/Engine.Hosting.Browser/browser-input.js");
+        // Create Browser Runtime manifest.
+        var manifest = new BrowserRuntimeManifest
+        {
+            CompileReferences = compileReferences,
+            RuntimeAssemblies = runtimeAssemblies
+        };
+
+        manifest.Save(runtimeDirectory);
+
+        WriteBrowserRuntimeFile(
+            runtimeDirectory,
+            "_framework/dotnet.js");
+
+        WriteBrowserRuntimeFile(
+            runtimeDirectory,
+            "_framework/dotnet.native.wasm");
+
+        WriteBrowserRuntimeFile(
+            runtimeDirectory,
+            "_content/Engine.Graphics.WebGL/webgl.js");
+
+        WriteBrowserRuntimeFile(
+            runtimeDirectory,
+            "_content/Engine.Hosting.Browser/browser-input.js");
 
         return runtimeDirectory;
     }

@@ -64,41 +64,6 @@ public static class BrowserRuntimeBuilder
                     $"BrowserRuntimeManifest.json: {exception.Message}");
             }
         }
-
-        var frameworkDirectory = Path.Combine(
-            directory,
-            "_framework");
-
-        if (!Directory.Exists(frameworkDirectory))
-        {
-            return missing;
-        }
-
-        var runtimeAssemblies = Directory.GetFiles(
-            frameworkDirectory,
-            "Engine.*.dll",
-            SearchOption.TopDirectoryOnly);
-
-        if (runtimeAssemblies.Length == 0)
-        {
-            missing.Add("_framework/Engine.*.dll");
-            return missing;
-        }
-
-        var referenceDirectory = Path.Combine(
-            directory,
-            "Engine.Reference");
-
-        foreach (var assembly in runtimeAssemblies)
-        {
-            var fileName = Path.GetFileName(assembly);
-
-            if (!File.Exists(Path.Combine(referenceDirectory, fileName)))
-            {
-                missing.Add($"Engine.Reference/{fileName}");
-            }
-        }
-
         return missing;
     }
 

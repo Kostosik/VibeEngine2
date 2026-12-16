@@ -880,23 +880,13 @@ public sealed class ProjectCreationService
     private static bool ContainsRequiredBrowserRuntime(
         string directory)
     {
-        return BrowserRuntimeBuilder.ContainsRequiredFiles(directory)
-               && GetBrowserRuntimeAssemblies(directory).Length > 0;
+        return BrowserRuntimeBuilder.ContainsRequiredFiles(directory);
     }
 
     private static string ValidateBrowserRuntimeDirectory(
         string directory)
     {
-        var missing = BrowserRuntimeBuilder
-            .GetMissingFiles(directory)
-            .ToList();
-
-        var assemblies = GetBrowserRuntimeAssemblies(directory);
-
-        if (assemblies.Length == 0)
-        {
-            missing.Add("_framework/Engine.*.dll");
-        }
+        var missing = BrowserRuntimeBuilder.GetMissingFiles(directory);
 
         if (missing.Count > 0)
         {
@@ -920,6 +910,7 @@ public sealed class ProjectCreationService
         "    <Nullable>enable</Nullable>",
         "    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>",
         "    <WasmEnableWebcil>false</WasmEnableWebcil>",
+        "    <EnableDefaultWasmAssembliesToBundle>false</EnableDefaultWasmAssembliesToBundle>",
         "  </PropertyGroup>",
         "",
         "  <ItemGroup>"
@@ -942,28 +933,25 @@ public sealed class ProjectCreationService
 
         lines.AddRange(new[]
         {
-        "  </ItemGroup>",
-        "",
-        "  <ItemGroup>",
-        "    <None Update=\"Engine\\**\\*.dll\">",
-        "      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>",
-        "    </None>"
-    });
+            "  </ItemGroup>",
+            "",
+            "  <ItemGroup>",
+            "    <WasmAssembliesToBundle Include=\"$(TargetPath)\" />"
+        });
 
-        // Runtime assemblies are bundled explicitly.
-        foreach (var assembly in manifest.RuntimeAssemblies)
-        {
-            var path = assembly.RelativePath.Replace('/', '\\');
+                foreach (var assembly in manifest.RuntimeAssemblies)
+                {
+                    var path = assembly.RelativePath.Replace('/', '\\');
 
-            lines.Add(
-                $"    <WasmAssembliesToBundle Include=\"{XmlEscape(path)}\" />");
-        }
+                    lines.Add(
+                        $"    <WasmAssembliesToBundle Include=\"{XmlEscape(path)}\" />");
+                }
 
-        lines.AddRange(new[]
-        {
-        "  </ItemGroup>",
-        "</Project>"
-    });
+                lines.AddRange(new[]
+                {
+            "  </ItemGroup>",
+            "</Project>"
+        });
 
         return string.Join(
             Environment.NewLine,
@@ -1468,54 +1456,6 @@ public sealed class ProjectCreationService
         $ErrorActionPreference = $previousPreference
     }
     """ + Environment.NewLine;
-    }
-
-    private static string[] GetBrowserRuntimeAssemblies(
-        string directory)
-    {
-        var frameworkDirectory = Path.Combine(
-            directory,
-            "_framework");
-
-        if (!Directory.Exists(frameworkDirectory))
-        {
-            return Array.Empty<string>();
-        }
-
-        return Directory
-            .GetFiles(
-                frameworkDirectory,
-                "Engine.*.dll",
-                SearchOption.TopDirectoryOnly)
-            .Where(IsManagedAssembly)
-            .OrderBy(
-                Path.GetFileName,
-                StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-    }
-
-    private static string[] GetBrowserRuntimeReferenceAssemblies(
-    string directory)
-    {
-        var referenceDirectory = Path.Combine(
-            directory,
-            "Engine.Reference");
-
-        if (!Directory.Exists(referenceDirectory))
-        {
-            return Array.Empty<string>();
-        }
-
-        return Directory
-            .GetFiles(
-                referenceDirectory,
-                "Engine.*.dll",
-                SearchOption.TopDirectoryOnly)
-            .Where(IsManagedAssembly)
-            .OrderBy(
-                Path.GetFileName,
-                StringComparer.OrdinalIgnoreCase)
-            .ToArray();
     }
 
     private static string CreateGameContents()

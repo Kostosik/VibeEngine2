@@ -5,21 +5,32 @@
     Condition="'$(MSBuildProjectFullPath)' == '$(VibeEngineInventoryProject)'
            And '$(VibeEngineInventoryFile)' != ''">
 
-    <ItemGroup>
-      <_VibeCompileReference
-        Include="@(ReferencePathWithRefAssemblies)"
-        Condition="'%(ReferencePath.Extension)' == '.dll'
-          And (
-            '%(ReferencePath.NuGetPackageId)' != ''
-            Or '%(ReferencePath.NuGetSourceType)' == 'Package'
-            Or '%(ReferencePath.ReferenceSourceTarget)' == 'ProjectReference'
-            Or '%(ReferencePath.MSBuildSourceProjectFile)' != ''
-          )" />
+	<ItemGroup>
+		<_VibeCompileReference
+			Include="@(ReferencePathWithRefAssemblies)"
+			Condition="'%(ReferencePathWithRefAssemblies.Extension)' == '.dll'
+			  And '%(ReferencePathWithRefAssemblies.NuGetIsFrameworkReference)' != 'true'
+			  And '%(ReferencePathWithRefAssemblies.NuGetPackageId)' != 'Microsoft.NETCore.App.Ref'
+			  And '%(ReferencePathWithRefAssemblies.NuGetPackageId)' != 'Microsoft.AspNetCore.App.Ref'
+			  And (
+				'%(ReferencePathWithRefAssemblies.NuGetPackageId)' != ''
+				Or '%(ReferencePathWithRefAssemblies.ReferenceSourceTarget)' == 'ProjectReference'
+				Or '%(ReferencePathWithRefAssemblies.MSBuildSourceProjectFile)' != ''
+			  )" />
 
-      <_VibeRuntimeAssembly
-        Include="@(ReferenceCopyLocalPaths)"
-        Condition="'%(ReferenceCopyLocalPaths.Extension)' == '.dll'" />
-    </ItemGroup>
+		<_VibeRuntimeAssembly
+			Include="@(ReferenceCopyLocalPaths)"
+			Condition="'%(ReferenceCopyLocalPaths.Extension)' == '.dll'
+			  And '%(ReferenceCopyLocalPaths.NuGetIsFrameworkReference)' != 'true'
+			  And '%(ReferenceCopyLocalPaths.NuGetPackageId)' != 'Microsoft.NETCore.App.Ref'
+			  And '%(ReferenceCopyLocalPaths.NuGetPackageId)' != 'Microsoft.AspNetCore.App.Ref'
+			  And !$([System.String]::Copy('%(ReferenceCopyLocalPaths.NuGetPackageId)').StartsWith('Microsoft.NETCore.App.Runtime.'))
+			  And (
+				'%(ReferenceCopyLocalPaths.NuGetPackageId)' != ''
+				Or '%(ReferenceCopyLocalPaths.ReferenceSourceTarget)' == 'ProjectReference'
+				Or '%(ReferenceCopyLocalPaths.MSBuildSourceProjectFile)' != ''
+			  )" />
+	</ItemGroup>
 
     <WriteLinesToFile
       File="$(VibeEngineInventoryFile)"

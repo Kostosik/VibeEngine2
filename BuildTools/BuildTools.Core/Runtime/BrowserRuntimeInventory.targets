@@ -1,13 +1,13 @@
 ﻿<Project>
   <Target
     Name="_VibeEngineCollectBrowserDependencies"
-    AfterTargets="ResolveReferences"
+    AfterTargets="FindReferenceAssembliesForReferences"
     Condition="'$(MSBuildProjectFullPath)' == '$(VibeEngineInventoryProject)'
            And '$(VibeEngineInventoryFile)' != ''">
 
     <ItemGroup>
       <_VibeCompileReference
-        Include="@(ReferencePath)"
+        Include="@(ReferencePathWithRefAssemblies)"
         Condition="'%(ReferencePath.Extension)' == '.dll'
           And (
             '%(ReferencePath.NuGetPackageId)' != ''

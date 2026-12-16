@@ -154,6 +154,8 @@ public static class BrowserRuntimeBuilder
                 parent,
                 $".BrowserRuntimeBuild-{Guid.NewGuid():N}");
 
+            Directory.CreateDirectory(workspace);
+
             var inventoryFile = Path.Combine(
                 workspace,
                 "browser-runtime.items");

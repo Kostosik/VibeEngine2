@@ -118,15 +118,22 @@ public sealed class ProjectCreationService
         // Resolve all required binaries before creating any project files.
         var isBrowser = templateId == BrowserTemplateId;
 
-
-
         var runtimeDirectory = isBrowser
             ? ResolveBrowserRuntimeDirectory()
             : ResolveEngineRuntimeDirectory();
 
-        var runtimeAssemblies = isBrowser
-            ? GetBrowserRuntimeAssemblies(runtimeDirectory)
-            : Directory.GetFiles(
+        BrowserRuntimeManifest? browserManifest = null;
+
+        string[] runtimeAssemblies = Array.Empty<string>();
+
+        if (isBrowser)
+        {
+            browserManifest =
+                BrowserRuntimeManifest.Load(runtimeDirectory);
+        }
+        else
+        {
+            runtimeAssemblies = Directory.GetFiles(
                     runtimeDirectory,
                     "*.dll",
                     SearchOption.TopDirectoryOnly)
@@ -135,54 +142,11 @@ public sealed class ProjectCreationService
                     StringComparer.OrdinalIgnoreCase)
                 .ToArray();
 
-        var browserManifest = isBrowser
-    ? BrowserRuntimeManifest.Load(runtimeDirectory)
-    : null;
-
-        var desktopRuntimeAssemblies = isBrowser
-            ? Array.Empty<string>()
-            : Directory.GetFiles(
-                runtimeDirectory,
-                "*.dll",
-                SearchOption.TopDirectoryOnly)
-                .OrderBy(
-                    Path.GetFileName,
-                    StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-
-        if (!isBrowser && desktopRuntimeAssemblies.Length == 0)
-        {
-            throw new InvalidOperationException(
-                $"No runtime assemblies were found in '{runtimeDirectory}'.");
-        }
-
-        var referenceAssemblies = isBrowser
-    ? GetBrowserRuntimeReferenceAssemblies(runtimeDirectory)
-    : Array.Empty<string>();
-
-        if (isBrowser)
-        {
-            var referenceNames = referenceAssemblies
-                .Select(Path.GetFileName)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-            var missingReferences = runtimeAssemblies
-                .Select(Path.GetFileName)
-                .Where(name => !referenceNames.Contains(name))
-                .ToArray();
-
-            if (missingReferences.Length > 0)
+            if (runtimeAssemblies.Length == 0)
             {
                 throw new InvalidOperationException(
-                    "Browser runtime has no reference assemblies for: " +
-                    string.Join(", ", missingReferences));
+                    $"No runtime assemblies were found in '{runtimeDirectory}'.");
             }
-        }
-
-        if (runtimeAssemblies.Length == 0)
-        {
-            throw new InvalidOperationException(
-                $"No runtime assemblies were found in '{runtimeDirectory}'.");
         }
 
         // Create missing parent directories only after the
@@ -198,11 +162,9 @@ public sealed class ProjectCreationService
 
         try
         {
-            var engineDirectory =
-                Path.Combine(stagingDirectory, "Engine");
-
             if (isBrowser)
             {
+                // Copy runtime assemblies.
                 foreach (var assembly in browserManifest!.RuntimeAssemblies)
                 {
                     CopyDistributionFile(
@@ -211,6 +173,7 @@ public sealed class ProjectCreationService
                         stagingDirectory);
                 }
 
+                // Copy compile-time reference assemblies.
                 foreach (var assembly in browserManifest.CompileReferences)
                 {
                     CopyDistributionFile(
@@ -219,12 +182,17 @@ public sealed class ProjectCreationService
                         stagingDirectory);
                 }
 
+                // Copy browser static assets.
                 CopyDirectory(
                     Path.Combine(runtimeDirectory, "_content"),
-                    Path.Combine(stagingDirectory, "wwwroot", "_content"));
+                    Path.Combine(
+                        stagingDirectory,
+                        "wwwroot",
+                        "_content"));
             }
             else
             {
+                // Copy Desktop runtime.
                 CopyDirectory(
                     runtimeDirectory,
                     Path.Combine(stagingDirectory, "Engine"));
@@ -238,7 +206,7 @@ public sealed class ProjectCreationService
             WriteFile(
                 Path.Combine(stagingDirectory, projectFileName),
                 isBrowser
-                        ? CreateBrowserProjectFileContents(browserManifest!)
+                    ? CreateBrowserProjectFileContents(browserManifest!)
                     : CreateProjectFileContents(runtimeAssemblies));
 
             WriteFile(

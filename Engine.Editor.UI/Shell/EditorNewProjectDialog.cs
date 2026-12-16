@@ -20,6 +20,7 @@ public sealed class EditorNewProjectDialog : UiModal
     private readonly UiLabel _previewLabel;
     private readonly UiLabel _messageLabel;
     private readonly UiToggle _createSolutionToggle;
+    private readonly UiDropdown _templateDropdown;
     public EditorNewProjectDialog(
         UiOverlayLayer overlay,
         UiFocusManager focus,
@@ -30,7 +31,7 @@ public sealed class EditorNewProjectDialog : UiModal
 
         _fileDialogs = fileDialogs;
 
-        SetSize(650.0f, 390.0f);
+        SetSize(650.0f, 430.0f);
         CloseOnEscape = true;
 
         var content = new UiStackPanel
@@ -92,11 +93,24 @@ public sealed class EditorNewProjectDialog : UiModal
         locationRow.AddChild(browseButton);
         content.AddChild(locationRow);
 
-        content.AddChild(new UiLabel("Template: Empty Game")
+        content.AddChild(new UiLabel("Project template")
         {
-            Height = 24.0f,
+            Height = 22.0f,
             FontSize = 15.0f
         });
+
+        _templateDropdown = new UiDropdown(overlay)
+        {
+            Width = 220.0f,
+            Height = 42.0f
+        };
+
+        _templateDropdown.AddOption("Empty Game");
+        _templateDropdown.AddOption("ECS Game");
+        _templateDropdown.AddOption("Browser Game");
+        _templateDropdown.SetSelectedIndex(0);
+
+        content.AddChild(_templateDropdown);
 
         _createSolutionToggle = new UiToggle(
             "Create solution file (.sln)")
@@ -158,6 +172,7 @@ public sealed class EditorNewProjectDialog : UiModal
 
     public void ShowFor()
     {
+        _templateDropdown.SetSelectedIndex(0);
         _nameBox.SetText("MyFirstGame");
         _locationBox.SetText(@"D:\Projects");
         SetMessage(string.Empty);
@@ -317,11 +332,20 @@ public sealed class EditorNewProjectDialog : UiModal
             return false;
         }
 
+        var templateId = _templateDropdown.SelectedIndex switch
+        {
+            0 => "empty",
+            1 => "ecs",
+            2 => "browser",
+            _ => throw new InvalidOperationException(
+                "A project template must be selected.")
+        };
+
         request = new ProjectCreationRequest(
             name,
             parentDirectory,
             projectDirectory,
-            "empty",
+            templateId,
             _createSolutionToggle.IsOn);
 
         return true;

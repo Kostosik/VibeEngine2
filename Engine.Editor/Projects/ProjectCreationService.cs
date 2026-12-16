@@ -14,7 +14,9 @@ public sealed class ProjectCreationService
 {
     private const string EmptyTemplateId = "empty";
     private const string EcsTemplateId = "ecs";
+    private const string BrowserTemplateId = "browser";
 
+    private readonly string? _browserRuntimeDirectory;
     private readonly string? _engineRuntimeDirectory;
 
 
@@ -22,12 +24,18 @@ public sealed class ProjectCreationService
 
     public ProjectCreationService(
         string? engineRuntimeDirectory = null,
-        Func<string, bool>? rootDirectoryExists = null)
+        Func<string, bool>? rootDirectoryExists = null,
+        string? browserRuntimeDirectory = null)
     {
         _engineRuntimeDirectory =
             string.IsNullOrWhiteSpace(engineRuntimeDirectory)
                 ? null
                 : Path.GetFullPath(engineRuntimeDirectory);
+
+        _browserRuntimeDirectory =
+            string.IsNullOrWhiteSpace(browserRuntimeDirectory)
+                ? null
+                : Path.GetFullPath(browserRuntimeDirectory);
 
         _rootDirectoryExists =
             rootDirectoryExists ?? Directory.Exists;
@@ -52,7 +60,8 @@ public sealed class ProjectCreationService
             request.TemplateId?.Trim().ToLowerInvariant();
 
         if (templateId != EmptyTemplateId &&
-            templateId != EcsTemplateId)
+            templateId != EcsTemplateId &&
+            templateId != BrowserTemplateId)
         {
             throw new NotSupportedException(
                 $"Project template '{request.TemplateId}' is not supported.");
@@ -107,11 +116,15 @@ public sealed class ProjectCreationService
         }
 
         // Resolve all required binaries before creating any project files.
-        var runtimeDirectory =
-            ResolveEngineRuntimeDirectory();
+        var isBrowser = templateId == BrowserTemplateId;
 
-        var runtimeAssemblies =
-            Directory.GetFiles(
+        var runtimeDirectory = isBrowser
+            ? ResolveBrowserRuntimeDirectory()
+            : ResolveEngineRuntimeDirectory();
+
+        var runtimeAssemblies = isBrowser
+            ? GetBrowserRuntimeAssemblies(runtimeDirectory)
+            : Directory.GetFiles(
                     runtimeDirectory,
                     "*.dll",
                     SearchOption.TopDirectoryOnly)
@@ -140,67 +153,105 @@ public sealed class ProjectCreationService
         try
         {
             var engineDirectory =
-                Path.Combine(
-                    stagingDirectory,
-                    "Engine");
+                Path.Combine(stagingDirectory, "Engine");
 
-            CopyDirectory(
-                runtimeDirectory,
-                engineDirectory);
+            if (isBrowser)
+            {
+                Directory.CreateDirectory(engineDirectory);
+
+                foreach (var assemblyPath in runtimeAssemblies)
+                {
+                    File.Copy(
+                        assemblyPath,
+                        Path.Combine(
+                            engineDirectory,
+                            Path.GetFileName(assemblyPath)));
+                }
+
+                var contentDirectory = Path.Combine(
+                    runtimeDirectory,
+                    "_content");
+
+                CopyDirectory(
+                    contentDirectory,
+                    Path.Combine(
+                        stagingDirectory,
+                        "wwwroot",
+                        "_content"));
+            }
+            else
+            {
+                CopyDirectory(
+                    runtimeDirectory,
+                    engineDirectory);
+            }
 
             Directory.CreateDirectory(
-                Path.Combine(
-                    stagingDirectory,
-                    "Assets"));
-
+                Path.Combine(stagingDirectory, "Assets"));
 
             var projectFileName = $"{name}.csproj";
 
             WriteFile(
-                Path.Combine(
-                    stagingDirectory,
-                    projectFileName),
-                CreateProjectFileContents(
-                    runtimeAssemblies));
+                Path.Combine(stagingDirectory, projectFileName),
+                isBrowser
+                    ? CreateBrowserProjectFileContents(runtimeAssemblies)
+                    : CreateProjectFileContents(runtimeAssemblies));
 
             WriteFile(
-                Path.Combine(
-                    stagingDirectory,
-                    $"{name}.vibeproject"),
-                    new VibeProjectManifest
-                    {
-                        FormatVersion =
-                            VibeProjectManifest.CurrentFormatVersion,
+                Path.Combine(stagingDirectory, $"{name}.vibeproject"),
+                new VibeProjectManifest
+                {
+                    FormatVersion = VibeProjectManifest.CurrentFormatVersion,
+                    Name = name,
+                    StartupProject = projectFileName,
+                }.ToJson());
 
-                        Name = name,
-
-                        StartupProject = projectFileName,
-                    }.ToJson());
-
-            WriteFile(
-                Path.Combine(
-                    stagingDirectory,
-                    projectFileName),
-                CreateProjectFileContents(
-                    runtimeAssemblies));
-
-            WriteFile(
-                Path.Combine(
-                    stagingDirectory,
-                    "Program.cs"),
-                CreateProgramContents(name));
-
-            WriteFile(
-                Path.Combine(
-                    stagingDirectory,
-                    "GameMain.cs"),
-                templateId == EcsTemplateId
-                    ? CreateEcsGameContents()
-                    : CreateGameContents());
-
-            if (templateId == EcsTemplateId)
+            if (isBrowser)
             {
-                CreateEcsTemplateScaffolding(stagingDirectory);
+                WriteFile(
+                    Path.Combine(stagingDirectory, "Program.cs"),
+                    CreateBrowserProgramContents());
+
+                WriteFile(
+                    Path.Combine(stagingDirectory, "BrowserEntryPoint.cs"),
+                    CreateBrowserEntryPointContents());
+
+                WriteFile(
+                    Path.Combine(stagingDirectory, "BrowserGame.cs"),
+                    CreateBrowserGameContents());
+
+                WriteFile(
+                    Path.Combine(stagingDirectory, "wwwroot", "index.html"),
+                    CreateBrowserIndexContents(name));
+
+                WriteFile(
+                    Path.Combine(stagingDirectory, "wwwroot", "main.js"),
+                    CreateBrowserMainJsContents());
+
+                WriteFile(
+                    Path.Combine(stagingDirectory, "wwwroot", "styles.css"),
+                    CreateBrowserStylesContents());
+
+                WriteFile(
+                    Path.Combine(stagingDirectory, "serve.ps1"),
+                    CreateBrowserServeScriptContents());
+            }
+            else
+            {
+                WriteFile(
+                    Path.Combine(stagingDirectory, "Program.cs"),
+                    CreateProgramContents(name));
+
+                WriteFile(
+                    Path.Combine(stagingDirectory, "GameMain.cs"),
+                    templateId == EcsTemplateId
+                        ? CreateEcsGameContents()
+                        : CreateGameContents());
+
+                if (templateId == EcsTemplateId)
+                {
+                    CreateEcsTemplateScaffolding(stagingDirectory);
+                }
             }
 
             if (request.CreateSolution)
@@ -720,6 +771,667 @@ public sealed class ProjectCreationService
         }
     }
     """ + Environment.NewLine;
+    }
+
+    private string ResolveBrowserRuntimeDirectory()
+    {
+        if (_browserRuntimeDirectory is not null)
+        {
+            return ValidateBrowserRuntimeDirectory(
+                _browserRuntimeDirectory);
+        }
+
+        var configuredDirectory =
+            Environment.GetEnvironmentVariable(
+                "VIBEENGINE_BROWSER_RUNTIME_DIR");
+
+        if (!string.IsNullOrWhiteSpace(configuredDirectory))
+        {
+            return ValidateBrowserRuntimeDirectory(
+                Path.GetFullPath(configuredDirectory));
+        }
+
+        var besideEditor = Path.Combine(
+            AppContext.BaseDirectory,
+            "EngineRuntime",
+            "browser");
+
+        if (ContainsRequiredBrowserRuntime(besideEditor))
+        {
+            return Path.GetFullPath(besideEditor);
+        }
+
+        for (
+            var current = new DirectoryInfo(AppContext.BaseDirectory);
+            current is not null;
+            current = current.Parent)
+        {
+            var candidate = Path.Combine(
+                current.FullName,
+                "artifacts",
+                "engine-runtime",
+                "browser");
+
+            if (ContainsRequiredBrowserRuntime(candidate))
+            {
+                return Path.GetFullPath(candidate);
+            }
+        }
+
+        var sourceRoot = ResolveEngineSourceRoot();
+
+        var buildOutputDirectory = Path.Combine(
+            sourceRoot,
+            "artifacts",
+            "engine-runtime",
+            "browser");
+
+        if (!ContainsRequiredBrowserRuntime(buildOutputDirectory))
+        {
+            BrowserRuntimeBuilder.BuildAsync(
+                    sourceRoot,
+                    buildOutputDirectory,
+                    "Release")
+                .GetAwaiter()
+                .GetResult();
+        }
+
+        return ValidateBrowserRuntimeDirectory(
+            buildOutputDirectory);
+    }
+
+    private static bool ContainsRequiredBrowserRuntime(
+        string directory)
+    {
+        return BrowserRuntimeBuilder.ContainsRequiredFiles(directory)
+               && GetBrowserRuntimeAssemblies(directory).Length > 0;
+    }
+
+    private static string ValidateBrowserRuntimeDirectory(
+        string directory)
+    {
+        var missing = BrowserRuntimeBuilder
+            .GetMissingFiles(directory)
+            .ToList();
+
+        var assemblies = GetBrowserRuntimeAssemblies(directory);
+
+        if (assemblies.Length == 0)
+        {
+            missing.Add("_framework/Engine.*.dll");
+        }
+
+        if (missing.Count > 0)
+        {
+            throw new DirectoryNotFoundException(
+                $"Browser runtime directory '{directory}' is incomplete. "
+                + $"Missing: {string.Join(", ", missing)}");
+        }
+
+        return Path.GetFullPath(directory);
+    }
+
+    private static string CreateBrowserProjectFileContents(
+    IReadOnlyList<string> runtimeAssemblies)
+    {
+        var lines = new List<string>
+    {
+        "<Project Sdk=\"Microsoft.NET.Sdk.WebAssembly\">",
+        "  <PropertyGroup>",
+        "    <TargetFramework>net8.0</TargetFramework>",
+        "    <ImplicitUsings>enable</ImplicitUsings>",
+        "    <Nullable>enable</Nullable>",
+        "    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>",
+        "  </PropertyGroup>",
+        "",
+        "  <ItemGroup>"
+    };
+
+        foreach (var assemblyPath in runtimeAssemblies)
+        {
+            var assemblyFile = Path.GetFileName(assemblyPath);
+            var assemblyName = Path.GetFileNameWithoutExtension(
+                assemblyFile);
+
+            lines.Add(
+                $"    <Reference Include=\"{XmlEscape(assemblyName)}\">");
+
+            lines.Add(
+                $"      <HintPath>Engine\\{XmlEscape(assemblyFile)}</HintPath>");
+
+            lines.Add(
+                "      <Private>true</Private>");
+
+            lines.Add(
+                "    </Reference>");
+        }
+
+        lines.AddRange(
+            new[]
+            {
+            "  </ItemGroup>",
+            "</Project>"
+            });
+
+        return string.Join(
+            Environment.NewLine,
+            lines) + Environment.NewLine;
+    }
+
+    private static string CreateBrowserProgramContents()
+    {
+        return """
+    namespace GameProject;
+
+    internal static class Program
+    {
+        private static void Main()
+        {
+            // BrowserEntryPoint управляет жизненным циклом игры.
+            // Игровой цикл запускается из JavaScript.
+        }
+    }
+    """ + Environment.NewLine;
+    }
+
+    private static string CreateBrowserEntryPointContents()
+    {
+        return """
+    using Engine.Hosting.Browser;
+    using Engine.Runtime;
+    using System.Runtime.InteropServices.JavaScript;
+    using System.Runtime.Versioning;
+
+    namespace GameProject.Browser;
+
+    [SupportedOSPlatform("browser")]
+    public static partial class BrowserEntryPoint
+    {
+        private static BrowserGameHostSession? _session;
+        private static bool _starting;
+
+        [JSExport]
+        public static async Task StartAsync()
+        {
+            if (_starting)
+            {
+                throw new InvalidOperationException(
+                    "Browser game startup is already in progress.");
+            }
+
+            if (_session is { IsShutdown: false })
+            {
+                throw new InvalidOperationException(
+                    "Browser game is already running.");
+            }
+
+            _session = null;
+            _starting = true;
+
+            try
+            {
+                _session = await BrowserGameHost.StartAsync(
+                    runtime => new BrowserGame(runtime),
+                    new BrowserGraphicsOptions
+                    {
+                        CanvasElementId = "game-canvas",
+                        WebGLModuleUrl =
+                            "/_content/Engine.Graphics.WebGL/webgl.js"
+                    });
+            }
+            finally
+            {
+                _starting = false;
+            }
+        }
+
+        [JSExport]
+        public static bool Frame(double deltaSeconds)
+        {
+            var session = _session;
+
+            if (session is null || session.IsShutdown)
+            {
+                return false;
+            }
+
+            return session.Frame(deltaSeconds);
+        }
+
+        [JSExport]
+        public static void Stop()
+        {
+            var session = _session;
+            _session = null;
+
+            session?.Shutdown();
+        }
+    }
+    """ + Environment.NewLine;
+    }
+
+    private static string CreateBrowserGameContents()
+    {
+        return """
+    using Engine.Runtime;
+
+    namespace GameProject;
+
+    internal sealed class BrowserGame : EngineGame
+    {
+        public BrowserGame(EngineRuntime runtime)
+            : base(runtime)
+        {
+        }
+
+        protected override void OnInitialize()
+        {
+            Console.WriteLine(
+                "VibeEngine2 Browser game initialized.");
+        }
+
+        protected override void OnShutdown()
+        {
+            Console.WriteLine(
+                "VibeEngine2 Browser game stopped.");
+        }
+    }
+    """ + Environment.NewLine;
+    }
+
+    private static string CreateBrowserIndexContents(string projectName)
+    {
+        var title = System.Net.WebUtility.HtmlEncode(projectName);
+
+        return $$"""
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>{{title}}</title>
+        <link rel="stylesheet" href="./styles.css">
+        <script type="module" src="./main.js"></script>
+    </head>
+    <body>
+        <header class="toolbar">
+            <div class="title">{{title}}</div>
+
+            <div class="controls">
+                <button id="start-button">Start</button>
+                <button id="stop-button" disabled>Stop</button>
+                <span id="status">Stopped</span>
+            </div>
+        </header>
+
+        <main>
+            <canvas id="game-canvas"></canvas>
+        </main>
+
+        <pre id="error-output" hidden></pre>
+    </body>
+    </html>
+    """ + Environment.NewLine;
+    }
+
+    private static string CreateBrowserMainJsContents()
+    {
+        return """
+    import { dotnet } from "./_framework/dotnet.js";
+
+    const startButton = document.getElementById("start-button");
+    const stopButton = document.getElementById("stop-button");
+    const statusElement = document.getElementById("status");
+    const errorOutput = document.getElementById("error-output");
+
+    let browserEntryPoint = null;
+    let runtimePromise = null;
+
+    let animationFrameId = 0;
+    let running = false;
+    let previousTimestamp = null;
+
+    function setStatus(value) {
+        statusElement.textContent = value;
+    }
+
+    function showError(error) {
+        console.error(error);
+
+        errorOutput.hidden = false;
+        errorOutput.textContent = error?.stack ?? String(error);
+
+        setStatus("Error");
+    }
+
+    function clearError() {
+        errorOutput.hidden = true;
+        errorOutput.textContent = "";
+    }
+
+    async function getBrowserEntryPoint() {
+        if (!runtimePromise) {
+            runtimePromise = (async () => {
+                const runtime = await dotnet.create();
+                const config = runtime.getConfig();
+
+                const assemblyExports =
+                    await runtime.getAssemblyExports(
+                        config.mainAssemblyName);
+
+                return assemblyExports.GameProject
+                    .Browser.BrowserEntryPoint;
+            })();
+        }
+
+        return runtimePromise;
+    }
+
+    function stopAnimationLoop() {
+        running = false;
+        previousTimestamp = null;
+
+        if (animationFrameId !== 0) {
+            cancelAnimationFrame(animationFrameId);
+            animationFrameId = 0;
+        }
+    }
+
+    function stopGame() {
+        stopAnimationLoop();
+
+        try {
+            browserEntryPoint?.Stop();
+        }
+        catch (error) {
+            showError(error);
+        }
+
+        startButton.disabled = false;
+        stopButton.disabled = true;
+
+        if (errorOutput.hidden) {
+            setStatus("Stopped");
+        }
+    }
+
+    function frame(timestamp) {
+        animationFrameId = 0;
+
+        if (!running) {
+            return;
+        }
+
+        const deltaSeconds = previousTimestamp === null
+            ? 0
+            : (timestamp - previousTimestamp) / 1000;
+
+        previousTimestamp = timestamp;
+
+        try {
+            const keepRunning =
+                browserEntryPoint.Frame(deltaSeconds);
+
+            if (!keepRunning) {
+                stopGame();
+                return;
+            }
+        }
+        catch (error) {
+            stopAnimationLoop();
+
+            try {
+                browserEntryPoint?.Stop();
+            }
+            catch {
+                // Preserve the original frame error.
+            }
+
+            startButton.disabled = false;
+            stopButton.disabled = true;
+
+            showError(error);
+            return;
+        }
+
+        animationFrameId = requestAnimationFrame(frame);
+    }
+
+    async function startGame() {
+        startButton.disabled = true;
+        clearError();
+        setStatus("Starting...");
+
+        try {
+            browserEntryPoint ??=
+                await getBrowserEntryPoint();
+
+            await browserEntryPoint.StartAsync();
+
+            previousTimestamp = null;
+            running = true;
+
+            stopButton.disabled = false;
+            setStatus("Running");
+
+            animationFrameId = requestAnimationFrame(frame);
+        }
+        catch (error) {
+            running = false;
+
+            startButton.disabled = false;
+            stopButton.disabled = true;
+
+            showError(error);
+        }
+    }
+
+    startButton.addEventListener("click", startGame);
+    stopButton.addEventListener("click", stopGame);
+
+    window.addEventListener("pagehide", stopGame);
+    """ + Environment.NewLine;
+    }
+
+    private static string CreateBrowserStylesContents()
+    {
+        return """
+    * {
+        box-sizing: border-box;
+    }
+
+    html,
+    body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+    }
+
+    body {
+        display: grid;
+        grid-template-rows: 48px minmax(0, 1fr);
+        overflow: hidden;
+        background: #17191e;
+        color: #e5e7eb;
+        font-family: Arial, sans-serif;
+    }
+
+    .toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 16px;
+        background: #242830;
+        border-bottom: 1px solid #383d46;
+    }
+
+    .title {
+        font-weight: 600;
+    }
+
+    .controls {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    button {
+        padding: 6px 14px;
+        border: 1px solid #505866;
+        border-radius: 4px;
+        background: #343a46;
+        color: white;
+        cursor: pointer;
+    }
+
+    button:disabled {
+        opacity: 0.4;
+        cursor: default;
+    }
+
+    #status {
+        min-width: 90px;
+        margin-left: 8px;
+        color: #aab3c1;
+        font-size: 13px;
+    }
+
+    main {
+        min-height: 0;
+        min-width: 0;
+        position: relative;
+    }
+
+    #game-canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+    }
+
+    #error-output {
+        position: absolute;
+        left: 16px;
+        right: 16px;
+        bottom: 16px;
+        max-height: 30%;
+        overflow: auto;
+        padding: 12px;
+        background: #401f25;
+        color: #ffb8bd;
+        white-space: pre-wrap;
+    }
+    """ + Environment.NewLine;
+    }
+
+    private static string CreateBrowserServeScriptContents()
+    {
+        return """
+    [CmdletBinding()]
+    param(
+        [ValidateSet("Debug", "Release")]
+        [string]$Configuration = "Debug",
+
+        [ValidateRange(1, 65535)]
+        [int]$Port = 8090
+    )
+
+    $ErrorActionPreference = "Stop"
+
+    $projects = @(
+        Get-ChildItem `
+            -LiteralPath $PSScriptRoot `
+            -Filter "*.csproj" `
+            -File
+    )
+
+    if ($projects.Count -ne 1) {
+        throw "Expected exactly one project file in $PSScriptRoot"
+    }
+
+    $project = $projects[0].FullName
+
+    Write-Host "`n=== Publishing Browser Game ===" -ForegroundColor Cyan
+
+    & dotnet publish $project -c $Configuration
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "dotnet publish failed with exit code $LASTEXITCODE"
+    }
+
+    $site = Join-Path `
+        $PSScriptRoot `
+        "bin\$Configuration\net8.0\publish\wwwroot"
+
+    if (-not (Test-Path -LiteralPath $site -PathType Container)) {
+        throw "Published wwwroot not found: $site"
+    }
+
+    $requiredFiles = @(
+        "index.html",
+        "main.js",
+        "_framework/dotnet.js",
+        "_framework/dotnet.native.wasm",
+        "_content/Engine.Graphics.WebGL/webgl.js",
+        "_content/Engine.Hosting.Browser/browser-input.js"
+    )
+
+    Write-Host "`n=== Checking published files ===" -ForegroundColor Cyan
+
+    $check = foreach ($file in $requiredFiles) {
+        [PSCustomObject]@{
+            File   = $file
+            Exists = Test-Path -LiteralPath (Join-Path $site $file)
+        }
+    }
+
+    $check | Format-Table -AutoSize
+
+    $missing = @($check | Where-Object { -not $_.Exists })
+
+    if ($missing.Count -gt 0) {
+        throw "Published site is incomplete. Missing files: $($missing.File -join ', ')"
+    }
+
+    Write-Host "`n=== Starting HTTP server ===" -ForegroundColor Cyan
+    Write-Host "URL: http://localhost:$Port/"
+    Write-Host "Root: $site"
+    Write-Host "Press Ctrl+C to stop the server.`n"
+
+    if (Get-Command py -ErrorAction SilentlyContinue) {
+        py -m http.server $Port --directory $site
+    }
+    elseif (Get-Command python -ErrorAction SilentlyContinue) {
+        python -m http.server $Port --directory $site
+    }
+    else {
+        throw "Python launcher not found. Install Python or add it to PATH."
+    }
+    """ + Environment.NewLine;
+    }
+
+    private static string[] GetBrowserRuntimeAssemblies(
+        string directory)
+    {
+        var frameworkDirectory = Path.Combine(
+            directory,
+            "_framework");
+
+        if (!Directory.Exists(frameworkDirectory))
+        {
+            return Array.Empty<string>();
+        }
+
+        return Directory
+            .GetFiles(
+                frameworkDirectory,
+                "Engine.*.dll",
+                SearchOption.TopDirectoryOnly)
+            .Where(IsManagedAssembly)
+            .OrderBy(
+                Path.GetFileName,
+                StringComparer.OrdinalIgnoreCase)
+            .ToArray();
     }
 
     private static string CreateGameContents()

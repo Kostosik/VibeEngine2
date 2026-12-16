@@ -27,6 +27,12 @@ public sealed class NetworkConnection
             NetworkConnectionState.Connecting;
     }
 
+    public NetworkConnectionFailureReason? FailureReason
+    {
+        get;
+        internal set;
+    }
+
     public ConnectionId Id { get; }
 
     public NetworkEndpoint Endpoint { get; }

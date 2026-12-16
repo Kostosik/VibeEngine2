@@ -393,7 +393,7 @@ public static class EngineRuntimeBuilder
         }
     }
 
-    private static void InstallDirectory(
+    internal static void InstallDirectory(
         string stagedDirectory,
         string outputDirectory)
     {

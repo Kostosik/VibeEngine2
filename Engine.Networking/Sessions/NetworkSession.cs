@@ -9,10 +9,9 @@ public sealed class NetworkSession :
 {
     private readonly INetworkTransport _transport;
     private NetworkEndpoint? _localEndpoint;
-    private readonly Dictionary<
-        ConnectionId,
-        NetworkConnection> _connections =
-        new();
+    private readonly Dictionary<ConnectionId,NetworkConnection> _connections = new();
+
+    public event Action<NetworkConnection,NetworkConnectionFailureReason>? ConnectionFailed;
 
     private bool _started;
     private bool _disposed;
@@ -102,42 +101,54 @@ public sealed class NetworkSession :
                 endpoint,
                 NetworkConnectionDirection.Outbound);
 
-        connection.State =
-            NetworkConnectionState.Connected;
-
         _connections.Add(
             connectionId,
-            connection);
-
-        ConnectionConnected?.Invoke(
             connection);
 
         return connection;
     }
 
     public bool Disconnect(
-        ConnectionId connection)
+    ConnectionId connection)
     {
         EnsureStarted();
 
-        if (!_connections.Remove(
+        if (!_connections.TryGetValue(
                 connection,
                 out var networkConnection))
         {
             return false;
         }
 
-        networkConnection.State =
-            NetworkConnectionState.Disconnecting;
+        if (networkConnection.State !=
+                NetworkConnectionState.Connecting &&
+            networkConnection.State !=
+                NetworkConnectionState.Connected)
+        {
+            return false;
+        }
 
-        _transport.Disconnect(
-            connection);
+        _connections.Remove(connection);
+
+        var wasConnected =
+            networkConnection.State ==
+            NetworkConnectionState.Connected;
+
+        networkConnection.State =
+            wasConnected
+                ? NetworkConnectionState.Disconnecting
+                : NetworkConnectionState.Disconnected;
+
+        _transport.Disconnect(connection);
 
         networkConnection.State =
             NetworkConnectionState.Disconnected;
 
-        ConnectionDisconnected?.Invoke(
-            networkConnection);
+        if (wasConnected)
+        {
+            ConnectionDisconnected?.Invoke(
+                networkConnection);
+        }
 
         return true;
     }
@@ -199,36 +210,73 @@ public sealed class NetworkSession :
     {
         EnsureStarted();
 
-        while (
-            _transport.TryReceiveDisconnect(
-                out var disconnected))
+        // 1. Outbound connection results.
+        while (_transport.TryReceiveConnectResult(
+                   out var result))
         {
-            if (!_connections.Remove(
-                    disconnected,
+            if (!result.Connection.IsValid)
+            {
+                continue;
+            }
+
+            if (!_connections.TryGetValue(
+                    result.Connection,
                     out var connection))
             {
                 continue;
             }
 
-            connection.State =
-                NetworkConnectionState.Disconnected;
-
-            ConnectionDisconnected?.Invoke(
-                connection);
-        }
-
-        while (
-    _transport.TryAccept(
-        out var connectionId,
-        out var remoteEndpoint))
-        {
-            if (!connectionId.IsValid)
+            if (connection.Direction !=
+                    NetworkConnectionDirection.Outbound ||
+                connection.State !=
+                    NetworkConnectionState.Connecting)
             {
                 continue;
             }
 
-            if (_connections.ContainsKey(
-                    connectionId))
+            if (result.Status ==
+                NetworkTransportConnectStatus.Connected)
+            {
+                connection.FailureReason = null;
+
+                connection.State =
+                    NetworkConnectionState.Connected;
+
+                ConnectionConnected?.Invoke(
+                    connection);
+
+                continue;
+            }
+
+            var reason =
+                result.FailureReason ??
+                NetworkConnectionFailureReason.Unknown;
+
+            connection.FailureReason = reason;
+
+            connection.State =
+                NetworkConnectionState.Failed;
+
+            try
+            {
+                ConnectionFailed?.Invoke(
+                    connection,
+                    reason);
+            }
+            finally
+            {
+                _connections.Remove(
+                    connection.Id);
+            }
+        }
+
+        // 2. Inbound connections.
+        while (_transport.TryAccept(
+                   out var connectionId,
+                   out var remoteEndpoint))
+        {
+            if (!connectionId.IsValid ||
+                _connections.ContainsKey(connectionId))
             {
                 continue;
             }
@@ -250,19 +298,51 @@ public sealed class NetworkSession :
                 connection);
         }
 
-        while (
-            _transport.TryReceive(
-                out var connection,
-                out var packet))
+        // 3. Remote disconnects.
+        while (_transport.TryReceiveDisconnect(
+                   out var disconnected))
         {
-            if (!_connections.ContainsKey(
-                    connection))
+            if (!_connections.Remove(
+                    disconnected,
+                    out var connection))
+            {
+                continue;
+            }
+
+            var wasConnected =
+                connection.State ==
+                NetworkConnectionState.Connected;
+
+            connection.State =
+                NetworkConnectionState.Disconnected;
+
+            if (wasConnected)
+            {
+                ConnectionDisconnected?.Invoke(
+                    connection);
+            }
+        }
+
+        // 4. Packets.
+        while (_transport.TryReceive(
+                   out var connectionId,
+                   out var packet))
+        {
+            if (!_connections.TryGetValue(
+                    connectionId,
+                    out var connection))
+            {
+                continue;
+            }
+
+            if (connection.State !=
+                NetworkConnectionState.Connected)
             {
                 continue;
             }
 
             PacketReceived?.Invoke(
-                connection,
+                connectionId,
                 packet);
         }
     }
@@ -290,11 +370,24 @@ public sealed class NetworkSession :
         var connections =
             _connections.Values.ToArray();
 
-        foreach (var connection in
-                 connections)
+        _connections.Clear();
+
+        foreach (var connection in connections)
         {
+            if (connection.State ==
+                NetworkConnectionState.Failed)
+            {
+                continue;
+            }
+
+            var wasConnected =
+                connection.State ==
+                NetworkConnectionState.Connected;
+
             connection.State =
-                NetworkConnectionState.Disconnecting;
+                wasConnected
+                    ? NetworkConnectionState.Disconnecting
+                    : NetworkConnectionState.Disconnected;
 
             _transport.Disconnect(
                 connection.Id);
@@ -302,8 +395,11 @@ public sealed class NetworkSession :
             connection.State =
                 NetworkConnectionState.Disconnected;
 
-            ConnectionDisconnected?.Invoke(
-                connection);
+            if (wasConnected)
+            {
+                ConnectionDisconnected?.Invoke(
+                    connection);
+            }
         }
 
         _connections.Clear();

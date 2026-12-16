@@ -1,37 +1,39 @@
 ﻿using Engine.Networking.Connections;
 using Engine.Networking.Packets;
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection.PortableExecutable;
 
 namespace Engine.Networking.Transport;
 
 public sealed class UdpTransport :
     INetworkTransport
 {
-    private const ushort Magic =
-        0x5642;
+    private const ushort Magic = 0x5642;
+    private const byte Version = 2;
 
-    private const byte Version =
-        1;
+    private const byte ConnectRequestMessage = 1;
+    private const byte DisconnectMessage = 2;
+    private const byte PacketMessage = 3;
+    private const byte ConnectChallengeMessage = 4;
+    private const byte ConnectConfirmMessage = 5;
+    private const byte ConnectEstablishedMessage = 6;
 
-    private const byte ConnectMessage =
-        1;
+    private const int HeaderSize = 12;
+    private const int ControlHeaderSize = 20;
+    private const int PacketHeaderSize = 19;
 
-    private const byte DisconnectMessage =
-        2;
+    private const int MaxDatagramSize = 65507;
 
-    private const byte PacketMessage =
-        3;
+    private const int MaxPendingConnections = 128;
 
-    private const int HeaderSize =
-        12;
+    private static readonly TimeSpan ConnectTimeout =
+        TimeSpan.FromSeconds(5);
 
-    private const int PacketHeaderSize =
-        19;
-
-    private const int MaxDatagramSize =
-        65507;
+    private static readonly TimeSpan HandshakeRetryInterval =
+        TimeSpan.FromMilliseconds(250);
 
     private readonly Dictionary<
         ConnectionId,
@@ -54,6 +56,25 @@ public sealed class UdpTransport :
     private readonly Queue<
         PendingPacket> _packets =
         new();
+
+    private readonly Dictionary<
+    ConnectionId,
+    ConnectionId> _remoteConnectionIds = new();
+
+    private readonly Dictionary<
+        ConnectionId,
+        PendingOutboundConnection> _pendingOutbound = new();
+
+    private readonly Dictionary<
+        IPEndPoint,
+        ConnectionId> _pendingOutboundByEndpoint = new();
+
+    private readonly Dictionary<
+        IPEndPoint,
+        PendingInboundConnection> _pendingInbound = new();
+
+    private readonly Queue<
+        NetworkTransportConnectResult> _connectResults = new();
 
     private readonly byte[] _receiveBuffer =
     new byte[MaxDatagramSize];
@@ -171,50 +192,86 @@ public sealed class UdpTransport :
     }
 
     public bool TryReceiveConnectResult(
-    out NetworkTransportConnectResult result)
+        out NetworkTransportConnectResult result)
     {
         EnsureRunning();
 
-        result = default;
-        return false;
+        PumpIncoming();
+
+        return _connectResults.TryDequeue(
+            out result);
     }
 
     public ConnectionId Connect(
-        NetworkEndpoint endpoint)
+    NetworkEndpoint endpoint)
     {
         EnsureRunning();
 
         var remote =
-            ResolveEndpoint(
-                endpoint);
+            ResolveEndpoint(endpoint);
 
-        if (_connectionsByEndpoint.ContainsKey(
-                remote))
+        if (_connectionsByEndpoint.ContainsKey(remote) ||
+            _pendingOutboundByEndpoint.ContainsKey(remote) ||
+            _pendingInbound.ContainsKey(remote))
         {
             throw new InvalidOperationException(
                 $"A connection to '{endpoint.Host}:{endpoint.Port}' already exists.");
         }
 
+        if (_pendingOutbound.Count >= MaxPendingConnections)
+        {
+            throw new InvalidOperationException(
+                "Maximum pending outbound connections reached.");
+        }
+
         var connection =
-            CreateConnection(
-                remote);
+            new ConnectionId(_nextConnectionId++);
+
+        var timestamp =
+            Stopwatch.GetTimestamp();
+
+        var pending =
+            new PendingOutboundConnection(
+                remote,
+                timestamp);
+
+        _pendingOutbound.Add(
+            connection,
+            pending);
+
+        _pendingOutboundByEndpoint.Add(
+            remote,
+            connection);
 
         try
         {
             SendControl(
                 remote,
-                ConnectMessage,
-                connection);
+                ConnectRequestMessage,
+                connection,
+                ConnectionId.Invalid);
         }
         catch
         {
-            RemoveConnection(
-                connection);
-
+            RemovePendingOutbound(connection);
             throw;
         }
 
         return connection;
+    }
+
+    private void RemovePendingOutbound(
+    ConnectionId connection)
+    {
+        if (!_pendingOutbound.Remove(
+                connection,
+                out var pending))
+        {
+            return;
+        }
+
+        _pendingOutboundByEndpoint.Remove(
+            pending.Endpoint);
     }
 
     public bool TryAccept(
@@ -484,7 +541,7 @@ public sealed class UdpTransport :
 
         switch (kind)
         {
-            case ConnectMessage:
+            case ConnectRequestMessage:
                 ProcessConnect(
                     remoteEndpoint,
                     remoteConnection);
@@ -651,23 +708,67 @@ public sealed class UdpTransport :
     }
 
     private void SendControl(
-        IPEndPoint endpoint,
-        byte kind,
-        ConnectionId connection)
+    IPEndPoint endpoint,
+    byte kind,
+    ConnectionId localConnection,
+    ConnectionId remoteConnection)
     {
         var data =
-            new byte[
-                HeaderSize];
+            new byte[ControlHeaderSize];
 
-        WriteHeader(
-            data,
-            kind,
-            connection);
+        BinaryPrimitives.WriteUInt16LittleEndian(
+            data.AsSpan(0, 2),
+            Magic);
+
+        data[2] = Version;
+        data[3] = kind;
+
+        BinaryPrimitives.WriteUInt64LittleEndian(
+            data.AsSpan(4, 8),
+            localConnection.Value);
+
+        BinaryPrimitives.WriteUInt64LittleEndian(
+            data.AsSpan(12, 8),
+            remoteConnection.Value);
 
         _socket!.SendTo(
             data,
             SocketFlags.None,
             endpoint);
+    }
+
+    private bool TrySendControl(
+    IPEndPoint endpoint,
+    byte kind,
+    ConnectionId localConnection,
+    ConnectionId remoteConnection)
+    {
+        try
+        {
+            SendControl(
+                endpoint,
+                kind,
+                localConnection,
+                remoteConnection);
+
+            return true;
+        }
+        catch (SocketException)
+        {
+            return false;
+        }
+    }
+
+    private static bool HasElapsed(
+    long start,
+    long end,
+    TimeSpan duration)
+    {
+        var elapsed =
+            (double)(end - start) /
+            Stopwatch.Frequency;
+
+        return elapsed >= duration.TotalSeconds;
     }
 
     private static void WriteHeader(
@@ -746,7 +847,30 @@ public sealed class UdpTransport :
             _disposed,
             this);
     }
+    private sealed class PendingOutboundConnection
+    {
+        public PendingOutboundConnection(
+            IPEndPoint endpoint,
+            long timestamp)
+        {
+            Endpoint = endpoint;
+            StartedTimestamp = timestamp;
+            LastSentTimestamp = timestamp;
+        }
 
+        public IPEndPoint Endpoint { get; }
+
+        public ConnectionId RemoteConnection { get; set; }
+
+        public long StartedTimestamp { get; }
+
+        public long LastSentTimestamp { get; set; }
+    }
+
+    private sealed record PendingInboundConnection(
+        ConnectionId LocalConnection,
+        ConnectionId RemoteConnection,
+        long StartedTimestamp);
     private readonly record struct PendingAccept(
         ConnectionId Connection,
         NetworkEndpoint RemoteEndpoint);

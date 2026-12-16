@@ -1,8 +1,8 @@
-﻿
-using Engine.Core.Math;
+﻿using Engine.Core.Math;
 using Engine.Core.Time;
 using Engine.Graphics.Commands;
 using Engine.Graphics.Resources;
+using Engine.Input;
 using Engine.Runtime;
 
 namespace Game.Browser.Integration;
@@ -10,22 +10,45 @@ namespace Game.Browser.Integration;
 public sealed class BrowserIntegrationGame : EngineGame
 {
     private const float ObjectSize = 128.0f;
+    private const float MovementSpeed = 320.0f;
     private const float MaxFrameDelta = 0.1f;
 
+    private static readonly InputAction MoveUp = new("MoveUp");
+    private static readonly InputAction MoveDown = new("MoveDown");
+    private static readonly InputAction MoveLeft = new("MoveLeft");
+    private static readonly InputAction MoveRight = new("MoveRight");
+
     private TextureHandle _texture;
-
     private Vector2 _position;
-    private Vector2 _velocity;
-
+    private float _objectSize = ObjectSize;
     public BrowserIntegrationGame(EngineRuntime runtime)
         : base(runtime)
     {
     }
 
+    protected override void ConfigureRuntime()
+    {
+        BindMovement(MoveUp, "W", "Up");
+        BindMovement(MoveDown, "S", "Down");
+        BindMovement(MoveLeft, "A", "Left");
+        BindMovement(MoveRight, "D", "Right");
+    }
+
+    private void BindMovement(
+        InputAction action,
+        params string[] keys)
+    {
+        foreach (var key in keys)
+        {
+            InputActions.Bind(
+                action,
+                new InputBinding($"Keyboard.{key}"));
+        }
+    }
+
     protected override void OnInitialize()
     {
         _position = Vector2.Zero;
-        _velocity = new Vector2(180.0f, 135.0f);
 
         var textureData = new TextureData(
             1,
@@ -42,7 +65,7 @@ public sealed class BrowserIntegrationGame : EngineGame
 
     protected override void OnUpdate(TimeSnapshot time)
     {
-        var deltaSeconds = (float)Math.Clamp(
+        var deltaSeconds = (float)System.Math.Clamp(
             time.Delta.TotalSeconds,
             0.0,
             MaxFrameDelta);
@@ -52,35 +75,87 @@ public sealed class BrowserIntegrationGame : EngineGame
             return;
         }
 
+        var input = Runtime.Services.Input;
+
+        var horizontal =
+            input.GetValue(MoveRight) -
+            input.GetValue(MoveLeft);
+
+        var vertical =
+            input.GetValue(MoveUp) -
+            input.GetValue(MoveDown);
+
+        var movement = new Vector2(
+            horizontal,
+            vertical);
+
+        if (movement.TryNormalize(out var direction))
+        {
+            _position += direction * MovementSpeed * deltaSeconds;
+        }
+
+        var pointer = Runtime.Services.PointerInput;
+
+        if (pointer is not null)
+        {
+            var camera = Runtime.Services.Camera;
+
+            if (pointer.IsPressed(InputMouseButton.Left))
+            {
+                _position = camera.ScreenToWorld(pointer.Position);
+            }
+            else if (pointer.IsDown(InputMouseButton.Left))
+            {
+                _position += new Vector2(
+                    pointer.RelativeDelta.X / camera.Zoom,
+                    -pointer.RelativeDelta.Y / camera.Zoom);
+            }
+
+            if (pointer.ScrollDelta != 0.0f)
+            {
+                _objectSize = System.Math.Clamp(
+                    _objectSize + pointer.ScrollDelta * 16.0f,
+                    64.0f,
+                    192.0f);
+            }
+        }
+
+        ClampPositionToCamera();
+    }
+
+    private void ClampPositionToCamera()
+    {
         var bounds = Runtime.Services.Camera.WorldBounds;
-        var halfSize = ObjectSize * 0.5f;
-
-        var x = AdvanceAxis(
-            _position.X,
-            _velocity.X,
-            deltaSeconds,
-            bounds.X + halfSize,
-            bounds.X + bounds.Width - halfSize);
-
-        var y = AdvanceAxis(
-            _position.Y,
-            _velocity.Y,
-            deltaSeconds,
-            bounds.Y + halfSize,
-            bounds.Y + bounds.Height - halfSize);
+        var halfSize = _objectSize * 0.5f;
 
         _position = new Vector2(
-            x.Position,
-            y.Position);
+            ClampAxis(
+                _position.X,
+                bounds.X + halfSize,
+                bounds.X + bounds.Width - halfSize,
+                bounds.X + bounds.Width * 0.5f),
 
-        _velocity = new Vector2(
-            x.Velocity,
-            y.Velocity);
+            ClampAxis(
+                _position.Y,
+                bounds.Y + halfSize,
+                bounds.Y + bounds.Height - halfSize,
+                bounds.Y + bounds.Height * 0.5f));
+    }
+
+    private static float ClampAxis(
+        float value,
+        float minimum,
+        float maximum,
+        float center)
+    {
+        return minimum > maximum
+            ? center
+            : System.Math.Clamp(value, minimum, maximum);
     }
 
     protected override void OnRender(double interpolationAlpha)
     {
-        var halfSize = ObjectSize * 0.5f;
+        var halfSize = _objectSize * 0.5f;
 
         Runtime.Services.Graphics.Submit(
             new DrawWorldTextureData(
@@ -88,39 +163,8 @@ public sealed class BrowserIntegrationGame : EngineGame
                 new Vector2(
                     _position.X - halfSize,
                     _position.Y - halfSize),
-                new Vector2(ObjectSize, ObjectSize),
+                new Vector2(_objectSize, _objectSize),
                 new Rectangle(0.0f, 0.0f, 1.0f, 1.0f)));
-    }
-
-    private static (float Position, float Velocity) AdvanceAxis(
-        float position,
-        float velocity,
-        float deltaSeconds,
-        float minimum,
-        float maximum)
-    {
-        if (minimum >= maximum)
-        {
-            return ((minimum + maximum) * 0.5f, velocity);
-        }
-
-        var nextPosition = position + velocity * deltaSeconds;
-
-        while (nextPosition < minimum || nextPosition > maximum)
-        {
-            if (nextPosition < minimum)
-            {
-                nextPosition = minimum + (minimum - nextPosition);
-                velocity = MathF.Abs(velocity);
-            }
-            else
-            {
-                nextPosition = maximum - (nextPosition - maximum);
-                velocity = -MathF.Abs(velocity);
-            }
-        }
-
-        return (nextPosition, velocity);
     }
 
     protected override void OnShutdown()

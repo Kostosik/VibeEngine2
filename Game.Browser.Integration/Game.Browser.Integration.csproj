@@ -12,6 +12,7 @@
 		<ProjectReference Include="..\Engine.Camera\Engine.Camera.csproj" />
 		<ProjectReference Include="..\Engine.Graphics\Engine.Graphics.csproj" />
 		<ProjectReference Include="..\Engine.Graphics.2D\Engine.Graphics2D.csproj" />
+		<ProjectReference Include="..\Engine.Input\Engine.Input.csproj" />
 		<ProjectReference Include="..\Engine.Runtime\Engine.Runtime.csproj" />
 		<ProjectReference Include="..\Engine.Hosting.Browser\Engine.Hosting.Browser.csproj" />
 	</ItemGroup>

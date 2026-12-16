@@ -110,7 +110,8 @@ public static class DesktopGameHost
             window.Camera,
             audio,
             content,
-            inputActions);
+            inputActions,
+            pointerInput: window.InputBackend as IPointerInput);
 
         using var runtime = new EngineRuntime(
             options.RuntimeOptions,

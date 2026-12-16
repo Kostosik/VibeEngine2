@@ -19,6 +19,43 @@ internal static partial class BrowserInputInterop
             cancellationToken);
     }
 
+    [JSImport("createPointer", ModuleName)]
+    internal static partial JSObject CreatePointer(
+    string canvasElementId);
+
+    [JSImport("updatePointer", ModuleName)]
+    internal static partial void UpdatePointer(
+        JSObject pointer);
+
+    [JSImport("getPointerPositionX", ModuleName)]
+    internal static partial float GetPointerPositionX(
+        JSObject pointer);
+
+    [JSImport("getPointerPositionY", ModuleName)]
+    internal static partial float GetPointerPositionY(
+        JSObject pointer);
+
+    [JSImport("getPointerRelativeDeltaX", ModuleName)]
+    internal static partial float GetPointerRelativeDeltaX(
+        JSObject pointer);
+
+    [JSImport("getPointerRelativeDeltaY", ModuleName)]
+    internal static partial float GetPointerRelativeDeltaY(
+        JSObject pointer);
+
+    [JSImport("getPointerScrollDelta", ModuleName)]
+    internal static partial float GetPointerScrollDelta(
+        JSObject pointer);
+
+    [JSImport("isPointerButtonDown", ModuleName)]
+    internal static partial bool IsPointerButtonDown(
+        JSObject pointer,
+        int button);
+
+    [JSImport("disposePointer", ModuleName)]
+    internal static partial void DisposePointer(
+        JSObject pointer);
+
     [JSImport("createKeyboard", ModuleName)]
     internal static partial JSObject CreateKeyboard(
         string canvasElementId);

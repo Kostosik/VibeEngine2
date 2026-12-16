@@ -143,7 +143,8 @@ public static class BrowserGameHost
                 graphicsDevice,
                 input,
                 camera,
-                inputActions);
+                inputActions,
+                pointerInput: inputBackend);
 
             runtime = new EngineRuntime(
                 options.RuntimeOptions,

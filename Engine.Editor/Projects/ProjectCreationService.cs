@@ -164,7 +164,7 @@ public sealed class ProjectCreationService
         {
             if (isBrowser)
             {
-                // Copy runtime assemblies.
+                // Copy executable runtime assemblies into Engine/.
                 foreach (var assembly in browserManifest!.RuntimeAssemblies)
                 {
                     CopyDistributionFile(
@@ -172,7 +172,6 @@ public sealed class ProjectCreationService
                         assembly.RelativePath,
                         stagingDirectory);
                 }
-
                 // Copy compile-time reference assemblies.
                 foreach (var assembly in browserManifest.CompileReferences)
                 {
@@ -910,48 +909,32 @@ public sealed class ProjectCreationService
         "    <Nullable>enable</Nullable>",
         "    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>",
         "    <WasmEnableWebcil>false</WasmEnableWebcil>",
-        "    <EnableDefaultWasmAssembliesToBundle>false</EnableDefaultWasmAssembliesToBundle>",
+        "    <PublishTrimmed>false</PublishTrimmed>",
         "  </PropertyGroup>",
         "",
         "  <ItemGroup>"
     };
 
-        // Compile-time references.
-        foreach (var assembly in manifest.CompileReferences)
+        // Collect runtime assemblies using project-relative paths.
+        foreach (var assembly in manifest.RuntimeAssemblies)
         {
             var path = assembly.RelativePath.Replace('/', '\\');
 
             lines.Add(
-                $"    <Reference Include=\"{XmlEscape(assembly.AssemblyName)}\">");
-
-            lines.Add(
-                $"      <HintPath>{XmlEscape(path)}</HintPath>");
-
-            lines.Add("      <Private>false</Private>");
-            lines.Add("    </Reference>");
+                $"    <_VibeEngineAssembly Include=\"{XmlEscape(path)}\" />");
         }
 
         lines.AddRange(new[]
         {
-            "  </ItemGroup>",
-            "",
-            "  <ItemGroup>",
-            "    <WasmAssembliesToBundle Include=\"$(TargetPath)\" />"
-        });
-
-                foreach (var assembly in manifest.RuntimeAssemblies)
-                {
-                    var path = assembly.RelativePath.Replace('/', '\\');
-
-                    lines.Add(
-                        $"    <WasmAssembliesToBundle Include=\"{XmlEscape(path)}\" />");
-                }
-
-                lines.AddRange(new[]
-                {
-            "  </ItemGroup>",
-            "</Project>"
-        });
+        "  </ItemGroup>",
+        "",
+        "  <ItemGroup>",
+        "    <Reference Include=\"@(_VibeEngineAssembly->'%(FullPath)')\">",
+        "      <Private>true</Private>",
+        "    </Reference>",
+        "  </ItemGroup>",
+        "</Project>"
+    });
 
         return string.Join(
             Environment.NewLine,

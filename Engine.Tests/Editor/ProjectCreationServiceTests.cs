@@ -221,6 +221,118 @@ public sealed class ProjectCreationServiceTests
                 StringComparison.OrdinalIgnoreCase));
     }
 
+
+    [Fact]
+    public void Create_BrowserTemplate_CreatesBrowserProjectScaffold()
+    {
+        using var root = new TemporaryDirectory();
+        var runtimeDirectory = CreateBrowserRuntime(root.Path);
+        var parentDirectory = Path.Combine(root.Path, "Projects");
+        var projectDirectory = Path.Combine(parentDirectory, "BrowserGame");
+
+        var service = new ProjectCreationService(
+            browserRuntimeDirectory: runtimeDirectory);
+
+        service.Create(new ProjectCreationRequest(
+            "BrowserGame", parentDirectory, projectDirectory, TemplateId: "browser"));
+
+        Assert.True(File.Exists(Path.Combine(projectDirectory, "BrowserGame.csproj")));
+        Assert.True(File.Exists(Path.Combine(projectDirectory, "BrowserGame.vibeproject")));
+        Assert.True(File.Exists(Path.Combine(projectDirectory, "BrowserGame.sln")));
+        Assert.True(File.Exists(Path.Combine(projectDirectory, "Program.cs")));
+        Assert.True(File.Exists(Path.Combine(projectDirectory, "BrowserEntryPoint.cs")));
+        Assert.True(File.Exists(Path.Combine(projectDirectory, "BrowserGame.cs")));
+        Assert.True(File.Exists(Path.Combine(projectDirectory, "serve.ps1")));
+
+        Assert.True(File.Exists(Path.Combine(projectDirectory, "Engine", "Engine.Core.dll")));
+        Assert.True(File.Exists(Path.Combine(projectDirectory, "Engine", "Engine.Hosting.Browser.dll")));
+        Assert.True(File.Exists(Path.Combine(projectDirectory, "Engine", "Engine.Graphics.WebGL.dll")));
+
+        Assert.True(File.Exists(Path.Combine(projectDirectory, "wwwroot", "index.html")));
+        Assert.True(File.Exists(Path.Combine(projectDirectory, "wwwroot", "main.js")));
+        Assert.True(File.Exists(Path.Combine(projectDirectory, "wwwroot", "styles.css")));
+        Assert.True(File.Exists(Path.Combine(projectDirectory, "wwwroot", "_content", "Engine.Graphics.WebGL", "webgl.js")));
+        Assert.True(File.Exists(Path.Combine(projectDirectory, "wwwroot", "_content", "Engine.Hosting.Browser", "browser-input.js")));
+
+        var projectFile = File.ReadAllText(Path.Combine(projectDirectory, "BrowserGame.csproj"));
+        Assert.Contains("<Project Sdk=\"Microsoft.NET.Sdk.WebAssembly\">", projectFile);
+        Assert.Contains("Engine\\Engine.Hosting.Browser.dll", projectFile);
+        Assert.DoesNotContain("Engine.Hosting.Desktop", projectFile);
+
+        var entryPoint = File.ReadAllText(Path.Combine(projectDirectory, "BrowserEntryPoint.cs"));
+        Assert.Contains("GameProject.Browser", entryPoint);
+        Assert.Contains("[JSExport]", entryPoint);
+
+        var mainJs = File.ReadAllText(Path.Combine(projectDirectory, "wwwroot", "main.js"));
+        Assert.Contains("assemblyExports.GameProject", mainJs);
+        Assert.False(File.Exists(Path.Combine(projectDirectory, "GameMain.cs")));
+    }
+
+    [Fact]
+    public void Create_BrowserTemplate_RejectsIncompleteRuntimeBeforeCreatingParentDirectory()
+    {
+        using var root = new TemporaryDirectory();
+        var runtimeDirectory = Path.Combine(root.Path, "BrowserRuntime");
+        Directory.CreateDirectory(runtimeDirectory);
+
+        var parentDirectory = Path.Combine(root.Path, "Projects");
+        var projectDirectory = Path.Combine(parentDirectory, "BrowserGame");
+
+        var service = new ProjectCreationService(
+            browserRuntimeDirectory: runtimeDirectory);
+
+        Assert.Throws<DirectoryNotFoundException>(() =>
+            service.Create(new ProjectCreationRequest(
+                "BrowserGame", parentDirectory, projectDirectory, TemplateId: "browser")));
+
+        Assert.False(Directory.Exists(parentDirectory));
+        Assert.False(Directory.Exists(projectDirectory));
+    }
+
+    private static string CreateBrowserRuntime(string rootDirectory)
+    {
+        var runtimeDirectory = Path.Combine(rootDirectory, "BrowserRuntime");
+        var frameworkDirectory = Path.Combine(runtimeDirectory, "_framework");
+        Directory.CreateDirectory(frameworkDirectory);
+
+        // A valid managed assembly provides readable PE metadata for generated references.
+        var testAssembly = typeof(ProjectCreationServiceTests).Assembly.Location;
+
+        foreach (var assembly in new[]
+        {
+            "Engine.Core.dll",
+            "Engine.Camera.dll",
+            "Engine.Graphics.dll",
+            "Engine.Graphics2D.dll",
+            "Engine.Input.dll",
+            "Engine.Runtime.dll",
+            "Engine.Hosting.Browser.dll",
+            "Engine.Graphics.WebGL.dll"
+        })
+        {
+            File.Copy(testAssembly, Path.Combine(frameworkDirectory, assembly));
+        }
+
+        WriteBrowserRuntimeFile(runtimeDirectory, "_framework/dotnet.js");
+        WriteBrowserRuntimeFile(runtimeDirectory, "_framework/dotnet.native.wasm");
+        WriteBrowserRuntimeFile(runtimeDirectory, "_content/Engine.Graphics.WebGL/webgl.js");
+        WriteBrowserRuntimeFile(runtimeDirectory, "_content/Engine.Hosting.Browser/browser-input.js");
+
+        return runtimeDirectory;
+    }
+
+    private static void WriteBrowserRuntimeFile(
+        string runtimeDirectory,
+        string relativePath)
+    {
+        var path = Path.Combine(
+            runtimeDirectory,
+            relativePath.Replace('/', Path.DirectorySeparatorChar));
+
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "test");
+    }
+
     private sealed class TemporaryDirectory : IDisposable
     {
         private readonly DirectoryInfo _directory =

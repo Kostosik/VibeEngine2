@@ -61,6 +61,106 @@ public sealed class NetworkArchitectureTests
 
         Assert.False(
             architecture.HasAuthority);
+
+        Assert.Equal(
+            new NetworkListenEndpoint("node-2", 2102),
+            architecture.Configuration.LocalListenEndpoint);
+    }
+
+    [Fact]
+    public void Start_UsesConfiguredLocalListenEndpoint()
+    {
+        using var transport =
+            new LoopbackTransport();
+
+        using var session =
+            new NetworkSession(
+                transport);
+
+        var server =
+            CreateNode(
+                1,
+                2101);
+
+        var nodes =
+            new[]
+            {
+                server
+            };
+
+        var listenEndpoint =
+            new NetworkListenEndpoint(
+                "listen-node",
+                3101);
+
+        var architecture =
+            new NetworkArchitecture(
+                session,
+                new NetworkConfiguration(
+                    server,
+                    listenEndpoint,
+                    nodes,
+                    new StarTopology(
+                        server.Id),
+                    new FixedNetworkAuthority(
+                        server.Id,
+                        server.Id)));
+
+        architecture.Start();
+
+        Assert.Equal(
+            listenEndpoint,
+            architecture.Configuration.LocalListenEndpoint);
+
+        Assert.Equal(
+            listenEndpoint,
+            session.ListenEndpoint);
+
+        architecture.Stop();
+    }
+
+    [Fact]
+    public void Configuration_AllowsUriNodeWithoutLocalListenEndpoint()
+    {
+        var remoteNode =
+            new NetworkNode(
+                new NetworkNodeId(1),
+                new NetworkEndpoint(
+                    new Uri("wss://example.test/game")));
+
+        var nodes =
+            new[]
+            {
+                remoteNode
+            };
+
+        var authority =
+            new FixedNetworkAuthority(
+                remoteNode.Id,
+                remoteNode.Id);
+
+        var exception =
+            Assert.Throws<ArgumentException>(
+                () => new NetworkConfiguration(
+                    remoteNode,
+                    nodes,
+                    new FullMeshP2PTopology(),
+                    authority));
+
+        Assert.Contains(
+            "explicit local listen endpoint",
+            exception.Message);
+
+        var configuration =
+            new NetworkConfiguration(
+                remoteNode,
+                null,
+                nodes,
+                new FullMeshP2PTopology(),
+                authority);
+
+        Assert.Null(
+            configuration.LocalListenEndpoint);
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 ﻿using Engine.Networking.Authority;
+using Engine.Networking.Connections;
 using Engine.Networking.Topology;
 
 namespace Engine.Networking.Architecture;
@@ -9,6 +10,21 @@ public sealed class NetworkConfiguration
 
     public NetworkConfiguration(
         NetworkNode localNode,
+        IReadOnlyList<NetworkNode> nodes,
+        INetworkTopology topology,
+        INetworkAuthority authority)
+        : this(
+            localNode,
+            CreateLegacyListenEndpoint(localNode.Endpoint),
+            nodes,
+            topology,
+            authority)
+    {
+    }
+
+    public NetworkConfiguration(
+        NetworkNode localNode,
+        NetworkListenEndpoint? localListenEndpoint,
         IReadOnlyList<NetworkNode> nodes,
         INetworkTopology topology,
         INetworkAuthority authority)
@@ -42,6 +58,9 @@ public sealed class NetworkConfiguration
         LocalNode =
             localNode;
 
+        LocalListenEndpoint =
+            localListenEndpoint;
+
         _nodes =
             nodes.ToArray();
 
@@ -54,12 +73,29 @@ public sealed class NetworkConfiguration
 
     public NetworkNode LocalNode { get; }
 
+    public NetworkListenEndpoint? LocalListenEndpoint { get; }
+
     public IReadOnlyList<NetworkNode> Nodes =>
         _nodes;
 
     public INetworkTopology Topology { get; }
 
     public INetworkAuthority Authority { get; }
+
+    private static NetworkListenEndpoint CreateLegacyListenEndpoint(
+        NetworkEndpoint endpoint)
+    {
+        if (endpoint.Uri is not null)
+        {
+            throw new ArgumentException(
+                "An explicit local listen endpoint is required for URI-based network nodes.",
+                nameof(endpoint));
+        }
+
+        return new NetworkListenEndpoint(
+            endpoint.Host,
+            endpoint.Port);
+    }
 
     private static void ValidateNodes(
         IReadOnlyList<NetworkNode> nodes,

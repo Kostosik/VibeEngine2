@@ -105,6 +105,112 @@ public sealed class ClientServerNetworkTests
             secondClient.Connections);
     }
 
+    [Fact]
+    public void CreateServer_UsesExplicitListenEndpoint()
+    {
+        using var transport =
+            new LoopbackTransport();
+
+        using var session =
+            new NetworkSession(
+                transport);
+
+        var serverNode =
+            CreateNode(
+                10,
+                4301);
+
+        var nodes =
+            new[]
+            {
+                serverNode
+            };
+
+        var listenEndpoint =
+            new NetworkListenEndpoint(
+                "server-listen",
+                5301);
+
+        var server =
+            ClientServerNetwork.CreateServer(
+                session,
+                serverNode,
+                nodes,
+                listenEndpoint);
+
+        server.Start();
+
+        Assert.Equal(
+            listenEndpoint,
+            session.ListenEndpoint);
+
+        server.Stop();
+    }
+
+    [Fact]
+    public void CreateClient_UsesExplicitListenEndpoint()
+    {
+        using var serverTransport =
+            new LoopbackTransport();
+
+        using var clientTransport =
+            new LoopbackTransport();
+
+        using var serverSession =
+            new NetworkSession(
+                serverTransport);
+
+        using var clientSession =
+            new NetworkSession(
+                clientTransport);
+
+        var serverNode =
+            CreateNode(
+                20,
+                4401);
+
+        var clientNode =
+            CreateNode(
+                21,
+                4402);
+
+        var nodes =
+            new[]
+            {
+                serverNode,
+                clientNode
+            };
+
+        var server =
+            ClientServerNetwork.CreateServer(
+                serverSession,
+                serverNode,
+                nodes);
+
+        var clientListenEndpoint =
+            new NetworkListenEndpoint(
+                "client-listen",
+                5402);
+
+        var client =
+            ClientServerNetwork.CreateClient(
+                clientSession,
+                clientNode,
+                serverNode.Id,
+                nodes,
+                clientListenEndpoint);
+
+        server.Start();
+        client.Start();
+
+        Assert.Equal(
+            clientListenEndpoint,
+            clientSession.ListenEndpoint);
+
+        client.Stop();
+        server.Stop();
+    }
+
     private static NetworkNode CreateNode(
         ulong id,
         int port)

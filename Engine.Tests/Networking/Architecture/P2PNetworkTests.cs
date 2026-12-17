@@ -104,6 +104,51 @@ public sealed class P2PNetworkTests
             thirdNetwork.Connections.Count);
     }
 
+    [Fact]
+    public void Create_UsesExplicitListenEndpoint()
+    {
+        using var transport =
+            new LoopbackTransport();
+
+        using var session =
+            new NetworkSession(
+                transport);
+
+        var localNode =
+            CreateNode(
+                10,
+                4501);
+
+        var nodes =
+            new[]
+            {
+                localNode
+            };
+
+        var listenEndpoint =
+            new NetworkListenEndpoint(
+                "p2p-listen",
+                5501);
+
+        var network =
+            P2PNetwork.Create(
+                session,
+                localNode,
+                nodes,
+                new FixedNetworkAuthority(
+                    localNode.Id,
+                    localNode.Id),
+                listenEndpoint);
+
+        network.Start();
+
+        Assert.Equal(
+            listenEndpoint,
+            session.ListenEndpoint);
+
+        network.Stop();
+    }
+
     private static NetworkNode CreateNode(
         ulong id,
         int port)

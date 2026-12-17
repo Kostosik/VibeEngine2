@@ -82,7 +82,7 @@ public sealed class NetworkArchitecture
                 _configuration.Nodes);
 
         _session.Start(
-            _configuration.LocalNode.Endpoint);
+            _configuration.LocalListenEndpoint);
 
         try
         {

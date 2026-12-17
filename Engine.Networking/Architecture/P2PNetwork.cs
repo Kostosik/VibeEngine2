@@ -56,6 +56,33 @@ public sealed class P2PNetwork
                     authority)));
     }
 
+    public static P2PNetwork Create(
+        NetworkSession session,
+        NetworkNode localNode,
+        IReadOnlyList<NetworkNode> nodes,
+        INetworkAuthority authority,
+        NetworkListenEndpoint? localListenEndpoint)
+    {
+        ArgumentNullException.ThrowIfNull(
+            session);
+
+        ArgumentNullException.ThrowIfNull(
+            nodes);
+
+        ArgumentNullException.ThrowIfNull(
+            authority);
+
+        return new P2PNetwork(
+            new NetworkArchitecture(
+                session,
+                new NetworkConfiguration(
+                    localNode,
+                    localListenEndpoint,
+                    nodes,
+                    new FullMeshP2PTopology(),
+                    authority)));
+    }
+
     public void Start()
     {
         _architecture.Start();

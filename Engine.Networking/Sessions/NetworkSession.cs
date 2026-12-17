@@ -34,32 +34,27 @@ public sealed class NetworkSession :
         get
         {
             EnsureStarted();
-
             return _listenEndpoint;
-        }
-    }
-
-    [Obsolete("Use ListenEndpoint instead.")]
-    public NetworkEndpoint LocalEndpoint
-    {
-        get
-        {
-            EnsureStarted();
-
-            if (_listenEndpoint is not { } endpoint)
-            {
-                throw new InvalidOperationException(
-                    "Network session has no local listen endpoint.");
-            }
-
-            return new NetworkEndpoint(
-                endpoint.Host,
-                endpoint.Port);
         }
     }
 
     public IReadOnlyCollection<NetworkConnection> Connections =>
         _connections.Values;
+
+    [Obsolete("Use Start(NetworkListenEndpoint?) instead.")]
+    public void Start(NetworkEndpoint endpoint)
+    {
+        if (endpoint.Uri is not null)
+        {
+            throw new ArgumentException(
+                "A remote URI cannot be used as a local listen endpoint.",
+                nameof(endpoint));
+        }
+
+        Start(new NetworkListenEndpoint(
+            endpoint.Host,
+            endpoint.Port));
+    }
 
     public void Start(
         NetworkListenEndpoint? listenEndpoint = null)
@@ -72,31 +67,10 @@ public sealed class NetworkSession :
                 "Network session is already started.");
         }
 
-        _transport.Start(
-            listenEndpoint);
+        _transport.Start(listenEndpoint);
 
-        _listenEndpoint =
-            listenEndpoint;
-
-        _started =
-            true;
-    }
-
-    [Obsolete("Use Start(NetworkListenEndpoint?) instead.")]
-    public void Start(
-        NetworkEndpoint endpoint)
-    {
-        if (endpoint.Uri is not null)
-        {
-            throw new ArgumentException(
-                "A remote URI cannot be used as a local listen endpoint.",
-                nameof(endpoint));
-        }
-
-        Start(
-            new NetworkListenEndpoint(
-                endpoint.Host,
-                endpoint.Port));
+        _listenEndpoint = listenEndpoint;
+        _started = true;
     }
 
     public NetworkConnection Connect(

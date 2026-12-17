@@ -9,8 +9,7 @@ public interface INetworkTransport :
     NetworkTransportCapabilities Capabilities { get; }
     bool IsRunning { get; }
 
-    void Start(
-        NetworkListenEndpoint? listenEndpoint);
+    void Start(NetworkListenEndpoint? listenEndpoint);
 
     void Stop();
 

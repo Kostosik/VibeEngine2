@@ -111,7 +111,7 @@ Connect-result lifecycle уже реализован в текущем C# API. �
 
 ### 5.1. INetworkTransport
 
-Существующая форма может быть расширена минимально:
+Текущий `INetworkTransport` уже реализует следующий контракт:
 - Connect(endpoint) начинает исходящую попытку и возвращает локальный ConnectionId;
 - transport публикует асинхронный результат исходящей попытки: Connected или Failed;
 - TryAccept возвращает входящего peer только после transport-level establishment;
@@ -278,14 +278,14 @@ bool TryReceiveConnectResult(
 
 ### 10.2. NetworkSession и NetworkConnection
 
-Предлагаемые изменения:
-- NetworkSession.Connect() возвращает NetworkConnection в Connecting;
-- NetworkSession.Update() читает TryReceiveConnectResult и переводит состояние;
+Реализованное поведение:
+- `NetworkSession.Connect()` возвращает `NetworkConnection` в состоянии `Connecting`;
+- `NetworkSession.Update()` читает `TryReceiveConnectResult()` и переводит состояние;
 - `NetworkConnectionState` содержит терминальное значение `Failed`;
 - `NetworkConnection` хранит nullable `FailureReason` для неуспешной исходящей попытки;
-- NetworkSession публикует ConnectionFailed(NetworkConnection, NetworkConnectionFailureReason);
-- ConnectionConnected вызывается только для исходящего соединения после успешного результата;
-- ConnectionAccepted вызывается для входящего соединения, которое TryAccept вернул после transport-level establishment.
+- `NetworkSession` публикует `ConnectionFailed(NetworkConnection, NetworkConnectionFailureReason)`;
+- `ConnectionConnected` вызывается только для исходящего соединения после успешного результата;
+- `ConnectionAccepted` вызывается для входящего соединения, которое `TryAccept()` вернул после transport-level establishment.
 
 Failed connection удаляется из активной коллекции Connections после terminal event, но ссылка, ранее возвращённая из Connect(), сохраняет состояние Failed и FailureReason.
 
@@ -304,11 +304,11 @@ Packets разрешено публиковать только для зарег
 ### 10.4. Реализация по существующим transport implementations
 
 - LoopbackTransport: Connect() может завершить внутреннее связывание сразу, но должен положить результат Connected в очередь. Клиентская NetworkSession увидит Connected при следующем Update().
-- UdpTransport: требуется двустороннее подтверждение установления соединения и конечный timeout. TryAccept публикует inbound peer только после transport-level establishment. Формат wire-handshake определяется отдельно и не должен диктоваться LiteNetLib.
+- `UdpTransport`: реализует двусторонний handshake request/challenge/confirm/established. Исходящая попытка завершается после подтверждения со стороны peer; pending-подключение ограничено timeout и повторными отправками. `TryAccept()` публикует входящий peer после transport-level establishment. Это собственный UDP control handshake, не связанный с LiteNetLib.
 - ReliableNetworkTransport: передаёт connect results внутреннего транспорта наружу и не создаёт второй независимый handshake.
 - LiteNetLib adapter: преобразует события library в те же ConnectResult/Accept/Disconnect контракты.
 
-### 10.5. Минимальная целевая проверка
+### 10.5. Контрактные проверки
 
 1. Connect возвращает Connecting.
 2. До подтверждения Send возвращает false и ConnectionConnected не вызывается.
@@ -318,7 +318,7 @@ Packets разрешено публиковать только для зарег
 6. Входящий TryAccept создаёт Connected connection, но не подразумевает protocol admission.
 7. Remote disconnect и Stop корректно завершают соответствующие connections.
 
-Это проверяет публичное наблюдаемое поведение без тестирования внутренних деталей очереди.
+Этот список определяет observable contract, который должен сохраняться при изменениях и новых backend; он не предписывает дублировать тесты на каждый внутренний метод.
 
 ## 11. Следующий шаг
 

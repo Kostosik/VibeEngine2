@@ -394,7 +394,7 @@ MVP должен проверить не только передачу данн�
 ## 14. Browser transports и расширяемость
 
 **Дата решения:** 2026-12-17.  
-**Статус:** принято проектировать два независимых browser transport backend — WebSocket и WebTransport. Их окончательные C# API, server providers и реализация ещё не созданы.
+**Статус на 2026-12-17:** WebSocket baseline реализован в `Engine.Networking` и отдельном `Engine.Hosting.Server.WebSockets`; интеграционная проверка и browser WebAssembly smoke test ещё должны быть выполнены. WebTransport остаётся отдельным не реализованным backend.
 
 ### 14.1. Целевой маршрут
 
@@ -451,7 +451,7 @@ Kestrel выполняет HTTP Upgrade и остаётся активным н�
 
 Transport adapter выполняет асинхронный I/O; события и пакеты становятся видимыми для `NetworkSession` через polling/update boundary. Игровой поток не должен блокироваться на сетевом I/O.
 
-Ответственность за завершение принятого WebSocket, отмену операций и освобождение ресурсов должна быть однозначно определена при финальном проектировании acceptor API.
+`WebSocketTransport.AcceptAsync(WebSocket, NetworkEndpoint, CancellationToken)` принимает ownership уже upgraded socket и ожидает завершения его жизненного цикла. Kestrel extension остаётся в `Engine.Hosting.Server.WebSockets`: он выполняет Upgrade, передаёт remote IP/port и связывает lifetime соединения с `HttpContext.RequestAborted`. Transport не получает `HttpContext` и ASP.NET Core types.
 
 ### 14.6. WebTransport streams, datagrams и server feasibility
 
@@ -481,7 +481,7 @@ Transport adapter выполняет асинхронный I/O; события 
 **WebSocket:**
 - одно бинарное WebSocket message соответствует одному `NetworkPacket`;
 - текстовые WebSocket messages не принимаются;
-- `PacketId` передаётся в небольшом транспортном заголовке, payload сохраняется без изменений;
+- `PacketId` передаётся первыми двумя байтами little-endian, payload сохраняется без изменений;
 - channel восстанавливается как `Reliable`;
 - WebSocket fragments собираются внутри adapter до публикации полного пакета.
 
@@ -492,3 +492,22 @@ Transport adapter выполняет асинхронный I/O; события 
 
 Для обоих backend входящие/исходящие буферы должны быть ограничены. Приём должен применять backpressure там, где transport semantics это допускают; отбрасывание устаревших datagrams должно соответствовать их Unreliable семантике, а не использовать политику reliable stream.
 
+### 14.9. Реализованный WebSocket baseline
+
+`WebSocketTransport` — отдельный `INetworkTransport` backend в `Engine.Networking`:
+
+- исходящий `Connect()` принимает только URI `ws` / `wss` и использует `ClientWebSocket`;
+- `Start(null)` запускает клиентский / hosting-owned transport без bind listener; ненулевой `NetworkListenEndpoint` отклоняется;
+- `AcceptAsync` получает WebSocket после успешного HTTP Upgrade и публикует inbound connection через существующий `TryAccept()`;
+- единственная capability — `Reliable`; `Unreliable` не поддерживается;
+- бинарное framing окончательно определено: `[PacketId: UInt16 little-endian][Payload]`, одно полное WebSocket message на один `NetworkPacket`;
+- fragments собираются до формирования packet; text, некорректный заголовок и превышение лимита закрывают соединение;
+- send и receive queues ограничены на каждое соединение; заполненная outbound queue возвращает `false`, заполненная inbound queue создаёт backpressure без потери reliable message;
+- асинхронные send/receive выполняются вне игрового потока; `NetworkSession.Update()` продолжает получать lifecycle и пакеты через прежний polling contract;
+- `Disconnect()` пытается выполнить штатное закрытие с timeout; `Stop()` отменяет операции и делает abort без блокирующего ожидания задач.
+
+Серверная интеграция находится в optional проекте `Engine.Hosting.Server.WebSockets`, который ссылается на `Engine.Networking` и `Microsoft.AspNetCore.App`. `UseWebSocketTransport` регистрирует Kestrel route и оставляет HTTP request активным на время соединения. Базовый `Engine.Hosting.Server` и `DedicatedServerHost` не изменены.
+
+`WebSocketTransportOptions` задаёт лимит одновременных соединений, send/receive queue capacity, размер сообщения, connect timeout и close timeout. `WebSocketTransportHostingOptions.AllowedOrigins` задаёт необязательный allow-list browser Origin; это не аутентификация.
+
+В `Engine.Tests` добавлена проверка реального локального Kestrel WebSocket handshake и двунаправленного `NetworkPacket` exchange, а также capability, `Start(null)` и URI validation. Успешный build/test и проверка именно Browser WebAssembly runtime ещё не подтверждены; не считать WebSocket vertical slice завершённым до этих проверок.

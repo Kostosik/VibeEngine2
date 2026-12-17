@@ -334,3 +334,19 @@ WebTransport — отдельный browser backend поверх HTTP/3 / QUIC.
 
 Окончательные project names, server provider, framing, payload limits, queue policy и browser interop mechanism фиксируются после технического прототипа.
 
+## 9. WebSocket baseline implementation status
+
+**Дата:** 2026-12-17.
+
+WebSocket is now implemented as the first browser transport baseline:
+
+- `Engine.Networking.Transport.WebSocketTransport` is the BCL-only client/connection adapter and advertises `Reliable` only.
+- `Engine.Hosting.Server.WebSockets` is an optional ASP.NET Core/Kestrel accept adapter. `Engine.Networking` and the existing `Engine.Hosting.Server` project do not acquire an ASP.NET Core dependency.
+- Client connection uses `ws` or `wss` URI endpoints; production deployments should use WSS.
+- The binary message contract is `[PacketId: UInt16 little-endian][Payload]`; one complete binary WebSocket message maps to one `NetworkPacket`.
+- Per-connection queues and a maximum message size are configurable. Outbound queue saturation returns `false`; inbound backpressure is applied by pausing socket reads rather than dropping reliable packets.
+- The transport uses the existing `NetworkSession` connection lifecycle and polling boundary. No protocol admission, Game Session, authentication, replication or game-specific logic is included.
+
+A Kestrel integration test has been added for a real local WebSocket handshake and bidirectional packet exchange. Build/test execution and a browser WebAssembly smoke test remain verification gates; this implementation status must not be interpreted as production readiness. Origin allow-listing is not authentication, and WSS does not replace application-level client identity/admission.
+
+WebTransport remains a separate feasibility task. The implementation and verification of WebSocket do not select Kestrel as the future WebTransport datagram provider.

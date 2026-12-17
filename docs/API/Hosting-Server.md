@@ -142,3 +142,44 @@ Host владеет созданными им Runtime и ContentManager. Runtime
 
 Если при завершении возникает несколько ошибок, Host сохраняет их
 через `AggregateException`, не теряя исходные исключения.
+
+## 8. WebSocket transport hosting
+
+`DedicatedServerHost` не поднимает HTTP listener и не владеет сетевыми соединениями. Для входящих WebSocket клиентов используется отдельная optional-сборка `Engine.Hosting.Server.WebSockets`, не добавляющая ASP.NET Core в базовые `Engine.Networking` и `Engine.Hosting.Server`.
+
+`WebSocketTransport` запускается через `NetworkSession.Start()` без локального endpoint. HTTP Upgrade и Kestrel route регистрируются на `IApplicationBuilder`:
+
+~~~csharp
+using Engine.Hosting.Server.WebSockets;
+using Engine.Networking.Sessions;
+using Engine.Networking.Transport;
+
+var transport = new WebSocketTransport();
+using var session = new NetworkSession(transport);
+session.Start();
+
+var builder = WebApplication.CreateBuilder(args);
+var app = builder.Build();
+
+app.UseWebSocketTransport(
+    "/network",
+    transport,
+    options => options.AllowedOrigins.Add("https://game.example"));
+
+await app.RunAsync();
+~~~
+
+После регистрации route серверный `NetworkSession.Update()` должен вызываться из игрового Update/network pump. Сам route не создаёт `NetworkSession`, Simulation или Game Session.
+
+`UseWebSocketTransport`:
+
+- принимает только WebSocket upgrade на указанном пути;
+- использует `AllowedOrigins` из `WebSocketTransportHostingOptions` как allow-list browser Origin; пустой список не включает фильтрацию Origin;
+- передаёт уже upgraded `WebSocket` и remote IP/port в `WebSocketTransport.AcceptAsync`;
+- ожидает окончания WebSocket connection внутри HTTP request pipeline, чтобы request не завершился раньше сокета;
+- связывает время жизни подключения с `HttpContext.RequestAborted`.
+
+Конфигурация listener, сертификатов и TLS остаётся ответственностью внешнего ASP.NET Core host/Kestrel. Для публичного подключения используй WSS. `AllowedOrigins` не заменяет authentication, authorization или rate limiting. За reverse proxy host обязан корректно настроить forwarded headers до регистрации WebSocket route, если требуется исходный адрес клиента.
+
+Останавливай `WebApplication` до освобождения `WebSocketTransport` / `NetworkSession`, чтобы HTTP pipeline завершил принятые sockets. Штатный `DedicatedServerHost` от этого API не меняется и может использоваться отдельно как headless game-loop host.
+

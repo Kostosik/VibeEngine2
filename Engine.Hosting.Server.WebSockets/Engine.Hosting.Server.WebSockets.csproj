@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Engine.Hosting.Server.WebSockets</RootNamespace>
+    <AssemblyName>Engine.Hosting.Server.WebSockets</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\Engine.Networking\Engine.Networking.csproj" />
+  </ItemGroup>
+
+</Project>

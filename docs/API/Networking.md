@@ -119,6 +119,7 @@ NetworkTransportCapabilities — flags enum с отдельными битами
 | LoopbackTransport | Reliable + Unreliable | In-process транспорт для интеграционных сценариев и тестов; обе стороны должны быть зарегистрированы в одном процессе |
 | UdpTransport | Unreliable | Реальный неблокирующий IPv4 UDP socket; принимает только Unreliable пакеты |
 | ReliableNetworkTransport | Reliable + Unreliable | Обёртка над транспортом с Unreliable capability; добавляет собственный ACK/sequence протокол для Reliable пакетов |
+| WebSocketTransport | Reliable | Клиентский WebSocket backend; серверное принятие подключений выполняет отдельный ASP.NET Core hosting adapter |
 
 LoopbackTransport связывает экземпляры по NetworkEndpoint внутри процесса. Это не сетевой UDP transport и не способ соединения разных процессов или машин.
 
@@ -166,6 +167,73 @@ session.Update();
 ~~~
 
 Сетевую надёжность не следует путать с гарантией доставки на уровне приложения: wrapper реализует ACK, повторную отправку и упорядочивание, но не предоставляет подтверждение обработки сообщения игровым кодом.
+
+### WebSocketTransport
+
+`WebSocketTransport` использует `ClientWebSocket` для исходящего подключения и принимает уже upgraded `WebSocket` через метод `AcceptAsync`. Он поддерживает только `NetworkChannel.Reliable` и объявляет только `NetworkTransportCapabilities.Reliable`.
+
+Клиентский endpoint должен быть абсолютным URI со схемой `ws` или `wss`. URI `https` зарезервирован для WebTransport и этим backend не принимается. Для публичного соединения используй `wss`; `WebSocketTransport` не реализует пользовательскую аутентификацию.
+
+`Start(null)` запускает транспорт без локального listener. Он не открывает TCP/HTTP порт и не зависит от ASP.NET Core. Входящие подключения принимает отдельная сборка `Engine.Hosting.Server.WebSockets`, которая выполняет HTTP Upgrade и передаёт `WebSocket` в транспорт.
+
+Формат одного WebSocket message:
+
+- только бинарные сообщения;
+- первые два байта — `PacketId.Value` как `UInt16` little-endian;
+- оставшиеся байты — `NetworkPacket.Payload`;
+- один полный WebSocket message соответствует одному `NetworkPacket`;
+- `NetworkChannel` восстанавливается как `Reliable`;
+- WebSocket fragmentation собирается внутри transport до публикации пакета.
+
+Текстовые сообщения, нулевой `PacketId`, сообщение без заголовка и сообщение, превышающее лимит, закрывают соединение. По умолчанию `MaximumMessageSizeBytes` равен 1 MiB и включает двухбайтовый заголовок.
+
+`WebSocketTransportOptions` позволяет настраивать:
+
+| Свойство | По умолчанию | Назначение |
+|---|---:|---|
+| `MaximumConnections` | 64 | Максимум одновременных входящих и исходящих соединений |
+| `SendQueueCapacity` | 8 | Максимум ожидающих исходящих сообщений на соединение |
+| `ReceiveQueueCapacity` | 8 | Максимум ожидающих входящих пакетов на соединение |
+| `MaximumMessageSizeBytes` | 64 KiB | Максимальный размер полного бинарного сообщения вместе с заголовком |
+| `ConnectTimeout` | 15 секунд | Тайм-аут исходящего WebSocket handshake |
+| `CloseTimeout` | 2 секунды | Время на штатное закрытие до abort |
+
+`Send()` копирует payload в собственный буфер и возвращает `false`, если соединение не готово, пакет не относится к Reliable, превышает размер или исходящая очередь заполнена. При переполнении входящей очереди приём приостанавливается до освобождения места: пакет не отбрасывается, а TCP backpressure распространяется на отправителя.
+
+Пример клиентской композиции:
+
+~~~csharp
+var session = new NetworkSession(new WebSocketTransport());
+session.Start();
+
+var connection = session.Connect(
+    new NetworkEndpoint(new Uri("wss://game.example/network")));
+
+// Регулярно вызывай session.Update() из сетевого pump / игрового Update.
+~~~
+
+Серверный accept route регистрируется отдельно:
+
+~~~csharp
+var transport = new WebSocketTransport();
+using var session = new NetworkSession(transport);
+session.Start();
+
+var builder = WebApplication.CreateBuilder(args);
+var app = builder.Build();
+
+app.UseWebSocketTransport(
+    "/network",
+    transport,
+    options => options.AllowedOrigins.Add("https://game.example"));
+
+await app.RunAsync();
+~~~
+
+Для этого route серверный проект ссылается на `Engine.Hosting.Server.WebSockets`. Конфигурация Kestrel bind/TLS остаётся ответственностью приложения. `AllowedOrigins` — фильтр browser `Origin`, а не аутентификация клиента. При reverse proxy `RemoteIpAddress` может указывать на proxy; forwarded headers должны быть настроены самим host до WebSocket middleware.
+
+Оба polling pump — приём соединений и пакетов — по-прежнему обслуживаются через `NetworkSession.Update()`. Асинхронный socket I/O не блокирует игровой поток. `NetworkSession.Dispose()` владеет переданным `WebSocketTransport` и останавливает его; серверный `WebApplication` должен быть остановлен до освобождения host resources.
+
 
 ## 4. NetworkSession
 
@@ -440,6 +508,7 @@ NetworkCommandChannel.Update() и NetworkStateHashChannel.Update() делеги�
 
 - LoopbackTransport — соединение, принятие, отправка и capability;
 - UdpTransport — обмен через реальный локальный UDP socket и capability;
+- WebSocketTransport — lifecycle, reliable-only capability и обмен с ASP.NET Core/Kestrel hosting adapter через реальное WebSocket-соединение;
 - ReliableNetworkTransport — доставка Reliable-пакета через wrapper;
 - NetworkSession — соединения, события PacketReceived и обнаружение disconnect;
 - Messaging — типизированный NetworkMessageChannel;

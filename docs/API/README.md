@@ -15,14 +15,14 @@
 | Engine.Simulations | [Simulations.md](Simulations.md) | Simulation lifecycle, deterministic state, lockstep, network lockstep и ECS rollback snapshots |
 | Engine.UI | [UI.md](UI.md) | Виджеты, layout, rendering, input routing, focus, screens, UI Assets и actions |
 | Desktop Hosting | [Hosting-Desktop.md](Hosting-Desktop.md) | Практический desktop entry point, EngineGame/IApplication lifecycle, backend registries, состав сервисов и владение ресурсами |
-| Dedicated Server Hosting | [Hosting-Server.md](Hosting-Server.md) | Запуск headless-игры, Content Pipeline, настройки серверного цикла, Runtime Services и владение ресурсами |
+| Dedicated Server Hosting | [Hosting-Server.md](Hosting-Server.md) | Запуск headless-игры, Content Pipeline, настройки серверного цикла, Runtime Services, владение ресурсами и отдельный WebSocket/Kestrel route adapter |
 | Engine.Platform | [Platform.md](Platform.md) | Платформенное окно, graphics context contracts, Silk.NET/GLFW backend и ограничения поддерживаемых context kinds |
 | Engine.ECS | [Обзор](ECS/README.md), [World и компоненты](ECS/World-and-Components.md), [Queries](ECS/Queries.md), [Commands](ECS/Commands.md), [Parallel processing](ECS/Parallel-Processing.md), [State and snapshots](ECS/State-and-Snapshots.md), [Prefabs](ECS/Prefabs.md) | Сущности и компоненты, запросы, command buffer, dirty tracking, параллельная обработка, состояние и snapshots, prefab lifecycle |
 | Engine.Transform | [Transforms](ECS/Transforms.md) | Математические трансформации, fixed-point варианты, композиция TRS и интеграция иерархий с ECS |
 | Engine.Navigation | [Navigation.md](Navigation.md) | Navigation grids и chunked maps, стоимость клеток, поиск пути, query results и выполнение через Jobs |
 | Engine.Worlds | [Worlds.md](Worlds.md), [Chunk-Lifecycle-Streaming-Persistence.md](Chunk-Lifecycle-Streaming-Persistence.md) | Spatial World, координаты и индекс сущностей, chunks, streaming, lifecycle и persistence |
 | Engine.Physics | [Physics.md](Physics.md) | Fixed-point 2D simulation, bodies, colliders, contacts, triggers, joints, queries, broad phase and current 3D limitations |
-| Engine.Networking | [Networking.md](Networking.md) | Transports, sessions, connections, topologies, authority, typed messaging and simulation channels; ECS replication remains separate |
+| Engine.Networking | [Networking.md](Networking.md) | Transports including reliable-only WebSocket, sessions, connections, topologies, authority and typed messaging; ECS replication remains separate |
 | Engine.Networking.Replication | [Networking-Replication.md](Networking-Replication.md) | Network identities, ECS entity mapping, replicated component serializers, snapshots, spawn/update/despawn messages and authority-to-client channel |
 | Engine.Localization | [Localization.md](Localization.md) | Locale and translation keys, tables, language/region fallback, formatted strings and integration boundaries |
 | Engine.Particles | [Particles.md](Particles.md) | Particle model, emitters, deterministic effect simulation, JSON definitions, ECS/Runtime integration and 2D rendering |

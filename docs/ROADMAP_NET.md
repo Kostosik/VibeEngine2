@@ -395,18 +395,20 @@ WebSocket и WebTransport входят в текущее проектирова�
 
 `NetworkEndpoint` остаётся адресом удалённого узла; `NetworkListenEndpoint?` задаёт локальный listener при `INetworkTransport.Start()`. `NetworkConfiguration.LocalListenEndpoint` и новые overload фасадов позволяют задавать локальное прослушивание независимо от `NetworkNode.Endpoint`. `Start(null)` предназначен для backend, которым не нужен локальный listener; UDP и Loopback по-прежнему требуют явный endpoint.
 
-### Следующий вертикальный шаг: WebSocket baseline
+### Текущий вертикальный шаг: WebSocket baseline — реализация создана, проверка не завершена
 
-1. Реализовать клиентский transport adapter на базе `ClientWebSocket`, использующий URI из `NetworkEndpoint`.
-2. Определить отдельный server accept adapter через hosting (первый кандидат — Kestrel), не добавляя ASP.NET Core в базовый `Engine.Networking`.
-3. Согласовать владение WebSocket, отмену асинхронных операций, Disconnect/Stop/Dispose и обработку удалённого закрытия.
-4. Использовать бинарные WebSocket messages; предварительное отображение — одно сообщение на один `NetworkPacket`.
-5. Объявить только `Reliable` capability. `Unreliable` отправка должна отклоняться, а не переводиться скрыто в Reliable.
-6. Согласовать bounded send/receive queues, backpressure и передачу результатов асинхронного I/O в polling boundary `NetworkSession.Update()`.
+- [x] Клиентский backend на базе `ClientWebSocket` с URI `ws` / `wss`.
+- [x] Отдельный Kestrel accept adapter в `Engine.Hosting.Server.WebSockets`; базовые Networking и Dedicated Server Host не зависят от ASP.NET Core.
+- [x] Существующий connection lifecycle, `Start(null)`, async I/O и ownership accepted WebSocket.
+- [x] Бинарный message framing: `[PacketId: UInt16 little-endian][Payload]`, одно сообщение на пакет, только `Reliable`.
+- [x] Ограниченные send/receive queues, message size limit, receive backpressure и close timeout.
+- [x] Добавлены transport tests и реальный локальный Kestrel integration test на двунаправленный packet exchange.
+- [ ] Выполнить сборку и `dotnet test` для `Engine.Tests`; устранить найденные ошибки, если они будут.
+- [ ] Проверить реальный Browser WebAssembly `ClientWebSocket` против Kestrel/WSS. Desktop `ClientWebSocket` integration test сам по себе не подтверждает работу браузерной реализации.
 
-**Критерий вертикального результата:** Browser Client обменивается `NetworkPacket` с отдельным Dedicated Server по WebSocket через общий `NetworkSession`, без добавления protocol admission, Game Session, Simulation или ECS Replication.
+**Критерий завершения:** сборка и тесты проходят, а Browser Client реально обменивается `NetworkPacket` с Dedicated Server через `NetworkSession`. До завершения этих проверок WebSocket baseline остаётся частично подтверждённым, не закрывать этап как полностью готовый.
 
-После подтверждения WebSocket baseline отдельно выполнить WebTransport server feasibility spike для Reliable streams + Unreliable datagrams. Текущая оценка Kestrel указывает на preview-статус и отсутствие datagrams, поэтому provider нельзя считать выбранным заранее.
+После завершения WebSocket baseline следующий отдельный вертикальный шаг — WebTransport server feasibility spike для Reliable streams + Unreliable datagrams. Возможность Kestrel обеспечить datagrams должна быть повторно проверена; provider заранее не выбран.
 
 LiteNetLib остаётся необязательным кандидатом для будущего нативного UDP backend и не входит в текущую браузерную задачу.
 

@@ -390,70 +390,104 @@ MVP должен проверить не только передачу данн�
 
 Подробная целевая модель, переходы состояний, требования к INetworkTransport и проверки зафиксированы в [NETWORK_CONNECTION_LIFECYCLE.md](NETWORK_CONNECTION_LIFECYCLE.md).
 
-## 14. Browser transport и расширяемость
+## 14. Browser transports и расширяемость
 
 **Дата решения:** 2026-12-17.  
-**Статус:** направление первого браузерного MVP принято; WebSocket API и реализация ещё не созданы.
+**Статус:** принято проектировать два независимых browser transport backend — WebSocket и WebTransport. Их окончательные C# API, server providers и реализация ещё не созданы.
 
 ### 14.1. Целевой маршрут
 
-Первый браузерный сценарий — **Browser Client → Dedicated Server** через WebSocket. Для публичного размещения используется WSS.
+Первый браузерный сетевой сценарий — **Browser Client → Dedicated Server**. В архитектуре рассматриваются два альтернативных backend:
 
-Распределение ответственности:
+- **WebSocket** — двусторонний надёжный упорядоченный канал поверх TCP. Для публичного соединения используется WSS.
+- **WebTransport** — браузерный API поверх HTTP/3 / QUIC. Предоставляет надёжные streams и ненадёжные datagrams.
 
-- Browser Client инициирует исходящее WebSocket-подключение.
-- WebSocket transport adapter преобразует установленные соединения и бинарные сообщения в контракты Engine.Networking.
-- Необязательный server hosting adapter на базе Kestrel принимает WebSocket и передаёт его transport adapter.
-- `DedicatedServerHost` продолжает владеть headless Runtime и GameLoop; он не становится владельцем Game Session или игровых правил.
-- Game/application владеет protocol admission, участниками, игровыми командами и правилами.
+WebTransport не является надстройкой над WebSocket. Это отдельный транспортный backend с другим набором возможностей и другим server handshake.
 
-Базовый `Engine.Networking` не должен зависеть от ASP.NET Core. Kestrel integration должна находиться в отдельном необязательном hosting-слое.
+Оба backend должны отображаться на общие engine-level contracts. Game, Game Session, Simulation и игровые правила не должны знать, какой backend выбран.
 
-### 14.2. Существующий UDP
+### 14.2. Сопоставление delivery capabilities
 
-Существующие `UdpTransport` и `ReliableNetworkTransport` сохраняются. WebSocket не заменяет их и не требует немедленного перепроектирования UDP.
+Текущий `NetworkTransportCapabilities` различает `Reliable` и `Unreliable`, а `NetworkPacket` содержит `PacketId`, `NetworkChannel` и payload.
 
-LiteNetLib не входит в браузерный MVP. Его можно оценить позднее как отдельный необязательный `INetworkTransport` backend для нативных клиентов. Подключение LiteNetLib напрямую к базовому `Engine.Networking`, `Engine.Runtime` или игровым правилам не планируется.
+Предварительное отображение:
 
-QUIC / WebTransport также отложены до появления конкретной потребности и отдельного технического прототипа.
+| Engine contract | WebSocket | WebTransport |
+|---|---|---|
+| `NetworkChannel.Reliable` | Binary WebSocket message | Reliable WebTransport stream |
+| `NetworkChannel.Unreliable` | Не поддерживается | WebTransport datagram |
+| `Reliable` capability | Да | Да, если доступен reliable stream |
+| `Unreliable` capability | Нет | Да, если сервер поддерживает datagrams |
 
-### 14.3. Мультипротокольность
+WebSocket backend должен отклонять отправку `Unreliable` пакетов, а не маскировать их под Reliable.
 
-Первый MVP использует **один транспорт на одну `NetworkSession`**. Не реализовывать `CompositeNetworkTransport`, мультипротокольную маршрутизацию или одновременное обслуживание UDP и WebSocket в рамках первого WebSocket vertical slice.
+Для WebTransport одна транспортная сессия соответствует одному engine-level connection. Reliable stream(s) и datagrams являются каналами передачи внутри этой сессии и не создают отдельные игровые connections.
 
-Возможность будущей композиции из нескольких независимых транспортных сессий сохраняется. Игровой протокол и игровые правила не должны зависеть от числа или типа transport backend. Конкретная серверная композиция будет спроектирована только при появлении реального потребителя.
+Для первого контракта достаточно одного надёжного двунаправленного stream на соединение и datagrams для Unreliable. Поддержку нескольких параллельных streams и отдельных классов трафика можно оценить позже; она не должна преждевременно расширять `NetworkChannel`.
 
-### 14.4. Граница endpoint и listener
+### 14.3. Существующий UDP и LiteNetLib
 
-Текущий API использует `NetworkEndpoint` и для удалённого `Connect()`, и как аргумент `Start(NetworkEndpoint)` для запуска транспорта; в `TryAccept()` тот же тип используется для представления удалённого peer.
+Существующие `UdpTransport` и `ReliableNetworkTransport` сохраняются. Они не заменяются WebSocket или WebTransport и не требуют немедленного перепроектирования ради браузерного MVP.
 
-Для WebSocket это смешивает разные понятия:
-- удалённый адрес подключения (URL со схемой и путём, например `wss://host/network`);
-- локальный адрес/маршрут прослушивания;
-- адрес удалённой стороны уже принятого соединения.
+LiteNetLib не входит в текущую браузерную задачу. Его можно оценить позднее как отдельный необязательный `INetworkTransport` backend для нативных клиентов. Подключение LiteNetLib напрямую к базовому `Engine.Networking`, `Engine.Runtime` или игровым правилам не планируется.
 
-Направление проектирования: разделить remote connect endpoint и local listen endpoint, не заставляя браузерный клиент открывать локальный listener. Существующая семантика UDP/Loopback должна сохраняться либо изменяться через явно спроектированную совместимую миграцию.
+### 14.4. Endpoint и listener boundary
 
-Названия типов, формат URI и окончательные сигнатуры пока не утверждены.
+Текущий API использует `NetworkEndpoint` для исходящего `Connect()`, как аргумент `Start(NetworkEndpoint)` для запуска локального транспорта, и для представления удалённого peer в `TryAccept()`.
 
-### 14.5. Приём WebSocket на сервере
+Для браузерных backend это смешивает разные понятия:
+- remote connect endpoint: WebSocket URL (например, `wss://host/network`) или WebTransport HTTPS URL с HTTP/3 endpoint;
+- local listen endpoint: адрес/порт и protocol-specific server configuration;
+- remote peer address: адрес стороны принятого соединения, который может быть не полным URL подключения.
 
-Kestrel выполняет HTTP Upgrade и остаётся активным на протяжении обработки WebSocket-запроса. Принятый WebSocket передаётся transport adapter через отдельную границу, не передавая в базовый Networking `HttpContext` или ASP.NET Core-типы.
+Направление проектирования — разделить remote connect endpoint и local listen endpoint, не заставляя браузерный клиент открывать локальный listener. Существующая семантика UDP/Loopback должна сохраняться либо изменяться через явно спроектированную совместимую миграцию.
 
-Transport adapter выполняет асинхронный ввод-вывод; события и пакеты становятся видимыми для `NetworkSession` через существующий polling/update boundary. Игровой поток не должен блокироваться на сетевом I/O.
+Названия типов, URI representation и окончательные сигнатуры пока не утверждены.
 
-Ответственность за завершение принятого соединения, отмену операций и освобождение WebSocket должна быть однозначно определена при финальном проектировании acceptor API. Точный интерфейс и имена проектов остаются открытыми.
+### 14.5. WebSocket server boundary
 
-### 14.6. Предварительный формат сообщений
+Kestrel выполняет HTTP Upgrade и остаётся активным на протяжении обработки WebSocket-запроса. Принятый WebSocket передаётся transport adapter через отдельную границу, не передавая в базовый Networking `HttpContext` или ASP.NET Core types.
 
-Предварительное направление для первого WebSocket backend:
+Transport adapter выполняет асинхронный I/O; события и пакеты становятся видимыми для `NetworkSession` через polling/update boundary. Игровой поток не должен блокироваться на сетевом I/O.
 
+Ответственность за завершение принятого WebSocket, отмену операций и освобождение ресурсов должна быть однозначно определена при финальном проектировании acceptor API.
+
+### 14.6. WebTransport streams, datagrams и server feasibility
+
+Предварительная модель WebTransport:
+
+- `NetworkChannel.Reliable` передаётся по надёжному bidirectional stream;
+- reliable stream является byte stream, поэтому для восстановления границ `NetworkPacket` требуется прикладное framing (например, длина + packet header + payload); точный формат пока не утверждён;
+- `NetworkChannel.Unreliable` передаётся одним WebTransport datagram на пакет;
+- потеря, дублирование или изменение порядка datagrams допустимы в соответствии с Unreliable semantics;
+- datagram не должен автоматически фрагментироваться движком: payload должен укладываться в эффективный datagram size limit; слишком большой пакет отклоняется или разбивается на прикладном уровне после отдельного решения;
+- WebTransport session даёт один engine-level connection; streams/datagrams внутри неё не должны порождать дополнительные `ConnectionId`.
+
+Параметры datagram lifetime/expiration, максимального размера и очередей должны быть частью transport configuration после проверки платформенных лимитов.
+
+**Серверная реализуемость требует отдельной проверки.** На дату решения документация Kestrel описывает WebTransport support как preview и указывает, что datagrams ещё не реализованы в этой реализации. Поэтому WebTransport reliable streams и особенно Unreliable datagrams нельзя считать production-ready через текущий Kestrel backend. Нужно проверить актуальный server provider/альтернативную реализацию до выбора интеграционной технологии.
+
+Источники для повторной проверки: [MDN WebTransport API](https://developer.mozilla.org/en-US/docs/Web/API/WebTransport_API), [MDN WebTransport datagrams](https://developer.mozilla.org/en-US/docs/Web/API/WebTransport/datagrams), [Kestrel WebTransport status](https://github.com/dotnet/aspnetcore/blob/main/docs/WebTransport.md).
+
+### 14.7. Ограничения MVP и будущая композиция
+
+В первом vertical slice одна `NetworkSession` использует одну транспортную реализацию. WebSocket и WebTransport проектируются как альтернативные backend; они не агрегируются друг с другом и не запускаются одновременно на одном серверном composition root в рамках текущего этапа.
+
+Возможность будущей композиции из нескольких независимых transport sessions сохраняется. Не добавлять сейчас `CompositeNetworkTransport`, общую маршрутизацию или обязательную поддержку нескольких протоколов на одном сервере.
+
+### 14.8. Предварительный формат сообщений
+
+**WebSocket:**
 - одно бинарное WebSocket message соответствует одному `NetworkPacket`;
 - текстовые WebSocket messages не принимаются;
 - `PacketId` передаётся в небольшом транспортном заголовке, payload сохраняется без изменений;
-- `NetworkChannel` восстанавливается как `Reliable`, поскольку WebSocket backend не предоставляет `Unreliable`;
-- WebSocket fragments собираются внутри transport adapter до публикации полного пакета;
-- входящие и исходящие очереди ограничены; при переполнении отправки отклоняются, а приём применяет backpressure.
+- channel восстанавливается как `Reliable`;
+- WebSocket fragments собираются внутри adapter до публикации полного пакета.
 
-Порядок байтов `PacketId`, точный заголовок, максимальный размер сообщения и параметры очередей требуют окончательного согласования до реализации. Значение 64 KiB из предварительного обсуждения не является утверждённым публичным лимитом.
+**WebTransport:**
+- reliable stream использует отдельное framing, так как это поток байтов, а не message-oriented channel;
+- datagram boundaries соответствуют отдельным Unreliable packets;
+- точная структура header, byte order, datagram size и stream framing остаются предметом отдельного согласования.
+
+Для обоих backend входящие/исходящие буферы должны быть ограничены. Приём должен применять backpressure там, где transport semantics это допускают; отбрасывание устаревших datagrams должно соответствовать их Unreliable семантике, а не использовать политику reliable stream.
 

@@ -50,8 +50,9 @@ var webSocketEndpoint = new NetworkEndpoint(
 ~~~csharp
 var serverListenEndpoint = new NetworkListenEndpoint("0.0.0.0", 7777);
 
-// Клиент, который не открывает локальный listener:
-session.Start();
+// Отдельные серверная и клиентская NetworkSession:
+serverSession.Start(serverListenEndpoint);
+clientSession.Start();
 ~~~
 
 `UdpTransport` и `LoopbackTransport` требуют ненулевой listen endpoint и отклоняют `null`. Поддержка запуска без прослушивания зависит от конкретного backend.
@@ -195,6 +196,7 @@ session.Update();
 - IsStarted и ListenEndpoint — локальный endpoint, переданный при запуске (доступен, пока сессия запущена);
 - Connections — исходящие pending/active и принятые соединения, известные этой сессии;
 - Start(NetworkListenEndpoint? listenEndpoint = null), Stop() и Dispose();
+- Для обратной совместимости временно сохранён obsolete overload Start(NetworkEndpoint): он трактует host/port как локальный listen endpoint и отклоняет URI; новый код должен использовать NetworkListenEndpoint.
 - Connect(NetworkEndpoint endpoint) — создать исходящий NetworkConnection в состоянии Connecting;
 - Disconnect(connectionId);
 - Send(connectionId, packet);

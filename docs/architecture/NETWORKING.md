@@ -394,16 +394,18 @@ MVP должен проверить не только передачу данн�
 ## 14. Browser transports и расширяемость
 
 **Дата решения:** 2026-12-17.  
-**Статус на 2026-12-17:** WebSocket baseline реализован в `Engine.Networking` и отдельном `Engine.Hosting.Server.WebSockets`; интеграционная проверка и browser WebAssembly smoke test ещё должны быть выполнены. WebTransport остаётся отдельным не реализованным backend.
+**Статус на 2026-12-17:** WebSocket baseline реализован в `Engine.Networking` и отдельном `Engine.Hosting.Server.WebSockets`; .NET Kestrel test и ручной Browser WebAssembly → Kestrel localhost echo smoke test подтверждены. WSS/public deployment не проверялись и не входят в текущий localhost-first MVP. WebTransport остаётся отдельным не реализованным backend.
 
 ### 14.1. Целевой маршрут
 
-Первый браузерный сетевой сценарий — **Browser Client → Dedicated Server**. В архитектуре рассматриваются два альтернативных backend:
+Первый проверяемый браузерный сценарий — **Browser Client → локальный Kestrel process**. Целевой рабочий маршрут для localhost-first разработки остаётся совместимым с будущим **Browser Client → Dedicated Server**, но smoke test не использует `DedicatedServerHost`.
 
-- **WebSocket** — двусторонний надёжный упорядоченный канал поверх TCP. Для публичного соединения используется WSS.
-- **WebTransport** — браузерный API поверх HTTP/3 / QUIC. Предоставляет надёжные streams и ненадёжные datagrams.
+Рассматриваются два альтернативных backend:
 
-WebTransport не является надстройкой над WebSocket. Это отдельный транспортный backend с другим набором возможностей и другим server handshake.
+- **WebSocket** — двусторонний надёжный упорядоченный канал поверх TCP. Для локальной разработки подтверждён `ws://localhost`; WSS нужен при размещении за HTTPS-origin или в публичной сети, но не является требованием текущего localhost-first MVP.
+- **WebTransport** — отдельный браузерный API поверх HTTP/3 / QUIC. Предоставляет надёжные streams и ненадёжные datagrams; его следует исследовать, если игровому трафику потребуется Unreliable browser delivery.
+
+WebTransport не является надстройкой над WebSocket. Это отдельный транспортный backend с другим набором возможностей и другим server handshake. Браузерный WebTransport требует secure context и HTTPS endpoint, поэтому его локальная проверка также потребует локального TLS и HTTP/3.
 
 Оба backend должны отображаться на общие engine-level contracts. Game, Game Session, Simulation и игровые правила не должны знать, какой backend выбран.
 
@@ -466,9 +468,11 @@ Transport adapter выполняет асинхронный I/O; события 
 
 Параметры datagram lifetime/expiration, максимального размера и очередей должны быть частью transport configuration после проверки платформенных лимитов.
 
-**Серверная реализуемость требует отдельной проверки.** На дату решения документация Kestrel описывает WebTransport support как preview и указывает, что datagrams ещё не реализованы в этой реализации. Поэтому WebTransport reliable streams и особенно Unreliable datagrams нельзя считать production-ready через текущий Kestrel backend. Нужно проверить актуальный server provider/альтернативную реализацию до выбора интеграционной технологии.
+**Серверная реализуемость требует отдельной проверки.** Документация Kestrel указывает на реализацию WebTransport draft-02 и отсутствие WebTransport datagrams. В Kestrel также присутствует отдельный experimental switch для WebTransport и HTTP/3 datagrams, но его наличие само по себе не доказывает совместимость полного WebTransport datagram path с актуальным браузерным API. Перед выбором backend нужно проверить конкретную версию ASP.NET Core, wire compatibility и реальный обмен datagrams.
 
-Источники для повторной проверки: [MDN WebTransport API](https://developer.mozilla.org/en-US/docs/Web/API/WebTransport_API), [MDN WebTransport datagrams](https://developer.mozilla.org/en-US/docs/Web/API/WebTransport/datagrams), [Kestrel WebTransport status](https://github.com/dotnet/aspnetcore/blob/main/docs/WebTransport.md).
+Для текущего localhost-first сценария WebTransport не блокирует разработку: WebSocket уже подтверждён для Reliable delivery. Возвращаться к WebTransport следует при наличии конкретной потребности в Unreliable browser delivery. Браузерный API WebTransport доступен только в secure context, а URL сервера использует HTTPS; для localhost это означает отдельную настройку локального TLS и HTTP/3.
+
+Источники для повторной проверки: [MDN WebTransport API](https://developer.mozilla.org/en-US/docs/Web/API/WebTransport_API), [MDN WebTransport constructor](https://developer.mozilla.org/en-US/docs/Web/API/WebTransport/WebTransport), [Kestrel WebTransport status](https://github.com/dotnet/aspnetcore/blob/main/docs/WebTransport.md), [Kestrel experimental WebTransport/HTTP3 datagrams switch](https://github.com/dotnet/aspnetcore/blob/main/src/Servers/Kestrel/Core/src/KestrelServerOptions.cs).
 
 ### 14.7. Ограничения MVP и будущая композиция
 
@@ -510,4 +514,28 @@ Transport adapter выполняет асинхронный I/O; события 
 
 `WebSocketTransportOptions` задаёт лимит одновременных соединений, send/receive queue capacity, размер сообщения, connect timeout и close timeout. `WebSocketTransportHostingOptions.AllowedOrigins` задаёт необязательный allow-list browser Origin; это не аутентификация.
 
-В `Engine.Tests` добавлена проверка реального локального Kestrel WebSocket handshake и двунаправленного `NetworkPacket` exchange, а также capability, `Start(null)` и URI validation. Успешный build/test и проверка именно Browser WebAssembly runtime ещё не подтверждены; не считать WebSocket vertical slice завершённым до этих проверок.
+В `Engine.Tests` добавлена проверка реального локального Kestrel WebSocket handshake и двунаправленного `NetworkPacket` exchange, а также capability, `Start(null)` и URI validation. Дополнительно выполнен ручной Browser WebAssembly smoke test через отдельный `Game.Browser.Integration.Server` process; подробности приведены в следующем подразделе.
+
+
+### 14.10. Подтверждённый Browser WebAssembly localhost smoke test (17.12.2026)
+
+Ручная проверка выполнена на одной машине и использует следующие компоненты:
+
+| Компонент | Локальная конфигурация |
+|---|---|
+| Browser integration page | `http://localhost:8090` |
+| WebSocket server | Kestrel в отдельном процессе `Game.Browser.Integration.Server`, `http://127.0.0.1:8080` |
+| WebSocket route | `/network` |
+| Browser client endpoint | `ws://127.0.0.1:8080/network` |
+| Browser client transport | `WebSocketTransport` через `ClientWebSocket` в Browser WebAssembly; отдельный JavaScript transport не создаётся |
+| Server session | `NetworkSession` с polling loop (`NetworkSession.Update()`) |
+
+Browser game отправляет бинарный пакет с `PacketId = 100` и четырёхбайтовым probe payload. Сервер получает его через `NetworkSession.PacketReceived` и отправляет тот же `NetworkPacket` обратно. Клиент проверяет `PacketId`, `Reliable` channel и неизменность payload. Результат в интерфейсе: `PASS: WebSocket echo received`.
+
+На браузерной стороне `NetworkSession.Update()` вызывается из `BrowserIntegrationGame.OnUpdate`; серверный процесс обновляет сессию отдельным периодическим polling loop. Таким образом подтверждены WASM → `ClientWebSocket` → Kestrel Upgrade → `WebSocketTransport.AcceptAsync` → `NetworkSession` → echo → Browser WASM.
+
+**Границы подтверждения:** это ручной локальный smoke test transport path, не автоматический CI сценарий и не полноценная multiplayer-интеграция. Он не проверяет `DedicatedServerHost`, WSS, внешнюю сеть, NAT traversal, authentication/admission, Game Session, server command ingress или ECS Replication. `WebSocketTransport` предоставляет только Reliable delivery; `Unreliable` остаётся неподдерживаемым и не должен эмулироваться через Reliable.
+
+**Локальный deployment policy:** для текущей разработки и большинства локальных запусков достаточно `ws://` по loopback. Не добавлять TLS/WSS в обязательный путь только ради localhost. При переходе к HTTPS-origin или публичному размещению потребуется WSS и отдельная проверка сертификатов, origin policy и server security.
+
+WebTransport не требуется блокировать текущую работу. Возвращаться к нему следует после появления конкретной потребности в Unreliable browser delivery; его локальная проверка потребует HTTPS/secure context, локального сертификата и HTTP/3. См. [WebTransport API](https://developer.mozilla.org/en-US/docs/Web/API/WebTransport_API).

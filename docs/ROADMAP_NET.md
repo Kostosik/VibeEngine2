@@ -120,24 +120,40 @@
 
 Принятые решения:
 
-1. **WebSocket** — базовый совместимый браузерный backend. Для публичного размещения используется WSS. Он предоставляет только Reliable delivery.
-2. **WebTransport** — второй полноценный браузерный backend на базе HTTP/3 / QUIC. Его reliable streams отображаются в Reliable delivery, а datagrams — в Unreliable delivery. Он не является слоем поверх WebSocket.
+1. **WebSocket** — основной браузерный backend для текущего локального сценария. Для разработки и проверки на одной машине используется `ws://localhost` / `ws://127.0.0.1`; успешный Browser WebAssembly → Kestrel echo probe подтверждён 17.12.2026. Транспорт предоставляет только Reliable delivery. WSS требуется для размещения за HTTPS-origin и публичного защищённого доступа, но не является блокирующим условием локального MVP.
+2. **WebTransport** — отдельный backend на базе HTTP/3 / QUIC. Его reliable streams отображаются в Reliable delivery, а datagrams — в Unreliable delivery. Он не является слоем поверх WebSocket и остаётся вариантом, если конкретному браузерному игровому трафику понадобится Unreliable delivery.
 3. Оба backend должны использовать общие engine-level connection и packet contracts. Игровой протокол, Game Session, Simulation и игровые правила не зависят от выбранного backend.
 4. Существующие UDP и `ReliableNetworkTransport` сохраняются. Они не заменяются браузерными transport backend и не переписываются ради этого сценария.
 5. LiteNetLib не добавляется в текущий MVP. Его можно отдельно оценить позднее как необязательный backend для нативных клиентов.
-6. Серверную сторону WebTransport необходимо отдельно проверить: текущая реализация Kestrel описывает WebTransport как preview и пока не поддерживает datagrams. Поэтому возможность использовать Kestrel для полного WebTransport backend нельзя считать подтверждённой.
+6. WebTransport server feasibility не подтверждена. Текущая документация Kestrel описывает реализацию WebTransport на draft-02 и прямо указывает на отсутствие WebTransport datagrams; отдельную экспериментальную поддержку HTTP/3 datagrams нельзя считать доказательством совместимого WebTransport datagram backend. Перед реализацией нужно проверить версию ASP.NET Core, совместимость протокола браузера и реальную передачу datagrams.
 7. Мультипротокольность в первом MVP не реализуется: одна `NetworkSession` использует одну транспортную реализацию. WebSocket и WebTransport — альтернативные backend, а не два одновременно агрегируемых канала в рамках этого этапа.
 8. Архитектура сохраняет возможность будущей серверной композиции из нескольких независимых транспортных сессий. `CompositeNetworkTransport` и маршрутизация между UDP/WebSocket/WebTransport сейчас не создаются.
 
-WebSocket и WebTransport входят в текущее проектирование. Последовательность их реализации определяется после согласования общего контракта и проверки реальной серверной поддержки WebTransport. WebSocket остаётся рабочим baseline/fallback, но WebTransport не исключается из архитектуры.
+Для localhost-first MVP WebSocket является достаточным проверенным транспортом для Reliable сообщений. WebTransport не требуется реализовывать до появления подтверждённой игровой потребности в Unreliable browser delivery. При этом WebSocket не должен выдавать Reliable delivery за Unreliable.
 
 **Граница серверной интеграции:** hosting adapters находятся вне базового `Engine.Networking`. `DedicatedServerHost` продолжает владеть headless Runtime и GameLoop, но не Game Session и не игровыми правилами.
 
-### Следующий вертикальный этап: браузерные transport contracts
+### Подтверждённая локальная интеграция WebSocket (17.12.2026)
 
-Спроектировать оба backend и их отображение на общий `INetworkTransport` / `NetworkSession` lifecycle. Затем проверить серверную реализуемость WebTransport и выбрать первый интеграционный прототип. Сквозной результат — браузерный клиент обменивается сообщениями с отдельным Dedicated Server через выбранный backend. Protocol admission, Game Session, command ingress и ECS Replication в этот транспортный vertical slice не входят.
+Ручной smoke test выполнен на одной машине:
 
-**Критерий завершения:** выбран transport/security подход либо сформулирован проверяемый прототип для выбора; требования к протоколу и границы гарантий документированы. Не реализовывать собственные криптографические примитивы.
+- браузерная страница `Game.Browser.Integration` обслуживается локально по `http://localhost:8090`;
+- отдельный процесс `Game.Browser.Integration.Server` поднимает Kestrel на `http://127.0.0.1:8080` и WebSocket route `/network`;
+- Browser WebAssembly-клиент использует `WebSocketTransport` / `ClientWebSocket` и подключается к `ws://127.0.0.1:8080/network`;
+- клиент отправляет бинарный `NetworkPacket`; сервер получает его через `NetworkSession`, отправляет тот же пакет обратно, браузер проверяет `PacketId`, канал и payload;
+- интерфейс браузерной интеграции показывает `PASS: WebSocket echo received`.
+
+Серверный процесс обслуживает `NetworkSession.Update()` отдельным polling loop; браузерная сторона обновляет свою сессию из игрового `OnUpdate`. Это подтверждает реальную работу transport adapter и browser WASM runtime, но не является автоматическим CI-тестом или полноценным multiplayer E2E: protocol admission, Game Session, server command ingress и ECS Replication не проверялись. Также не проверялись WSS, внешняя сеть, NAT traversal и публичная security-конфигурация.
+
+**Принято для текущего объёма:** localhost — основной сценарий разработки и проверки. `ws://` на loopback используется без настройки TLS. WSS и публичное размещение остаются отдельной последующей задачей и не блокируют локальный MVP.
+
+### Следующий шаг: определить необходимость WebTransport
+
+WebSocket localhost smoke test закрыт. До реализации второго backend нужно определить по требованиям конкретных browser games, достаточно ли Reliable delivery. Если понадобится ненадёжная доставка для частых обновлений состояния, исследовать WebTransport server providers и проверить reliable streams вместе с datagrams на реальном браузере. При этом браузерный WebTransport API требует secure context и HTTPS endpoint; локальный эксперимент всё равно потребует локального TLS-сертификата и HTTP/3.
+
+Protocol admission, Game Session, command ingress и ECS Replication остаются отдельными последующими этапами и не входят в подтверждённый transport probe.
+
+**Критерий завершения:** WebSocket localhost baseline подтверждён вручную; WebTransport остаётся отложенным до появления потребности в Unreliable browser delivery и подтверждённой совместимой серверной реализации.
 
 ## Этап 2. Peer Protocol Lifecycle и Admission
 

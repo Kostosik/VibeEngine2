@@ -32,21 +32,25 @@ public sealed class ReliableUdpTransportTests
             CreateEndpoints();
 
         serverSession.Start(
-            serverEndpoint);
+            new NetworkListenEndpoint(
+                serverEndpoint.Host,
+                serverEndpoint.Port));
 
         clientSession.Start(
-            clientEndpoint);
+            new NetworkListenEndpoint(
+                clientEndpoint.Host,
+                clientEndpoint.Port));
 
         var clientConnection =
             clientSession.Connect(
                 serverEndpoint);
 
         var serverConnection =
-            WaitForAccept(
-                serverSession);
-        WaitForConnected(
-            clientSession,
-            clientConnection);
+            WaitForConnection(
+                serverSession,
+                clientSession,
+                clientConnection);
+
         NetworkPacket? received =
             null;
 
@@ -147,27 +151,31 @@ public sealed class ReliableUdpTransportTests
                 clientPort));
     }
 
-    private static ConnectionId WaitForAccept(
-        NetworkSession session)
+    private static ConnectionId WaitForConnection(
+    NetworkSession serverSession,
+    NetworkSession clientSession,
+    NetworkConnection clientConnection)
     {
         for (var i = 0; i < 200; i++)
         {
-            session.Update();
+            serverSession.Update();
+            clientSession.Update();
 
-            var connection =
-                session.Connections
-                    .FirstOrDefault();
+            var serverConnection =
+                serverSession.Connections.FirstOrDefault();
 
-            if (connection is not null)
+            if (serverConnection is not null &&
+                clientConnection.State ==
+                    NetworkConnectionState.Connected)
             {
-                return connection.Id;
+                return serverConnection.Id;
             }
 
             Thread.Sleep(2);
         }
 
         throw new Xunit.Sdk.XunitException(
-            "Timed out waiting for UDP connection.");
+            "Timed out waiting for UDP connection handshake.");
     }
 
     private static void WaitForPacket(

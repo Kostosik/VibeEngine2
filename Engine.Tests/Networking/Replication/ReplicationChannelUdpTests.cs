@@ -52,7 +52,9 @@ public sealed class ReplicationChannelUdpTests
 
         var serverConnection =
             WaitForConnection(
-                serverSession);
+                serverSession,
+                clientSession,
+                clientConnection);
 
         var serverNode =
             new NetworkNode(
@@ -264,22 +266,30 @@ public sealed class ReplicationChannelUdpTests
     }
 
     private static NetworkConnection WaitForConnection(
-        NetworkSession session)
+        NetworkSession serverSession,
+        NetworkSession clientSession,
+        NetworkConnection clientConnection)
     {
-        for (var i = 0; i < 100; i++)
+        for (var i = 0; i < 1000; i++)
         {
-            session.Update();
+            serverSession.Update();
+            clientSession.Update();
 
-            if (session.Connections.Count != 0)
+            var serverConnection =
+                serverSession.Connections.FirstOrDefault();
+
+            if (serverConnection is not null &&
+                clientConnection.State ==
+                    NetworkConnectionState.Connected)
             {
-                return session.Connections.Single();
+                return serverConnection;
             }
 
             Thread.Sleep(2);
         }
 
         throw new Xunit.Sdk.XunitException(
-            "Timed out waiting for UDP connection.");
+            "Timed out waiting for UDP connection handshake.");
     }
 
     private struct TestComponent

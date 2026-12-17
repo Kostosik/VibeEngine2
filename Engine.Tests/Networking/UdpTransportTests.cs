@@ -1,6 +1,8 @@
 ﻿using Engine.Networking.Connections;
 using Engine.Networking.Packets;
 using Engine.Networking.Transport;
+using System.Net;
+using System.Net.Sockets;
 
 namespace Engine.Tests.Networking;
 
@@ -9,13 +11,29 @@ public sealed class UdpTransportTests
     [Fact]
     public void Connect_WithoutPeer_FailsAfterTimeout()
     {
+        using var silentPeer =
+    new Socket(
+        AddressFamily.InterNetwork,
+        SocketType.Dgram,
+        ProtocolType.Udp);
+
+        silentPeer.Bind(
+            new IPEndPoint(
+                IPAddress.Loopback,
+                0));
+
+        var silentPeerPort =
+            ((IPEndPoint)silentPeer.LocalEndPoint!).Port;
+
         using var client = new UdpTransport();
 
         client.Start(
             new NetworkListenEndpoint("127.0.0.1", 29102));
 
         var connection = client.Connect(
-            new NetworkEndpoint("127.0.0.1", 29103));
+            new NetworkEndpoint(
+                "127.0.0.1",
+                silentPeerPort));
 
         NetworkTransportConnectResult? result = null;
 

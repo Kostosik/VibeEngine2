@@ -1,37 +1,44 @@
-# Network Connection Lifecycle — архитектурное предложение
+# Network Connection Lifecycle — архитектурный контракт
 
-**Дата:** 2026-12-15  
-**Статус:** целевой контракт предложен; публичный API не изменён.  
-**Область:** Networking transport lifecycle перед подключением альтернативного backend.  
+**Дата:** 2026-12-17  
+**Статус:** базовый transport connection lifecycle реализован в Engine.Networking; endpoint/listener separation для WebSocket остаётся предметом проектирования.  
+**Область:** текущий transport connection lifecycle и требования к его использованию новыми backend.  
 **Связанные документы:** [NETWORKING.md](NETWORKING.md), [NETWORK_TRANSPORT_EVALUATION.md](NETWORK_TRANSPORT_EVALUATION.md), [ROADMAP_NET.md](../ROADMAP_NET.md).
 
 ## 1. Назначение
 
 Документ определяет, как VibeEngine2 представляет установление и завершение транспортного соединения независимо от конкретной реализации: собственного UDP, Loopback, LiteNetLib или будущего backend.
 
-Цель — устранить предположение, что вызов Connect уже означает успешное подключение. Транспорт может устанавливать связь асинхронно, отклонять запрос или завершать попытку по timeout.
+Цель — зафиксировать общую семантику асинхронного Connect/Accept/Disconnect, уже реализованную в Engine.Networking, и определить требования к новым backend. Транспорт может устанавливать связь асинхронно, отклонять запрос или завершать попытку по timeout.
 
 Здесь рассматривается только транспортный connection lifecycle. Handshake прикладного протокола, authentication/admission и вступление в Game Session являются отдельными слоями.
 
-## 2. Текущее состояние
+## 2. Текущее состояние реализации
 
-Проверены следующие актуальные файлы:
-- Engine.Networking/Connections/NetworkConnection.cs;
-- Engine.Networking/Connections/NetworkConnectionState.cs;
-- Engine.Networking/Sessions/NetworkSession.cs;
-- Engine.Networking/Transport/INetworkTransport.cs;
-- Engine.Networking/Transport/UdpTransport.cs;
-- Engine.Networking/Transport/LoopbackTransport.cs;
-- Engine.Tests/Networking/NetworkSessionTests.cs;
-- Engine.Tests/Networking/UdpTransportTests.cs.
+Проверены актуальные исходники:
+- `Engine.Networking/Connections/NetworkConnection.cs`;
+- `Engine.Networking/Connections/NetworkConnectionState.cs`;
+- `Engine.Networking/Sessions/NetworkSession.cs`;
+- `Engine.Networking/Transport/INetworkTransport.cs`;
+- `Engine.Networking/Transport/UdpTransport.cs`;
+- `Engine.Networking/Transport/LoopbackTransport.cs`;
+- `Engine.Networking/Transport/ReliableNetworkTransport.cs`.
 
-Уже существует enum NetworkConnectionState со значениями Disconnected, Connecting, Connected и Disconnecting. Конструктор NetworkConnection изначально задаёт Connecting, но NetworkSession.Connect() немедленно заменяет его на Connected и вызывает ConnectionConnected.
+Базовый lifecycle уже реализован:
 
-Для входящего соединения NetworkSession.Update() получает TryAccept и сразу устанавливает Connected. Транспортного подтверждения исходящей попытки через INetworkTransport нет. TryReceiveDisconnect сообщает только о закрытии уже зарегистрированного соединения.
+- `NetworkConnectionState` содержит `Disconnected`, `Connecting`, `Connected`, `Disconnecting` и `Failed`.
+- `NetworkSession.Connect()` вызывает transport `Connect()`, создаёт `NetworkConnection` в состоянии `Connecting` и возвращает её вызывающему коду.
+- `INetworkTransport.TryReceiveConnectResult()` выдаёт асинхронный результат исходящей попытки.
+- `NetworkSession.Update()` обрабатывает результат: успешная попытка переводится в `Connected` и вызывает `ConnectionConnected`; отказ переводится в `Failed`, вызывает `ConnectionFailed` и удаляет запись из активной коллекции.
+- Входящий peer поступает через `TryAccept()`; `NetworkSession.Update()` создаёт для него входящий `NetworkConnection` в состоянии `Connected` и вызывает `ConnectionAccepted`.
+- Удалённое завершение обрабатывается через `TryReceiveDisconnect()` в `NetworkSession.Update()`.
+- `ReliableNetworkTransport` проксирует lifecycle своего внутреннего транспорта.
 
-Текущий UdpTransport отправляет односторонний connect datagram. Сервер создаёт локальное соединение и ставит его в accept queue, но клиент не получает результат подтверждения установки соединения. Это подходит для локального probe, но не является достаточным общим контрактом асинхронного подключения.
+`LoopbackTransport` может установить пару локальных соединений немедленно, но результат исходящего подключения помещает в очередь. Внешняя `NetworkSession` всё равно наблюдает переход из `Connecting` в `Connected` через свой `Update()`.
 
-LoopbackTransport создаёт соединение на обеих сторонах сразу, что удобно для тестов. Его поведение не должно заставлять общий API выглядеть синхронным: результат всё равно должен проходить через единый lifecycle и обрабатываться NetworkSession.Update().
+`UdpTransport` выполняет handshake между peers и публикует результат исходящей попытки после подтверждения установления соединения. Входящий peer публикуется после transport-level handshake.
+
+**Оставшееся ограничение для WebSocket:** текущий `INetworkTransport.Start(NetworkEndpoint)` требует локальный endpoint. `NetworkEndpoint` используется и для исходящего подключения, и для адреса локального запуска/прослушивания, и для представления удалённого peer. Это не соответствует естественной модели browser-клиента, которому требуется исходящее подключение без локального listener. Endpoint/listener separation проектируется отдельно; текущий lifecycle при этом не требуется реализовывать заново.
 
 ## 3. Разделение трёх уровней
 
@@ -98,9 +105,9 @@ ConnectionAccepted означает, что транспортное соеди�
 - Поздние connect-result events после отмены/удаления попытки игнорируются.
 - Stop/Dispose должны завершить все pending и connected connections без двойных terminal events.
 
-## 5. Требования к публичным контрактам
+## 5. Текущее контрактное поведение и требования к новым backend
 
-Это семантические требования, а не утверждённый окончательный C# API.
+Connect-result lifecycle уже реализован в текущем C# API. Перечисленные ниже семантические требования обязательны для новых transport backend; endpoint/listener separation и WebSocket acceptor API ещё не утверждены.
 
 ### 5.1. INetworkTransport
 
@@ -135,7 +142,7 @@ ConnectionAccepted означает, что транспортное соеди�
 - Disconnecting — локальное завершение начато;
 - Disconnected — установленное соединение закрыто или pending попытка отменена.
 
-Для неуспешной попытки рекомендуется добавить отдельное терминальное состояние Failed, чтобы вызывающая сторона могла отличить отказ от нормального закрытия. Причина отказа должна быть отдельным типизированным результатом/данными, а не строкой внутри enum.
+Для неуспешной попытки используется отдельное терминальное состояние Failed. Причина отказа хранится отдельно в типизированном FailureReason, а не кодируется строкой внутри enum.
 
 Значение Connected строго означает transport-established. Оно не означает protocol-admitted, authenticated или joined-to-game.
 
@@ -205,7 +212,7 @@ Loopback, собственный UDP и сторонние адаптеры ре
 
 Не добавлять отдельные тесты на все возможные внутренние очереди и приватные реализации. Интеграционные проверки должны подтверждать observable contract.
 
-## 9. Решения, которые считаются рекомендуемыми
+## 9. Зафиксированная семантика lifecycle
 
 | Область | Рекомендация |
 |---|---|
@@ -221,9 +228,9 @@ Loopback, собственный UDP и сторонние адаптеры ре
 
 Эти решения могут уточняться при проектировании API, но их смысл должен сохраниться. Публичные имена и сигнатуры пока не утверждены.
 
-## 10. Предлагаемая форма API
+## 10. Текущая форма реализованного API
 
-Ниже — рекомендуемые имена и форма контракта для следующего этапа реализации. Это API design proposal, а не уже существующий код.
+Ниже приведены ключевые элементы API, сверенные с текущими исходниками. Это описание реализованного connect-result lifecycle; оно не означает, что API адресов/listener для WebSocket уже спроектирован.
 
 ### 10.1. Результат исходящей попытки
 
@@ -254,7 +261,7 @@ public enum NetworkConnectionFailureReason : byte
 }
 ```
 
-В INetworkTransport добавить:
+В `INetworkTransport` уже присутствует:
 
 ```csharp
 bool TryReceiveConnectResult(
@@ -274,8 +281,8 @@ bool TryReceiveConnectResult(
 Предлагаемые изменения:
 - NetworkSession.Connect() возвращает NetworkConnection в Connecting;
 - NetworkSession.Update() читает TryReceiveConnectResult и переводит состояние;
-- NetworkConnectionState получает терминальное значение Failed;
-- NetworkConnection хранит nullable FailureReason для неуспешной исходящей попытки;
+- `NetworkConnectionState` содержит терминальное значение `Failed`;
+- `NetworkConnection` хранит nullable `FailureReason` для неуспешной исходящей попытки;
 - NetworkSession публикует ConnectionFailed(NetworkConnection, NetworkConnectionFailureReason);
 - ConnectionConnected вызывается только для исходящего соединения после успешного результата;
 - ConnectionAccepted вызывается для входящего соединения, которое TryAccept вернул после transport-level establishment.
@@ -315,11 +322,14 @@ Packets разрешено публиковать только для зарег
 
 ## 11. Следующий шаг
 
-После принятия предложенной формы API:
-1. реализовать connect-result contract в INetworkTransport, LoopbackTransport, UdpTransport и ReliableNetworkTransport;
-2. обновить NetworkSession/NetworkConnection с Connecting/Connected/Failed и ConnectionFailed;
-3. обновить точечные NetworkSession и transport tests;
-4. проверить реальные UDP connect success/timeout semantics;
-5. затем выполнить LiteNetLib adapter spike поверх готового контракта.
+Базовый connect-result lifecycle уже реализован. Повторно выполнять его реализацию, переписывать `NetworkSession` или менять UDP handshake ради WebSocket не требуется.
 
-До завершения этого этапа не добавлять обязательную зависимость LiteNetLib и не менять Engine.Runtime или Game API.
+Следующий этап — уточнить endpoint/listener boundary и способ интеграции WebSocket:
+
+1. отделить адрес удалённого подключения от адреса локального прослушивания;
+2. определить, как Kestrel передаёт принятое WebSocket-соединение transport adapter;
+3. определить владение WebSocket, порядок отмены, Disconnect/Stop и освобождения ресурсов;
+4. согласовать бинарное отображение сообщений и ограничения очередей;
+5. реализовать WebSocket backend, не раскрывая ASP.NET Core types в базовом `Engine.Networking`.
+
+LiteNetLib остаётся необязательным кандидатом для будущего нативного UDP backend. Он не является следующим шагом браузерного MVP.

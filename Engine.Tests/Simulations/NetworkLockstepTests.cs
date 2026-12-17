@@ -765,19 +765,26 @@ public sealed class NetworkLockstepTests
             new NetworkSession(
                 serverTransport);
 
+        var serverEndpoint = new NetworkEndpoint(
+            "stale-command-server",
+            1930);
+
+        var clientEndpoint = new NetworkEndpoint(
+            "stale-command-client",
+            1931);
+
         serverSession.Start(
-            new NetworkEndpoint(
-                "stale-command-server",
-                1930));
+            new NetworkListenEndpoint(
+                serverEndpoint.Host,
+                serverEndpoint.Port));
 
         clientSession.Start(
-            new NetworkEndpoint(
-                "stale-command-client",
-                1931));
+            new NetworkListenEndpoint(
+                clientEndpoint.Host,
+                clientEndpoint.Port));
 
         var clientConnection =
-            clientSession.Connect(
-                serverSession.LocalEndpoint);
+            clientSession.Connect(serverEndpoint);
 
         serverSession.Update();
 
@@ -923,21 +930,26 @@ public sealed class NetworkLockstepTests
             new NetworkSession(
                 serverTransport);
 
+        var serverEndpoint = new NetworkEndpoint(
+            "disconnect-lockstep-server",
+            1950);
+
+        var clientEndpoint = new NetworkEndpoint(
+            "disconnect-lockstep-client",
+            1951);
+
         serverSession.Start(
-            new NetworkEndpoint(
-                "disconnect-lockstep-server",
-                1950));
+            new NetworkListenEndpoint(
+                serverEndpoint.Host,
+                serverEndpoint.Port));
 
         clientSession.Start(
-            new NetworkEndpoint(
-                "disconnect-lockstep-client",
-                1951));
+            new NetworkListenEndpoint(
+                clientEndpoint.Host,
+                clientEndpoint.Port));
 
         var clientConnection =
-            clientSession.Connect(
-                serverSession.LocalEndpoint);
-
-        serverSession.Update();
+            clientSession.Connect(serverEndpoint);
 
         Assert.Single(
             serverSession.Connections);

@@ -31,16 +31,17 @@ public static class WebSocketTransportApplicationBuilderExtensions
         configure?.Invoke(hostingOptions);
         hostingOptions.Validate();
 
-        app.UseWebSockets(webSocketOptions =>
+        var webSocketOptions = new WebSocketOptions
         {
-            webSocketOptions.KeepAliveInterval =
-                hostingOptions.KeepAliveInterval;
+            KeepAliveInterval = hostingOptions.KeepAliveInterval
+        };
 
-            foreach (var origin in hostingOptions.AllowedOrigins)
-            {
-                webSocketOptions.AllowedOrigins.Add(origin);
-            }
-        });
+        foreach (var origin in hostingOptions.AllowedOrigins)
+        {
+            webSocketOptions.AllowedOrigins.Add(origin);
+        }
+
+        app.UseWebSockets(webSocketOptions);
 
         app.Map(
             path,

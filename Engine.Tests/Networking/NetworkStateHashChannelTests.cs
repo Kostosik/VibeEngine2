@@ -27,21 +27,26 @@ public sealed class NetworkStateHashChannelTests
             new NetworkSession(
                 clientTransport);
 
+        var serverEndpoint = new NetworkEndpoint(
+            "hash-cleanup-server",
+            1940);
+
+        var clientEndpoint = new NetworkEndpoint(
+            "hash-cleanup-client",
+            1941);
+
         serverSession.Start(
-            new NetworkEndpoint(
-                "hash-cleanup-server",
-                1940));
+            new NetworkListenEndpoint(
+                serverEndpoint.Host,
+                serverEndpoint.Port));
 
         clientSession.Start(
-            new NetworkEndpoint(
-                "hash-cleanup-client",
-                1941));
+            new NetworkListenEndpoint(
+                clientEndpoint.Host,
+                clientEndpoint.Port));
 
         var clientConnection =
-            clientSession.Connect(
-                serverSession.LocalEndpoint);
-
-        serverSession.Update();
+            clientSession.Connect(serverEndpoint);
 
         var serverConnection =
             Assert.Single(

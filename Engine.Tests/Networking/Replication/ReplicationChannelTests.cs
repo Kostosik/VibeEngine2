@@ -277,7 +277,7 @@ public sealed class ReplicationChannelTests
 
         authoritySession.Update();
         clientSession.Update();
-
+        otherSession.Update();
         var authorityNode =
             new NetworkNode(
                 new NetworkNodeId(1),
@@ -496,7 +496,7 @@ public sealed class ReplicationChannelTests
                 serverEndpoint);
 
         serverSession.Update();
-
+        clientSession.Update();
         var clientNode =
             new NetworkNode(
                 new NetworkNodeId(2),

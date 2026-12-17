@@ -321,7 +321,7 @@ public sealed class NetworkDesyncDetectorTests
                 serverEndpoint);
 
         serverSession.Update();
-
+        clientSession.Update();
         serverConnection =
             Assert.Single(
                 serverSession.Connections);
@@ -347,8 +347,7 @@ public sealed class NetworkDesyncDetectorTests
 
         for (var i = 0; i < value; i++)
         {
-            tick =
-                tick++;
+            tick++;
         }
 
         return tick;

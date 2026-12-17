@@ -49,7 +49,7 @@ public sealed class NetworkMessageChannelTests
                 serverEndpoint);
 
         serverSession.Update();
-
+        clientSession.Update();
         var serverConnection =
             Assert.Single(
                 serverSession.Connections);

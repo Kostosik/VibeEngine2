@@ -44,7 +44,9 @@ public sealed class ReliableUdpTransportTests
         var serverConnection =
             WaitForAccept(
                 serverSession);
-
+        WaitForConnected(
+            clientSession,
+            clientConnection);
         NetworkPacket? received =
             null;
 
@@ -186,5 +188,26 @@ public sealed class ReliableUdpTransportTests
 
         throw new Xunit.Sdk.XunitException(
             "Timed out waiting for UDP packet.");
+    }
+
+    private static void WaitForConnected(
+    NetworkSession session,
+    NetworkConnection connection)
+    {
+        for (var i = 0; i < 200; i++)
+        {
+            session.Update();
+
+            if (connection.State ==
+                NetworkConnectionState.Connected)
+            {
+                return;
+            }
+
+            Thread.Sleep(2);
+        }
+
+        throw new Xunit.Sdk.XunitException(
+            "Timed out waiting for UDP connection confirmation.");
     }
 }

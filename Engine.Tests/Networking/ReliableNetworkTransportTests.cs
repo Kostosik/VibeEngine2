@@ -87,7 +87,7 @@ public sealed class ReliableNetworkTransportTests
                 serverEndpoint);
 
         serverSession.Update();
-
+        clientSession.Update();
         var serverConnection =
             Assert.Single(
                 serverSession.Connections);

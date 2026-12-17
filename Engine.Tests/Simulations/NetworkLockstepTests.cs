@@ -53,7 +53,7 @@ public sealed class NetworkLockstepTests
                 serverEndpoint);
 
         serverSession.Update();
-
+        clientSession.Update();
         var serverConnection =
             Assert.Single(
                 serverSession.Connections);
@@ -196,7 +196,7 @@ public sealed class NetworkLockstepTests
                 serverEndpoint);
 
         serverSession.Update();
-
+        clientSession.Update();
         var serverConnection =
             Assert.Single(
                 serverSession.Connections);
@@ -377,7 +377,7 @@ public sealed class NetworkLockstepTests
                 serverEndpoint);
 
         serverSession.Update();
-
+        clientSession.Update();
         var serverConnection =
             Assert.Single(
                 serverSession.Connections);
@@ -620,7 +620,7 @@ public sealed class NetworkLockstepTests
                 serverEndpoint);
 
         serverSession.Update();
-
+        clientSession.Update();
         var serverConnection =
             Assert.Single(
                 serverSession.Connections);
@@ -787,7 +787,7 @@ public sealed class NetworkLockstepTests
             clientSession.Connect(serverEndpoint);
 
         serverSession.Update();
-
+        clientSession.Update();
         var serverConnection =
             Assert.Single(
                 serverSession.Connections);
@@ -950,7 +950,8 @@ public sealed class NetworkLockstepTests
 
         var clientConnection =
             clientSession.Connect(serverEndpoint);
-
+        serverSession.Update();
+        clientSession.Update();
         Assert.Single(
             serverSession.Connections);
 

@@ -49,7 +49,7 @@ public sealed class NetworkCommandChannelTests
                 serverEndpoint);
 
         serverSession.Update();
-
+        clientSession.Update();
         var serverConnection =
             Assert.Single(
                 serverSession.Connections);
@@ -145,7 +145,7 @@ public sealed class NetworkCommandChannelTests
                 serverEndpoint);
 
         serverSession.Update();
-
+        clientSession.Update();
         var serverConnection =
             Assert.Single(
                 serverSession.Connections);

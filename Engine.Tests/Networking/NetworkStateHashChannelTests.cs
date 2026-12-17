@@ -47,7 +47,8 @@ public sealed class NetworkStateHashChannelTests
 
         var clientConnection =
             clientSession.Connect(serverEndpoint);
-
+        serverSession.Update();
+        clientSession.Update();
         var serverConnection =
             Assert.Single(
                 serverSession.Connections);
@@ -147,7 +148,7 @@ public sealed class NetworkStateHashChannelTests
                 serverEndpoint);
 
         serverSession.Update();
-
+        clientSession.Update();
         var serverConnection =
             Assert.Single(
                 serverSession.Connections);
@@ -226,7 +227,7 @@ public sealed class NetworkStateHashChannelTests
                 serverEndpoint);
 
         serverSession.Update();
-
+        clientSession.Update();
         var serverConnection =
             Assert.Single(
                 serverSession.Connections);

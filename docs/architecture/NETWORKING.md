@@ -52,7 +52,7 @@
 - Reliable wrapper добавляет ACK, sequence numbers, повторную отправку, фильтрацию дубликатов и упорядочивание.
 
 **Connections и NetworkSession**
-- `NetworkEndpoint`, локальный `ConnectionId`, направление и состояние соединения.
+- `NetworkEndpoint` для удалённого адреса, `NetworkListenEndpoint` для локального прослушивания, локальный `ConnectionId`, направление и состояние соединения.
 - `NetworkSession` владеет переданным transport, принимает/отправляет пакеты и публикует события.
 - Сеть обслуживается polling-вызовом `NetworkSession.Update()`; выделенного сетевого потока внутри Session нет.
 
@@ -114,7 +114,8 @@ Remote Clients в обоих режимах работают одинаково:
 
 | Понятие | Значение | Существующий аналог |
 |---|---|---|
-| Endpoint | Сетевой адрес и порт | `NetworkEndpoint` |
+| Remote endpoint | Адрес узла для исходящего подключения и адрес удалённого peer | `NetworkEndpoint` |
+| Local listen endpoint | Локальные host и port транспорта, если backend принимает входящие подключения | `NetworkListenEndpoint?` |
 | Connection ID | Локальный ID транспорта/соединения в одном процессе | `ConnectionId` |
 | Network Node | Участник топологии/процесс | `NetworkNodeId` |
 | `NetworkClientId` | Назначенная сервером идентичность подключённого клиента после admission | Пока отдельного контракта нет |
@@ -433,16 +434,16 @@ LiteNetLib не входит в текущую браузерную задачу
 
 ### 14.4. Endpoint и listener boundary
 
-Текущий API использует `NetworkEndpoint` для исходящего `Connect()`, как аргумент `Start(NetworkEndpoint)` для запуска локального транспорта, и для представления удалённого peer в `TryAccept()`.
+Разделение удалённого адреса и локального прослушивания реализовано в `Engine.Networking`:
 
-Для браузерных backend это смешивает разные понятия:
-- remote connect endpoint: WebSocket URL (например, `wss://host/network`) или WebTransport HTTPS URL с HTTP/3 endpoint;
-- local listen endpoint: адрес/порт и protocol-specific server configuration;
-- remote peer address: адрес стороны принятого соединения, который может быть не полным URL подключения.
+- `NetworkEndpoint` используется для исходящего `Connect()` и хранится в `NetworkNode.Endpoint` как адрес узла. Он поддерживает host/port и абсолютные URI со схемами `ws`, `wss` и `https`.
+- `NetworkListenEndpoint` содержит локальные host и port и передаётся в `INetworkTransport.Start(NetworkListenEndpoint?)`.
+- `null` в `Start()` означает, что транспорт запускается без локального listener. Это допускается общим контрактом для клиентских backend; текущие `UdpTransport` и `LoopbackTransport` требуют ненулевой endpoint.
+- `NetworkConnection.Endpoint` и `TryAccept()` продолжают представлять адрес удалённого peer через `NetworkEndpoint`; это не локальный listen endpoint.
 
-Направление проектирования — разделить remote connect endpoint и local listen endpoint, не заставляя браузерный клиент открывать локальный listener. Существующая семантика UDP/Loopback должна сохраняться либо изменяться через явно спроектированную совместимую миграцию.
+`NetworkConfiguration.LocalListenEndpoint` хранится отдельно от `LocalNode.Endpoint`. Четырёхаргументный конструктор сохранён для совместимости и выводит listen endpoint из host/port локального узла; для URI-based node endpoint требуется новый конструктор с явным `NetworkListenEndpoint?`. Фасады ClientServer/P2P предоставляют overload с явным listen endpoint.
 
-Названия типов, URI representation и окончательные сигнатуры пока не утверждены.
+Это разделение задаёт локальный bind, но не реализует автоматическое advertised endpoint mapping, NAT traversal или discovery. `NetworkTopologyConnector` остаётся механизмом для заранее известных узлов и использует их `NetworkNode.Endpoint` при подключении и точном сопоставлении принятых peers. Для server adapter будущего WebSocket потребуется отдельно определить, как accepted peer address сопоставляется с известной идентичностью/узлом, если URL и фактический remote address не совпадают.
 
 ### 14.5. WebSocket server boundary
 

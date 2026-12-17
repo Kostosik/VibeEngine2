@@ -1,7 +1,7 @@
 # Network Connection Lifecycle — архитектурный контракт
 
 **Дата:** 2026-12-17  
-**Статус:** базовый transport connection lifecycle реализован в Engine.Networking; endpoint/listener separation для WebSocket остаётся предметом проектирования.  
+**Статус:** базовый transport connection lifecycle и разделение remote endpoint / local listen endpoint реализованы в Engine.Networking; WebSocket server accept boundary и WebTransport server provider остаются предметом дальнейшей интеграции.  
 **Область:** текущий transport connection lifecycle и требования к его использованию новыми backend.  
 **Связанные документы:** [NETWORKING.md](NETWORKING.md), [NETWORK_TRANSPORT_EVALUATION.md](NETWORK_TRANSPORT_EVALUATION.md), [ROADMAP_NET.md](../ROADMAP_NET.md).
 
@@ -38,7 +38,11 @@
 
 `UdpTransport` выполняет handshake между peers и публикует результат исходящей попытки после подтверждения установления соединения. Входящий peer публикуется после transport-level handshake.
 
-**Оставшееся ограничение для WebSocket:** текущий `INetworkTransport.Start(NetworkEndpoint)` требует локальный endpoint. `NetworkEndpoint` используется и для исходящего подключения, и для адреса локального запуска/прослушивания, и для представления удалённого peer. Это не соответствует естественной модели browser-клиента, которому требуется исходящее подключение без локального listener. Endpoint/listener separation проектируется отдельно; текущий lifecycle при этом не требуется реализовывать заново.
+**Endpoint/listener separation реализовано:** `NetworkEndpoint` используется для исходящего remote `Connect()` и адреса удалённого peer, а `NetworkListenEndpoint` задаёт локальное прослушивание. `INetworkTransport.Start(NetworkListenEndpoint?)` допускает `null`, чтобы клиентский backend мог запуститься без listener. Существующие `UdpTransport` и `LoopbackTransport` по-прежнему требуют ненулевой listen endpoint.
+
+`NetworkConfiguration` хранит `LocalListenEndpoint` отдельно от `LocalNode.Endpoint`; старый конструктор сохраняет совместимое поведение для host/port endpoint, а новый принимает listen endpoint явно. Фасады ClientServer/P2P также предоставляют overload с явным listen endpoint.
+
+Это изменение разделяет локальный bind и удалённое назначение, но само по себе не реализует advertised endpoint mapping, NAT traversal или динамическое peer discovery. `NetworkTopologyConnector` по-прежнему использует статические `NetworkNode.Endpoint` и точное сопоставление endpoint для известных peers. Server accept boundary для WebSocket остаётся отдельной задачей интеграции.
 
 ## 3. Разделение трёх уровней
 
@@ -107,7 +111,7 @@ ConnectionAccepted означает, что транспортное соеди�
 
 ## 5. Текущее контрактное поведение и требования к новым backend
 
-Connect-result lifecycle уже реализован в текущем C# API. Перечисленные ниже семантические требования обязательны для новых transport backend; endpoint/listener separation и WebSocket acceptor API ещё не утверждены.
+Connect-result lifecycle и endpoint/listener separation уже реализованы в текущем C# API. Перечисленные ниже семантические требования обязательны для новых transport backend; WebSocket acceptor API и WebTransport server provider ещё не утверждены.
 
 ### 5.1. INetworkTransport
 
@@ -230,7 +234,7 @@ Loopback, собственный UDP и сторонние адаптеры ре
 
 ## 10. Текущая форма реализованного API
 
-Ниже приведены ключевые элементы API, сверенные с текущими исходниками. Это описание реализованного connect-result lifecycle; оно не означает, что API адресов/listener для WebSocket уже спроектирован.
+Ниже приведены ключевые элементы API, сверенные с текущими исходниками. Connect-result lifecycle и разделение локального listen endpoint / удалённого endpoint уже реализованы; конкретный WebSocket acceptor API и серверная реализация WebTransport остаются открытыми.
 
 ### 10.1. Результат исходящей попытки
 
@@ -322,17 +326,19 @@ Packets разрешено публиковать только для зарег
 
 ## 11. Следующий шаг
 
-Базовый connect-result lifecycle уже реализован. Повторно выполнять его реализацию, переписывать `NetworkSession` или менять UDP handshake ради браузерных backend не требуется.
+Endpoint/listener separation и общий connect-result lifecycle уже реализованы. Не требуется повторно реализовывать эти механизмы, переписывать `NetworkSession` или менять UDP handshake ради браузерных backend.
 
-Следующий этап — спроектировать общий endpoint/listener contract и интеграцию обоих browser transports:
+Следующий вертикальный шаг — WebSocket baseline:
 
-1. отделить remote connect endpoint от local listen endpoint и remote peer address;
-2. определить, как Kestrel передаёт принятое WebSocket-соединение в WebSocket adapter;
-3. отдельно определить серверный WebTransport provider: Kestrel preview/datagram gap или альтернативная реализация;
-4. согласовать владение соединениями, отмену, Disconnect/Stop и освобождение ресурсов для обоих backend;
-5. определить раздельное отображение Reliable/Unreliable packet channels: WebSocket messages, WebTransport reliable streams и datagrams;
-6. сохранить общий polling/update boundary без сетевого I/O на игровом потоке.
+1. определить клиентский adapter на базе `ClientWebSocket`, который реализует существующий `INetworkTransport` и подключается через `NetworkEndpoint` URI;
+2. определить server accept boundary в отдельном hosting adapter (например, через Kestrel), не добавляя ASP.NET Core зависимости в базовый `Engine.Networking`;
+3. закрепить lifecycle принятого WebSocket, владение сокетом, отмену I/O и порядок Disconnect/Stop/Dispose;
+4. использовать бинарные WebSocket messages с предварительной моделью «одно сообщение — один `NetworkPacket`»;
+5. объявить только `Reliable` capability; отправка `Unreliable` через WebSocket должна отклоняться, а не скрыто преобразовываться;
+6. согласовать bounded send/receive queues, backpressure и перевод асинхронных I/O событий в polling boundary `NetworkSession.Update()`.
 
-WebSocket и WebTransport — альтернативные реализации общего `INetworkTransport`, а не composite transport. Одна `NetworkSession` использует одну транспортную реализацию. Мультипротокольная серверная композиция не входит в этот этап.
+Проверить вертикальный обмен Browser Client ↔ Dedicated Server без protocol admission, Game Session, Simulation и ECS Replication. После подтверждения WebSocket baseline отдельно вернуться к серверному WebTransport provider и полному отображению Reliable streams + Unreliable datagrams.
+
+WebSocket и WebTransport остаются альтернативными реализациями общего `INetworkTransport`, а не composite transport. Одна `NetworkSession` использует одну транспортную реализацию; мультипротокольная серверная композиция не входит в этот этап.
 
 LiteNetLib остаётся необязательным кандидатом для будущего нативного UDP backend и не является текущим следующим шагом.

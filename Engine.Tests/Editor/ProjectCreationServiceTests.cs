@@ -256,10 +256,17 @@ public sealed class ProjectCreationServiceTests
 
         var projectFile = File.ReadAllText(Path.Combine(projectDirectory, "BrowserGame.csproj"));
         Assert.Contains("<Project Sdk=\"Microsoft.NET.Sdk.WebAssembly\">", projectFile);
-        var expectedReference =
-    $"<Reference Include=\"$(MSBuildProjectDirectory){Path.DirectorySeparatorChar}Engine{Path.DirectorySeparatorChar}Engine.Hosting.Browser.dll\">";
+        Assert.Contains(
+            "<_VibeEngineAssembly Include=\"Engine\\Engine.Hosting.Browser.dll\" />",
+            projectFile);
 
-        Assert.Contains(expectedReference, projectFile);
+        Assert.Contains(
+            "<Reference Include=\"@(_VibeEngineAssembly->'%(FullPath)')\">",
+            projectFile);
+
+        Assert.Contains("<Private>true</Private>", projectFile);
+        Assert.DoesNotContain("<HintPath>", projectFile);
+        Assert.DoesNotContain("WasmAssembliesToBundle", projectFile);
         Assert.Contains("<Private>true</Private>", projectFile);
         Assert.DoesNotContain("<HintPath>", projectFile);
         Assert.DoesNotContain("WasmAssembliesToBundle", projectFile);

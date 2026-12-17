@@ -172,14 +172,6 @@ public sealed class ProjectCreationService
                         assembly.RelativePath,
                         stagingDirectory);
                 }
-                // Copy compile-time reference assemblies.
-                foreach (var assembly in browserManifest.CompileReferences)
-                {
-                    CopyDistributionFile(
-                        runtimeDirectory,
-                        assembly.RelativePath,
-                        stagingDirectory);
-                }
 
                 // Copy browser static assets.
                 CopyDirectory(

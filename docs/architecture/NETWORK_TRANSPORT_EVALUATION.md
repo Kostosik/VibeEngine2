@@ -217,16 +217,18 @@ Game / Hosting composition → NetworkSession → INetworkTransport → LiteNetL
 
 Для сохранения optional dependency адаптер целесообразно держать вне базового Engine.Networking, например в отдельном Engine.Networking.LiteNetLib project. Это пример границы, а не утверждение о принятом имени проекта.
 
-### 5.2. Сначала исправить lifecycle, а не только заменить UDP
+### 5.2. Использовать реализованный lifecycle, не дублировать его в adapters
 
-До интеграции нужно согласовать:
-- как NetworkSession представляет Connecting, Connected, Rejected/Failed и Disconnected;
-- как транспорт уведомляет о завершении connect attempt;
-- когда сервер считает входящего peer транспортно подключённым;
-- где заканчивается transport connection и начинается protocol handshake/admission;
-- как polling происходит без блокировки основного игрового потока.
+Базовый connect-result lifecycle уже реализован в `INetworkTransport`, `NetworkSession`, `LoopbackTransport`, `UdpTransport` и `ReliableNetworkTransport`; детали зафиксированы в [NETWORK_CONNECTION_LIFECYCLE.md](NETWORK_CONNECTION_LIFECYCLE.md).
 
-Не следует использовать NetworkConnectionState.Connected как синоним «сервер разрешил клиенту играть». Transport connected и protocol admitted — разные стадии.
+WebSocket и WebTransport adapters должны отображать собственные connect/accept/disconnect results на существующую семантику:
+- исходящий connect сначала представлен как Connecting;
+- Connected публикуется только после готовности transport session;
+- Failed и Disconnect обрабатываются через polling boundary `NetworkSession.Update()`;
+- входящий peer публикуется после transport-level establishment;
+- provider-specific socket/session/stream handles остаются внутри адаптера.
+
+Не следует использовать `NetworkConnectionState.Connected` как синоним «сервер разрешил клиенту играть». Transport connected и protocol admitted — разные стадии.
 
 ### 5.3. Не смешивать transport и protocol security
 
@@ -241,7 +243,7 @@ Game / Hosting composition → NetworkSession → INetworkTransport → LiteNetL
 
 ## 6. Возможный будущий шаг для нативного UDP backend
 
-LiteNetLib можно отдельно проверить через adapter spike, когда появится задача улучшать нативный UDP-сценарий. Этот прототип не является текущим следующим шагом и не должен блокировать Browser → Dedicated Server через WebSocket.
+LiteNetLib можно отдельно проверить через adapter spike, когда появится задача улучшать нативный UDP-сценарий. Этот прототип не является текущим следующим шагом и не должен блокировать проектирование или реализацию Browser → Dedicated Server через WebSocket/WebTransport.
 
 При возвращении к этой оценке проверить:
 
@@ -280,7 +282,7 @@ LiteNetLib можно отдельно проверить через adapter spi
 
 Новый backend должен реализовать эту семантику, не раскрывая provider-specific handles и не меняя общий lifecycle без необходимости.
 
-Текущее ограничение, важное для WebSocket, находится не в connect-result lifecycle, а в форме запуска/listen API: `INetworkTransport.Start(NetworkEndpoint)` требует локальный endpoint и совмещает запуск транспорта с адресом прослушивания. Это будет рассмотрено при проектировании WebSocket integration.
+Текущее ограничение, важное для WebSocket и WebTransport, находится не в connect-result lifecycle, а в форме запуска/listen API: `INetworkTransport.Start(NetworkEndpoint)` требует локальный endpoint и совмещает запуск транспорта с адресом прослушивания. Это будет рассмотрено при проектировании browser transport integration.
 
 ## 8. Browser transport decision
 

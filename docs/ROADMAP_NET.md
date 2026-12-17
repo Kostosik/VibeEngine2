@@ -391,19 +391,23 @@ WebSocket и WebTransport входят в текущее проектирова�
 
 ## 8. Текущий следующий шаг
 
-**Transport connection lifecycle уже реализован** в исходном коде и описан в [NETWORK_CONNECTION_LIFECYCLE.md](architecture/NETWORK_CONNECTION_LIFECYCLE.md). Повторная реализация этого механизма не требуется.
+**Завершено:** общий transport connection lifecycle и разделение remote endpoint / local listen endpoint реализованы в `Engine.Networking`. Подробности текущего контракта приведены в [NETWORK_CONNECTION_LIFECYCLE.md](architecture/NETWORK_CONNECTION_LIFECYCLE.md). Повторно проектировать эти механизмы не требуется.
 
-Текущая проблема общего API — разделение исходящего endpoint и локального listen endpoint: `INetworkTransport.Start(NetworkEndpoint)` требует локальный endpoint, хотя браузерному клиенту нужен только исходящий connect. Это необходимо решить с сохранением существующего поведения UDP/Loopback.
+`NetworkEndpoint` остаётся адресом удалённого узла; `NetworkListenEndpoint?` задаёт локальный listener при `INetworkTransport.Start()`. `NetworkConfiguration.LocalListenEndpoint` и новые overload фасадов позволяют задавать локальное прослушивание независимо от `NetworkNode.Endpoint`. `Start(null)` предназначен для backend, которым не нужен локальный listener; UDP и Loopback по-прежнему требуют явный endpoint.
 
-### Следующий шаг: проектирование общих контрактов WebSocket и WebTransport
+### Следующий вертикальный шаг: WebSocket baseline
 
-1. Определить общий remote endpoint / listen endpoint contract, не смешивая адрес подключения, локальное прослушивание и адрес принятого peer.
-2. Согласовать, как оба backend отображают соединения, Reliable/Unreliable delivery и ошибки на общий `INetworkTransport` / `NetworkSession`.
-3. Для WebSocket определить server accept boundary, владение сокетом, бинарное framing и backpressure.
-4. Для WebTransport определить отображение Reliable packets в streams, Unreliable packets в datagrams, framing reliable stream и datagram size/expiry limits.
-5. Проверить WebTransport server implementation: Kestrel preview/datagram gap или альтернативный server provider.
-6. После проектирования обоих контрактов выполнить отдельные технические прототипы и выбрать порядок интеграции.
+1. Реализовать клиентский transport adapter на базе `ClientWebSocket`, использующий URI из `NetworkEndpoint`.
+2. Определить отдельный server accept adapter через hosting (первый кандидат — Kestrel), не добавляя ASP.NET Core в базовый `Engine.Networking`.
+3. Согласовать владение WebSocket, отмену асинхронных операций, Disconnect/Stop/Dispose и обработку удалённого закрытия.
+4. Использовать бинарные WebSocket messages; предварительное отображение — одно сообщение на один `NetworkPacket`.
+5. Объявить только `Reliable` capability. `Unreliable` отправка должна отклоняться, а не переводиться скрыто в Reliable.
+6. Согласовать bounded send/receive queues, backpressure и передачу результатов асинхронного I/O в polling boundary `NetworkSession.Update()`.
+
+**Критерий вертикального результата:** Browser Client обменивается `NetworkPacket` с отдельным Dedicated Server по WebSocket через общий `NetworkSession`, без добавления protocol admission, Game Session, Simulation или ECS Replication.
+
+После подтверждения WebSocket baseline отдельно выполнить WebTransport server feasibility spike для Reliable streams + Unreliable datagrams. Текущая оценка Kestrel указывает на preview-статус и отсутствие datagrams, поэтому provider нельзя считать выбранным заранее.
 
 LiteNetLib остаётся необязательным кандидатом для будущего нативного UDP backend и не входит в текущую браузерную задачу.
 
-Одна `NetworkSession` продолжает владеть одной транспортной реализацией. Одновременная мультипротокольная работа сервера пока не реализуется.
+Одна `NetworkSession` продолжает владеть одной транспортной реализацией. WebSocket и WebTransport остаются альтернативными backend; одновременная мультипротокольная работа сервера не реализуется.

@@ -5,7 +5,7 @@
 **Исходная ревизия:** `0d78d73ccf05eae73bee7947c03ef642e6b16862`  
 **Связанный документ:** [Сетевая архитектура](architecture/NETWORKING.md)  
 **Статус:** архитектурный аудит и базовая модель завершены; сквозная server-authoritative multiplayer-интеграция не реализована.  
-**Последнее обновление:** 15.12.2026.
+**Последнее обновление:** 17.12.2026.
 
 ---
 
@@ -113,6 +113,27 @@
 1.5. Зафиксировать, какие гарантии предоставляет транспорт, а какие требуют прикладного ответа/подтверждения.
 
 1.6. Зафиксировать независимый от provider transport connection lifecycle: исходящий Connect начинает Connecting, подтверждение/отказ приходит асинхронно, входящее соединение считается принятым только после transport-level establishment. Состояния transport не смешивать с protocol admission и Game Session membership. См. [NETWORK_CONNECTION_LIFECYCLE.md](NETWORK_CONNECTION_LIFECYCLE.md).
+
+### Принятое решение: транспорт браузерного MVP (17.12.2026)
+
+Целевой первый сетевой маршрут: **Browser Client → Dedicated Server**.
+
+Принятые решения:
+
+1. Для браузерного клиента используется WebSocket. Для публичного размещения соединение должно работать через WSS.
+2. Существующие UDP и `ReliableNetworkTransport` сохраняются. Они не заменяются WebSocket и не переписываются ради браузерного сценария.
+3. LiteNetLib не добавляется в текущий MVP. Его можно отдельно оценить позднее как необязательный backend для нативных клиентов.
+4. QUIC / WebTransport откладываются и не блокируют первый браузерный сценарий.
+5. Мультипротокольность в первом MVP не реализуется: одна `NetworkSession` использует одну транспортную реализацию. Не добавлять `CompositeNetworkTransport` или маршрутизацию между UDP и WebSocket.
+6. Архитектура сохраняет возможность будущей серверной композиции из нескольких независимых транспортных сессий. Игровой протокол, Game Session и игровые правила не должны зависеть от выбранного transport backend.
+
+Это решение фиксирует транспорт только для первого браузерного сценария. Выбор общей транспортной и security-основы для нативных клиентов остаётся отдельным вопросом.
+
+**Граница серверной интеграции:** Kestrel/WebSocket hosting размещается в отдельном необязательном hosting-слое. Базовый `Engine.Networking` не получает зависимость от ASP.NET Core, а `DedicatedServerHost` не принимает на себя ответственность за Game Session или игровые правила.
+
+### Следующий вертикальный этап: WebSocket Browser → Dedicated Server
+
+Первый результат — двусторонний обмен бинарными сообщениями между браузерным клиентом и отдельным серверным процессом. Protocol admission, Game Session, command ingress и ECS Replication в этот вертикальный этап не входят.
 
 **Критерий завершения:** выбран transport/security подход либо сформулирован проверяемый прототип для выбора; требования к протоколу и границы гарантий документированы. Не реализовывать собственные криптографические примитивы.
 
@@ -368,14 +389,24 @@
 
 ## 8. Текущий следующий шаг
 
-**Этап 1.1 — оценка transport stack завершена на уровне документации.** Предварительный кандидат — LiteNetLib, но он не становится обязательной зависимостью и ещё не прошёл интеграционный прототип.
+**Transport connection lifecycle уже реализован** в исходном коде и описан в [NETWORK_CONNECTION_LIFECYCLE.md](architecture/NETWORK_CONNECTION_LIFECYCLE.md). В частности:
 
-**Transport connection lifecycle спроектирован** в [NETWORK_CONNECTION_LIFECYCLE.md](NETWORK_CONNECTION_LIFECYCLE.md). Ключевые решения:
-- `INetworkTransport.Connect()` возвращает локальный `ConnectionId` после начала попытки; `NetworkSession.Connect()` возвращает `NetworkConnection` в состоянии `Connecting`;
-- исходящий успех или отказ доставляется асинхронным transport result;
-- входящее соединение публикуется только после transport-level establishment;
-- NetworkConnectionState описывает только transport, а protocol admission и Game Session membership существуют отдельно;
-- lifecycle events обрабатываются через NetworkSession.Update();
-- provider-specific types остаются внутри адаптера.
+- `INetworkTransport` публикует асинхронный результат исходящего подключения через `TryReceiveConnectResult()`;
+- `NetworkSession.Connect()` создаёт соединение в состоянии `Connecting`;
+- `NetworkSession.Update()` обрабатывает успешный результат или отказ и публикует соответствующее событие;
+- входящее соединение регистрируется после `TryAccept()`;
+- transport lifecycle отделён от protocol admission и Game Session membership.
 
-**Следующий шаг:** реализовать предложенный connect-result contract из [NETWORK_CONNECTION_LIFECYCLE.md](architecture/NETWORK_CONNECTION_LIFECYCLE.md): сначала INetworkTransport и Loopback, затем NetworkSession/NetworkConnection и UDP. После проверки общего поведения подключить LiteNetLib через отдельный adapter. Не добавлять provider package в базовый Engine.Networking.
+Повторно реализовывать этот lifecycle не нужно. При этом текущий общий API всё ещё использует `Start(NetworkEndpoint)` для локального запуска/прослушивания, а `NetworkEndpoint` одновременно применяется для удалённых подключений и адресов peer. Эту границу необходимо уточнить до WebSocket implementation.
+
+**LiteNetLib остаётся необязательным кандидатом** для будущего нативного UDP backend. Он не является зависимостью текущего браузерного MVP и не входит в ближайший шаг.
+
+### Следующий шаг: проектирование WebSocket transport contract
+
+1. Разделить адрес удалённого подключения и локальный адрес прослушивания, сохранив совместимость существующего UDP/Loopback API там, где это необходимо.
+2. Определить способ передачи уже принятого Kestrel WebSocket в transport adapter и его lifecycle.
+3. Зафиксировать владение WebSocket, поведение при Stop/Disconnect и очистку ресурсов.
+4. Определить бинарное отображение WebSocket message в `NetworkPacket`, максимальный размер сообщения и ограниченные очереди.
+5. После согласования контрактов реализовать Browser → Dedicated Server vertical slice.
+
+Одна `NetworkSession` продолжает владеть одной транспортной реализацией. Мультипротокольная композиция остаётся будущим расширением и не реализуется на этом этапе.

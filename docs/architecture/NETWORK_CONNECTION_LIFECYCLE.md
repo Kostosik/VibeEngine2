@@ -322,14 +322,17 @@ Packets разрешено публиковать только для зарег
 
 ## 11. Следующий шаг
 
-Базовый connect-result lifecycle уже реализован. Повторно выполнять его реализацию, переписывать `NetworkSession` или менять UDP handshake ради WebSocket не требуется.
+Базовый connect-result lifecycle уже реализован. Повторно выполнять его реализацию, переписывать `NetworkSession` или менять UDP handshake ради браузерных backend не требуется.
 
-Следующий этап — уточнить endpoint/listener boundary и способ интеграции WebSocket:
+Следующий этап — спроектировать общий endpoint/listener contract и интеграцию обоих browser transports:
 
-1. отделить адрес удалённого подключения от адреса локального прослушивания;
-2. определить, как Kestrel передаёт принятое WebSocket-соединение transport adapter;
-3. определить владение WebSocket, порядок отмены, Disconnect/Stop и освобождения ресурсов;
-4. согласовать бинарное отображение сообщений и ограничения очередей;
-5. реализовать WebSocket backend, не раскрывая ASP.NET Core types в базовом `Engine.Networking`.
+1. отделить remote connect endpoint от local listen endpoint и remote peer address;
+2. определить, как Kestrel передаёт принятое WebSocket-соединение в WebSocket adapter;
+3. отдельно определить серверный WebTransport provider: Kestrel preview/datagram gap или альтернативная реализация;
+4. согласовать владение соединениями, отмену, Disconnect/Stop и освобождение ресурсов для обоих backend;
+5. определить раздельное отображение Reliable/Unreliable packet channels: WebSocket messages, WebTransport reliable streams и datagrams;
+6. сохранить общий polling/update boundary без сетевого I/O на игровом потоке.
 
-LiteNetLib остаётся необязательным кандидатом для будущего нативного UDP backend. Он не является следующим шагом браузерного MVP.
+WebSocket и WebTransport — альтернативные реализации общего `INetworkTransport`, а не composite transport. Одна `NetworkSession` использует одну транспортную реализацию. Мультипротокольная серверная композиция не входит в этот этап.
+
+LiteNetLib остаётся необязательным кандидатом для будущего нативного UDP backend и не является текущим следующим шагом.

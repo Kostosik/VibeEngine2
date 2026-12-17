@@ -11,7 +11,8 @@ let runtimePromise = null;
 let animationFrameId = 0;
 let running = false;
 let previousTimestamp = null;
-
+const networkStatusElement =
+    document.getElementById("network-status");
 function setStatus(value) {
     statusElement.textContent = value;
 }
@@ -94,7 +95,8 @@ function frame(timestamp) {
     try {
         const keepRunning =
             browserEntryPoint.Frame(deltaSeconds);
-
+        networkStatusElement.textContent =
+            browserEntryPoint.GetNetworkStatus();
         if (!keepRunning) {
             stopGame();
             return;

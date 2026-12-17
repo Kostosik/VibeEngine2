@@ -113,6 +113,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Engine.Graphics.WebGL", "En
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.Browser.Integration", "Game.Browser.Integration\Game.Browser.Integration.csproj", "{4A4F9E9A-A67E-4CDB-A057-F7B5915B0DCB}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.Browser.Integration.Server", "Game.Browser.Integration.Server\Game.Browser.Integration.Server.csproj", "{1816450B-3E03-4363-93E2-AF64DC3F6474}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -311,6 +313,10 @@ Global
 		{4A4F9E9A-A67E-4CDB-A057-F7B5915B0DCB}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{4A4F9E9A-A67E-4CDB-A057-F7B5915B0DCB}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{4A4F9E9A-A67E-4CDB-A057-F7B5915B0DCB}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1816450B-3E03-4363-93E2-AF64DC3F6474}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1816450B-3E03-4363-93E2-AF64DC3F6474}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1816450B-3E03-4363-93E2-AF64DC3F6474}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1816450B-3E03-4363-93E2-AF64DC3F6474}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

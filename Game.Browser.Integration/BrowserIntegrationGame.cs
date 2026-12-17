@@ -3,6 +3,10 @@ using Engine.Core.Time;
 using Engine.Graphics.Commands;
 using Engine.Graphics.Resources;
 using Engine.Input;
+using Engine.Networking.Connections;
+using Engine.Networking.Packets;
+using Engine.Networking.Sessions;
+using Engine.Networking.Transport;
 using Engine.Runtime;
 
 namespace Game.Browser.Integration;
@@ -21,6 +25,22 @@ public sealed class BrowserIntegrationGame : EngineGame
     private TextureHandle _texture;
     private Vector2 _position;
     private float _objectSize = ObjectSize;
+
+    private const string WebSocketServerUrl =
+    "ws://127.0.0.1:8080/network";
+
+    private static readonly PacketId ProbePacketId =
+        new(100);
+
+    private static readonly byte[] ProbePayload =
+    {
+    0x56, 0x45, 0x32, 0x01
+};
+
+    private NetworkSession? _networkSession;
+
+    public string NetworkStatus { get; private set; } =
+        "Not started";
     public BrowserIntegrationGame(EngineRuntime runtime)
         : base(runtime)
     {
@@ -61,10 +81,73 @@ public sealed class BrowserIntegrationGame : EngineGame
 
         _texture = Runtime.Services.Graphics.Textures.Create(
             textureData);
+
+        var transport = new WebSocketTransport();
+
+        _networkSession = new NetworkSession(
+            transport);
+
+        _networkSession.ConnectionConnected +=
+            OnNetworkConnected;
+
+        _networkSession.ConnectionFailed +=
+            OnNetworkConnectionFailed;
+
+        _networkSession.PacketReceived +=
+            OnNetworkPacketReceived;
+
+        _networkSession.Start();
+
+        NetworkStatus = "Connecting...";
+
+        _networkSession.Connect(
+            new NetworkEndpoint(
+                new Uri(WebSocketServerUrl)));
+    }
+
+    private void OnNetworkConnected(
+    NetworkConnection connection)
+    {
+        var packet = new NetworkPacket(
+            ProbePacketId,
+            NetworkChannel.Reliable,
+            ProbePayload);
+
+        NetworkStatus =
+            _networkSession!.Send(
+                connection.Id,
+                packet)
+                    ? "Connected; probe sent"
+                    : "Connected; send failed";
+    }
+
+    private void OnNetworkConnectionFailed(
+        NetworkConnection connection,
+        NetworkConnectionFailureReason reason)
+    {
+        NetworkStatus =
+            $"Connection failed: {reason}";
+    }
+
+    private void OnNetworkPacketReceived(
+        ConnectionId connection,
+        NetworkPacket packet)
+    {
+        if (packet.Id != ProbePacketId)
+        {
+            return;
+        }
+
+        NetworkStatus =
+            packet.Channel == NetworkChannel.Reliable &&
+            packet.Payload.Span.SequenceEqual(ProbePayload)
+                ? "PASS: WebSocket echo received"
+                : "FAIL: invalid echo response";
     }
 
     protected override void OnUpdate(TimeSnapshot time)
     {
+        _networkSession?.Update();
         var deltaSeconds = (float)System.Math.Clamp(
             time.Delta.TotalSeconds,
             0.0,
@@ -169,6 +252,8 @@ public sealed class BrowserIntegrationGame : EngineGame
 
     protected override void OnShutdown()
     {
+        _networkSession?.Dispose();
+        _networkSession = null;
         if (!_texture.IsValid)
         {
             return;

@@ -10,6 +10,13 @@ public static partial class BrowserEntryPoint
 {
     private static BrowserGameHostSession? _session;
     private static bool _starting;
+    private static BrowserIntegrationGame? _game;
+
+    [JSExport]
+    public static string GetNetworkStatus()
+    {
+        return _game?.NetworkStatus ?? "Stopped";
+    }
 
     [JSExport]
     public static async Task StartAsync()
@@ -32,7 +39,12 @@ public static partial class BrowserEntryPoint
         try
         {
             _session = await BrowserGameHost.StartAsync(
-                runtime => new BrowserIntegrationGame(runtime),
+                runtime =>
+                {
+                    var game = new BrowserIntegrationGame(runtime);
+                    _game = game;
+                    return game;
+                },
                 new BrowserGraphicsOptions
                 {
                     CanvasElementId = "game-canvas",
@@ -64,7 +76,7 @@ public static partial class BrowserEntryPoint
     {
         var session = _session;
         _session = null;
-
+        _game = null;
         session?.Shutdown();
     }
 }

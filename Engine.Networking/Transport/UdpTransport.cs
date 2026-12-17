@@ -81,7 +81,7 @@ public sealed class UdpTransport :
 
     private Socket? _socket;
 
-    private NetworkEndpoint? _localEndpoint;
+    private NetworkListenEndpoint? _listenEndpoint;
 
     private ulong _nextConnectionId =
         1;
@@ -97,7 +97,7 @@ public sealed class UdpTransport :
         _running;
 
     public void Start(
-        NetworkEndpoint endpoint)
+        NetworkListenEndpoint? listenEndpoint)
     {
         EnsureNotDisposed();
 
@@ -105,6 +105,13 @@ public sealed class UdpTransport :
         {
             throw new InvalidOperationException(
                 "Transport is already running.");
+        }
+
+        if (listenEndpoint is not { } endpoint)
+        {
+            throw new ArgumentException(
+                "UDP transport requires a local listen endpoint.",
+                nameof(listenEndpoint));
         }
 
         var address =
@@ -129,7 +136,7 @@ public sealed class UdpTransport :
             _socket =
                 socket;
 
-            _localEndpoint =
+            _listenEndpoint =
                 endpoint;
 
             _running =
@@ -190,7 +197,7 @@ public sealed class UdpTransport :
         _socket =
             null;
 
-        _localEndpoint =
+        _listenEndpoint =
             null;
 
         _running =
@@ -1090,6 +1097,12 @@ public sealed class UdpTransport :
     private static IPEndPoint ResolveEndpoint(
         NetworkEndpoint endpoint)
     {
+        if (endpoint.Uri is not null)
+        {
+            throw new NotSupportedException(
+                "UDP transport supports host/port endpoints only.");
+        }
+
         return new IPEndPoint(
             ResolveIPv4(
                 endpoint.Host),

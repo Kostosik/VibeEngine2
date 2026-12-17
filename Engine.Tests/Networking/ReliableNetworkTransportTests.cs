@@ -28,8 +28,8 @@ public sealed class ReliableNetworkTransportTests
                 "client",
                 3101);
 
-        server.Start(serverEndpoint);
-        client.Start(clientEndpoint);
+        server.Start(new NetworkListenEndpoint(serverEndpoint.Host, serverEndpoint.Port));
+        client.Start(new NetworkListenEndpoint(clientEndpoint.Host, clientEndpoint.Port));
 
         var clientConnection =
             client.Connect(serverEndpoint);

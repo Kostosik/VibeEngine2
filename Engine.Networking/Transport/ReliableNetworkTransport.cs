@@ -77,12 +77,12 @@ public sealed class ReliableNetworkTransport :
         _inner.IsRunning;
 
     public void Start(
-        NetworkEndpoint endpoint)
+        NetworkListenEndpoint? listenEndpoint)
     {
         EnsureNotDisposed();
 
         _inner.Start(
-            endpoint);
+            listenEndpoint);
     }
 
     public void Stop()

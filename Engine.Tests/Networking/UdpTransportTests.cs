@@ -12,7 +12,7 @@ public sealed class UdpTransportTests
         using var client = new UdpTransport();
 
         client.Start(
-            new NetworkEndpoint("127.0.0.1", 29102));
+            new NetworkListenEndpoint("127.0.0.1", 29102));
 
         var connection = client.Connect(
             new NetworkEndpoint("127.0.0.1", 29103));
@@ -67,10 +67,10 @@ public sealed class UdpTransportTests
                 29101);
 
         server.Start(
-            serverEndpoint);
+            new NetworkListenEndpoint(serverEndpoint.Host, serverEndpoint.Port));
 
         client.Start(
-            clientEndpoint);
+            new NetworkListenEndpoint(clientEndpoint.Host, clientEndpoint.Port));
 
         var clientConnection =
             client.Connect(

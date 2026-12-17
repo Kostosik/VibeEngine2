@@ -222,7 +222,7 @@ public sealed class NetworkSessionTests
 
         public bool IsRunning => _running;
 
-        public void Start(NetworkEndpoint endpoint)
+        public void Start(NetworkListenEndpoint? listenEndpoint)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
 

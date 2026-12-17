@@ -8,7 +8,7 @@ public sealed class NetworkSession :
     IDisposable
 {
     private readonly INetworkTransport _transport;
-    private NetworkEndpoint? _localEndpoint;
+    private NetworkListenEndpoint? _listenEndpoint;
     private readonly Dictionary<ConnectionId,NetworkConnection> _connections = new();
 
     public event Action<NetworkConnection,NetworkConnectionFailureReason>? ConnectionFailed;
@@ -29,13 +29,32 @@ public sealed class NetworkSession :
     public bool IsStarted =>
         _started;
 
+    public NetworkListenEndpoint? ListenEndpoint
+    {
+        get
+        {
+            EnsureStarted();
+
+            return _listenEndpoint;
+        }
+    }
+
+    [Obsolete("Use ListenEndpoint instead.")]
     public NetworkEndpoint LocalEndpoint
     {
         get
         {
             EnsureStarted();
 
-            return _localEndpoint!.Value;
+            if (_listenEndpoint is not { } endpoint)
+            {
+                throw new InvalidOperationException(
+                    "Network session has no local listen endpoint.");
+            }
+
+            return new NetworkEndpoint(
+                endpoint.Host,
+                endpoint.Port);
         }
     }
 
@@ -43,7 +62,7 @@ public sealed class NetworkSession :
         _connections.Values;
 
     public void Start(
-        NetworkEndpoint endpoint)
+        NetworkListenEndpoint? listenEndpoint = null)
     {
         EnsureNotDisposed();
 
@@ -54,15 +73,30 @@ public sealed class NetworkSession :
         }
 
         _transport.Start(
-            endpoint);
+            listenEndpoint);
 
-        _localEndpoint =
-            endpoint;
+        _listenEndpoint =
+            listenEndpoint;
 
         _started =
             true;
+    }
 
+    [Obsolete("Use Start(NetworkListenEndpoint?) instead.")]
+    public void Start(
+        NetworkEndpoint endpoint)
+    {
+        if (endpoint.Uri is not null)
+        {
+            throw new ArgumentException(
+                "A remote URI cannot be used as a local listen endpoint.",
+                nameof(endpoint));
+        }
 
+        Start(
+            new NetworkListenEndpoint(
+                endpoint.Host,
+                endpoint.Port));
     }
 
     public NetworkConnection Connect(
@@ -406,7 +440,7 @@ public sealed class NetworkSession :
 
         _transport.Stop();
 
-        _localEndpoint =
+        _listenEndpoint =
             null;
 
         _started =

@@ -16,7 +16,7 @@ public sealed class LoopbackTransport :
 
 
     private static readonly Dictionary<
-        NetworkEndpoint,
+        NetworkListenEndpoint,
         LoopbackTransport> Transports =
         new();
 
@@ -40,7 +40,7 @@ public sealed class LoopbackTransport :
 
     private ulong _nextConnectionId = 1;
 
-    private NetworkEndpoint? _endpoint;
+    private NetworkListenEndpoint? _listenEndpoint;
 
     private bool _running;
     private bool _disposed;
@@ -49,7 +49,7 @@ public sealed class LoopbackTransport :
         _running;
 
     public void Start(
-        NetworkEndpoint endpoint)
+        NetworkListenEndpoint? listenEndpoint)
     {
         EnsureNotDisposed();
 
@@ -57,6 +57,13 @@ public sealed class LoopbackTransport :
         {
             throw new InvalidOperationException(
                 "Transport is already running.");
+        }
+
+        if (listenEndpoint is not { } endpoint)
+        {
+            throw new ArgumentException(
+                "Loopback transport requires a local listen endpoint.",
+                nameof(listenEndpoint));
         }
 
         lock (Sync)
@@ -71,7 +78,7 @@ public sealed class LoopbackTransport :
                 endpoint,
                 this);
 
-            _endpoint =
+            _listenEndpoint =
                 endpoint;
 
             _running =
@@ -118,19 +125,19 @@ public sealed class LoopbackTransport :
             _disconnects.Clear();
             _connectResults.Clear();
 
-            if (_endpoint.HasValue &&
+            if (_listenEndpoint.HasValue &&
                 Transports.TryGetValue(
-                    _endpoint.Value,
+                    _listenEndpoint.Value,
                     out var registered) &&
                 ReferenceEquals(
                     registered,
                     this))
             {
                 Transports.Remove(
-                    _endpoint.Value);
+                    _listenEndpoint.Value);
             }
 
-            _endpoint = null;
+            _listenEndpoint = null;
             _running = false;
 
         }
@@ -161,8 +168,19 @@ out NetworkTransportConnectResult result)
 
         lock (Sync)
         {
+            if (endpoint.Uri is not null)
+            {
+                throw new NotSupportedException(
+                    "Loopback transport supports host/port endpoints only.");
+            }
+
+            var remoteListenEndpoint =
+                new NetworkListenEndpoint(
+                    endpoint.Host,
+                    endpoint.Port);
+
             if (!Transports.TryGetValue(
-                    endpoint,
+                    remoteListenEndpoint,
                     out var remoteTransport))
             {
                 throw new InvalidOperationException(
@@ -216,10 +234,15 @@ out NetworkTransportConnectResult result)
                     this,
                     localConnection));
 
+            var localListenEndpoint =
+                _listenEndpoint!.Value;
+
             remoteTransport._accepts.Enqueue(
                 new PendingAccept(
                     remoteConnection,
-                    _endpoint!.Value));
+                    new NetworkEndpoint(
+                        localListenEndpoint.Host,
+                        localListenEndpoint.Port)));
 
             return localConnection;
         }

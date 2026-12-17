@@ -25,8 +25,8 @@ public sealed class LoopbackTransportTests
                 "client",
                 1901);
 
-        server.Start(serverEndpoint);
-        client.Start(clientEndpoint);
+        server.Start(new NetworkListenEndpoint(serverEndpoint.Host, serverEndpoint.Port));
+        client.Start(new NetworkListenEndpoint(clientEndpoint.Host, clientEndpoint.Port));
 
         var clientConnection =
             client.Connect(serverEndpoint);
@@ -69,10 +69,10 @@ public sealed class LoopbackTransportTests
                 1901);
 
         server.Start(
-            serverEndpoint);
+            new NetworkListenEndpoint(serverEndpoint.Host, serverEndpoint.Port));
 
         client.Start(
-            clientEndpoint);
+            new NetworkListenEndpoint(clientEndpoint.Host, clientEndpoint.Port));
 
         var clientConnection =
             client.Connect(

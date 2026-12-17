@@ -10,7 +10,7 @@ public interface INetworkTransport :
     bool IsRunning { get; }
 
     void Start(
-        NetworkEndpoint endpoint);
+        NetworkListenEndpoint? listenEndpoint);
 
     void Stop();
 

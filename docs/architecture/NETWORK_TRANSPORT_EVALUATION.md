@@ -1,7 +1,7 @@
 # Оценка транспортной основы VibeEngine2
 
-**Дата:** 2026-12-15  
-**Статус:** предварительное исследование; окончательный transport/security stack не выбран.  
+**Дата:** 2026-12-17  
+**Статус:** предварительное исследование; WebSocket выбран для первого Browser → Dedicated Server MVP. Общий transport/security stack для нативных клиентов не выбран.  
 **Область:** этап 1.1 ROADMAP NET.  
 **Связанные документы:** [Сетевая архитектура](NETWORKING.md), [ROADMAP NET](../ROADMAP_NET.md).
 
@@ -37,24 +37,19 @@
 - API транспорта синхронный и poll-based;
 - NetworkTransportCapabilities различает только Reliable и Unreliable;
 - NetworkSession.Update() опрашивает отключения, входящие подключения и пакеты;
-- NetworkSession.Connect() сразу создаёт NetworkConnection в состоянии Connected;
+- NetworkSession.Connect() создаёт NetworkConnection в состоянии Connecting; результат обрабатывается через TryReceiveConnectResult() во время NetworkSession.Update();
 - UdpTransport использует IPv4 и собственный UDP control/data envelope;
 - ReliableNetworkTransport самостоятельно реализует ACK, sequence, retransmit и reorder logic поверх unreliable transport.
 
-### 2.1. Ограничение lifecycle
+### 2.1. Transport connection lifecycle
 
-Сетевые библиотеки обычно подтверждают подключение после обмена сообщениями. В LiteNetLib, например, клиент получает событие успешного подключения после сетевого handshake. В текущем API VibeEngine2 Connect() возвращает локальный ID сразу, а NetworkSession немедленно объявляет соединение подключённым.
+Общий асинхронный transport connection lifecycle уже реализован в текущем коде и описан в [NETWORK_CONNECTION_LIFECYCLE.md](NETWORK_CONNECTION_LIFECYCLE.md).
 
-Это не означает, что библиотека несовместима. Это означает, что существующий connection lifecycle пока недостаточно точен для асинхронного подтверждения соединения.
+`NetworkSession.Connect()` создаёт соединение в состоянии `Connecting`; transport публикует результат через `TryReceiveConnectResult()`; `NetworkSession.Update()` переводит соединение в `Connected` или `Failed` и публикует соответствующее событие. Входящие соединения поступают через `TryAccept()` после transport-level establishment.
 
-До выбора backend необходимо определить переходы как минимум:
-- попытка подключения / connecting;
-- подтверждённое подключение;
-- отказ или timeout;
-- подключение на стороне сервера после admission на transport/protocol уровне;
-- disconnect и очистка connection state.
+Для нового backend требуется сопоставить его native connect/accept/disconnect events с существующим контрактом. Повторно проектировать или реализовывать этот lifecycle ради LiteNetLib или WebSocket не нужно.
 
-Точные имена API здесь не утверждаются. Возможные варианты — отдельные transport events/queues или более явная модель состояния соединения. Блокировать поток ожиданием handshake нельзя.
+Остаётся отдельная проблема endpoint/listener API: текущий `Start(NetworkEndpoint)` предполагает локальный endpoint, что неудобно для browser-клиента с одним исходящим WebSocket-подключением. Это рассматривается в Browser transport decision, а не как незавершённость уже реализованного lifecycle.
 
 ### 2.2. Ограничение delivery API
 
@@ -98,7 +93,7 @@ Adapter должен сам сопоставлять engine delivery channel с 
 - NAT hole punching не равен relay-сервису и не гарантирует прохождение соединения через любой NAT/firewall;
 - более богатые delivery modes потребуют аккуратного сопоставления с Engine API.
 
-**Оценка:** лучший первый кандидат для ограниченного adapter spike. Использование как единственного публичного internet transport нельзя утверждать без отдельного решения по безопасности.
+**Оценка:** необязательный кандидат для будущего native UDP adapter spike. Это не браузерный transport и не часть текущего MVP; использование как единственного публичного internet transport нельзя утверждать без отдельного решения по безопасности.
 
 ### 3.2. ENet-CSharp — технически подходящий, но с native deployment cost
 
@@ -244,11 +239,11 @@ Game / Hosting composition → NetworkSession → INetworkTransport → LiteNetL
 
 Для публичного multiplayer необходимы подтверждённые механизмы аутентификации, целостности и конфиденциальности. Не разрабатывать собственную криптографию.
 
-## 6. Следующий проверяемый шаг
+## 6. Возможный будущий шаг для нативного UDP backend
 
-До утверждения LiteNetLib как зависимости нужен небольшой adapter spike без изменения Game/Runtime API сверх необходимых lifecycle решений.
+LiteNetLib можно отдельно проверить через adapter spike, когда появится задача улучшать нативный UDP-сценарий. Этот прототип не является текущим следующим шагом и не должен блокировать Browser → Dedicated Server через WebSocket.
 
-Проверить:
+При возвращении к этой оценке проверить:
 
 1. Adapter запускает server endpoint и client endpoint через текущую композицию.
 2. Подключение клиента сначала отражается как pending/connecting, затем как confirmed connected.
@@ -271,17 +266,42 @@ Game / Hosting composition → NetworkSession → INetworkTransport → LiteNetL
 До этого момента LiteNetLib — рекомендуемый кандидат, но не утверждённая инфраструктурная зависимость.
 
 
-## 7. Connection lifecycle как обязательная интеграционная предпосылка
+## 7. Connection lifecycle как реализованная интеграционная основа
 
-Отдельное проектное решение зафиксировано в [NETWORK_CONNECTION_LIFECYCLE.md](NETWORK_CONNECTION_LIFECYCLE.md).
+Отдельный transport connection lifecycle уже реализован в исходном коде и описан в [NETWORK_CONNECTION_LIFECYCLE.md](NETWORK_CONNECTION_LIFECYCLE.md).
 
-LiteNetLib нельзя подключать простым прямым отображением её Connect API на текущий NetworkSession.Connect(): текущая Session объявляет connection Connected немедленно, в то время как backend должен сообщать результат установления соединения асинхронно.
+Текущая реализация предоставляет:
+- исходящий `Connect()` с локальным `ConnectionId` и начальным состоянием `Connecting`;
+- асинхронный результат `Connected/Failed` через `TryReceiveConnectResult()`;
+- публикацию входящего peer через `TryAccept()` после transport-level establishment;
+- обработку lifecycle transitions и событий через `NetworkSession.Update()`;
+- отдельное состояние `Failed` и типизированную `FailureReason`;
+- отделение transport connection от protocol admission и Game Session membership.
 
-До adapter spike необходимо:
-- реализовать transport-neutral результат исходящей попытки Connected/Failed;
-- публиковать inbound connection только после transport-level establishment;
-- сохранить отдельную protocol admission стадию;
-- обрабатывать все observable lifecycle transitions через NetworkSession.Update();
-- подтвердить одинаковую семантику на Loopback, UDP и стороннем adapter.
+Новый backend должен реализовать эту семантику, не раскрывая provider-specific handles и не меняя общий lifecycle без необходимости.
 
-Это общее улучшение Engine.Networking, а не специальный workaround для LiteNetLib.
+Текущее ограничение, важное для WebSocket, находится не в connect-result lifecycle, а в форме запуска/listen API: `INetworkTransport.Start(NetworkEndpoint)` требует локальный endpoint и совмещает запуск транспорта с адресом прослушивания. Это будет рассмотрено при проектировании WebSocket integration.
+
+## 8. Browser transport decision
+
+**Дата решения:** 2026-12-17.  
+**Целевой сценарий:** Browser Client → Dedicated Server.
+
+Для первого браузерного MVP выбран WebSocket. Для публичного deployment используется WSS.
+
+Причины выбора:
+- браузер имеет стандартный WebSocket API;
+- серверная интеграция может выполняться через Kestrel;
+- WebSocket предоставляет двустороннюю надёжную упорядоченную доставку;
+- текущая задача требует сначала получить рабочий браузерно-серверный канал, а не одновременно менять UDP backend.
+
+Ограничения и следствия:
+- WebSocket backend объявляет только `NetworkTransportCapabilities.Reliable`; `Unreliable` не имитируется;
+- WebSocket I/O асинхронен, поэтому адаптер согласует его с polling-моделью `NetworkSession` через ограниченные очереди;
+- приём ограничивает объём незавершённого сообщения и применяет backpressure;
+- базовый `Engine.Networking` не зависит от ASP.NET Core;
+- Kestrel находится в отдельном необязательном server hosting adapter;
+- в первом MVP одна `NetworkSession` использует один транспорт; UDP и WebSocket одновременно не агрегируются.
+
+QUIC / WebTransport отложены и не входят в этот вертикальный этап. LiteNetLib остаётся возможным отдельным backend для нативного UDP-сценария, но не является браузерным транспортом и не добавляется в зависимости первого MVP.
+

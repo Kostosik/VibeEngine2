@@ -1,7 +1,7 @@
 # Оценка транспортной основы VibeEngine2
 
 **Дата:** 2026-12-17  
-**Статус:** предварительное исследование; WebSocket выбран для первого Browser → Dedicated Server MVP. Общий transport/security stack для нативных клиентов не выбран.  
+**Статус:** WebSocket и WebTransport приняты к проектированию для Browser → Dedicated Server. Server-side WebTransport feasibility требует отдельного прототипа; общий native UDP/security stack не выбран.  
 **Область:** этап 1.1 ROADMAP NET.  
 **Связанные документы:** [Сетевая архитектура](NETWORKING.md), [ROADMAP NET](../ROADMAP_NET.md).
 
@@ -190,7 +190,7 @@ Adapter должен сам сопоставлять engine delivery channel с 
 - асинхронный stream API потребует адаптации текущего synchronous polling contract;
 - платформенные зависимости важны для пользовательских Dedicated Server deployment.
 
-**Оценка:** оставить в списке дальнейших вариантов после перехода движка на стабильный runtime API и определения требований к reliable/low-latency datagrams. Не менять целевую версию .NET только ради этого эксперимента.
+**Оценка:** не смешивать прямой .NET `System.Net.Quic` API с браузерным WebTransport API. Для браузерного сценария WebTransport входит в текущее проектирование; `System.Net.Quic` может быть частью server-side implementation, но его пригодность, runtime requirements и datagram support нужно подтвердить отдельно. Не менять целевую версию .NET только ради предварительного эксперимента.
 
 ## 4. Сравнительная матрица
 
@@ -287,21 +287,46 @@ LiteNetLib можно отдельно проверить через adapter spi
 **Дата решения:** 2026-12-17.  
 **Целевой сценарий:** Browser Client → Dedicated Server.
 
-Для первого браузерного MVP выбран WebSocket. Для публичного deployment используется WSS.
+Для браузерного сценария проектируются два независимых backend: WebSocket и WebTransport.
 
-Причины выбора:
-- браузер имеет стандартный WebSocket API;
-- серверная интеграция может выполняться через Kestrel;
-- WebSocket предоставляет двустороннюю надёжную упорядоченную доставку;
-- текущая задача требует сначала получить рабочий браузерно-серверный канал, а не одновременно менять UDP backend.
+### 8.1. WebSocket
 
-Ограничения и следствия:
-- WebSocket backend объявляет только `NetworkTransportCapabilities.Reliable`; `Unreliable` не имитируется;
-- WebSocket I/O асинхронен, поэтому адаптер согласует его с polling-моделью `NetworkSession` через ограниченные очереди;
-- приём ограничивает объём незавершённого сообщения и применяет backpressure;
-- базовый `Engine.Networking` не зависит от ASP.NET Core;
-- Kestrel находится в отдельном необязательном server hosting adapter;
-- в первом MVP одна `NetworkSession` использует один транспорт; UDP и WebSocket одновременно не агрегируются.
+WebSocket — базовый совместимый вариант для двусторонней reliable ordered передачи.
 
-QUIC / WebTransport отложены и не входят в этот вертикальный этап. LiteNetLib остаётся возможным отдельным backend для нативного UDP-сценария, но не является браузерным транспортом и не добавляется в зависимости первого MVP.
+- Для публичного deployment используется WSS.
+- Backend объявляет `NetworkTransportCapabilities.Reliable`.
+- `Unreliable` не имитируется и не переводится молча в Reliable.
+- Одно бинарное WebSocket message предварительно отображается в один `NetworkPacket`.
+- WebSocket I/O асинхронен; адаптер согласует его с polling-моделью `NetworkSession` через ограниченные очереди.
+- Server integration через Kestrel должна быть отделена от базового `Engine.Networking`.
+
+### 8.2. WebTransport
+
+WebTransport — отдельный browser backend поверх HTTP/3 / QUIC.
+
+- Reliable delivery отображается на WebTransport streams.
+- Unreliable delivery отображается на WebTransport datagrams.
+- Reliable streams требуют прикладного framing для восстановления границ `NetworkPacket`.
+- Datagrams не гарантируют доставку и порядок; размер и время жизни ограничиваются transport capabilities/configuration.
+- Один WebTransport session соответствует одному engine-level connection; streams/datagrams являются его внутренними каналами доставки.
+- Browser-side API использует secure context и HTTPS endpoint. Поддержка отдельных членов API может отличаться между браузерами; требуется проверять datagrams, а не только наличие `WebTransport` interface.
+
+### 8.3. Server-side feasibility
+
+По состоянию на дату проверки MDN относит WebTransport API и datagrams к Baseline 2026 для актуальных браузеров, одновременно отмечая возможные различия поддержки отдельных частей API: [WebTransport API](https://developer.mozilla.org/en-US/docs/Web/API/WebTransport_API), [WebTransport datagrams](https://developer.mozilla.org/en-US/docs/Web/API/WebTransport/datagrams).
+
+Текущая документация Kestrel указывает, что его WebTransport реализация поддерживает большую часть draft-02, кроме datagrams; feature остаётся preview и включается экспериментальным runtime switch: [Kestrel WebTransport documentation](https://github.com/dotnet/aspnetcore/blob/main/docs/WebTransport.md). В документации Kestrel отдельно отмечено, что экспериментальные WebTransport/HTTP3 datagram features могут иметь нерешённые security implications и не рекомендуются для production: [Kestrel security considerations](https://github.com/dotnet/AspNetCore.Docs/blob/main/aspnetcore/fundamentals/servers/kestrel/security-considerations.md).
+
+Следствие: нельзя заранее считать, что текущий Kestrel hosting adapter обеспечит весь WebTransport contract, особенно Unreliable datagrams. До выбора серверной технологии нужен прототип reliable streams + datagrams. Возможен отдельный server provider; решение остаётся открытым.
+
+### 8.4. Общие требования к обоим backend
+
+- Базовый `Engine.Networking` не зависит от ASP.NET Core или конкретного browser interop/provider.
+- Оба backend реализуют общий transport lifecycle и публикуют события через `NetworkSession.Update()`.
+- Async I/O согласуется с poll-based API через ограниченные очереди.
+- WebSocket и WebTransport являются альтернативами для одной `NetworkSession`; они не объединяются в composite transport.
+- Для первого вертикального этапа не требуется одновременно поднимать оба backend на одном Dedicated Server процессе.
+- UDP и `ReliableNetworkTransport` сохраняются; LiteNetLib не является обязательной зависимостью и может оцениваться отдельно для native clients.
+
+Окончательные project names, server provider, framing, payload limits, queue policy и browser interop mechanism фиксируются после технического прототипа.
 

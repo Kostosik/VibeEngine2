@@ -49,7 +49,7 @@
 
 Для нового backend требуется сопоставить его native connect/accept/disconnect events с существующим контрактом. Повторно проектировать или реализовывать этот lifecycle ради LiteNetLib или WebSocket не нужно.
 
-Остаётся отдельная проблема endpoint/listener API: текущий `Start(NetworkEndpoint)` предполагает локальный endpoint, что неудобно для browser-клиента с одним исходящим WebSocket-подключением. Это рассматривается в Browser transport decision, а не как незавершённость уже реализованного lifecycle.
+`NetworkEndpoint` и `NetworkListenEndpoint` теперь разделены: `Connect()` принимает удалённый `NetworkEndpoint`, а `Start(NetworkListenEndpoint?)` получает nullable локальный endpoint прослушивания. `NetworkConfiguration.LocalListenEndpoint` и overload фасадов позволяют задавать его независимо от `NetworkNode.Endpoint`. Подробности и ограничения static topology зафиксированы в [NETWORK_CONNECTION_LIFECYCLE.md](NETWORK_CONNECTION_LIFECYCLE.md).
 
 ### 2.2. Ограничение delivery API
 
@@ -282,7 +282,7 @@ LiteNetLib можно отдельно проверить через adapter spi
 
 Новый backend должен реализовать эту семантику, не раскрывая provider-specific handles и не меняя общий lifecycle без необходимости.
 
-Текущее ограничение, важное для WebSocket и WebTransport, находится не в connect-result lifecycle, а в форме запуска/listen API: `INetworkTransport.Start(NetworkEndpoint)` требует локальный endpoint и совмещает запуск транспорта с адресом прослушивания. Это будет рассмотрено при проектировании browser transport integration.
+Разделение локального и удалённого endpoint реализовано: `INetworkTransport.Start(NetworkListenEndpoint?)` запускает транспорт с локальным listener или без него, а `Connect(NetworkEndpoint)` задаёт удалённое назначение. Это позволяет браузерному клиенту запускать transport без локального listener. Следующие незакрытые вопросы — server accept boundary для WebSocket, resource lifecycle и серверный provider для WebTransport datagrams.
 
 ## 8. Browser transport decision
 
@@ -325,6 +325,8 @@ WebTransport — отдельный browser backend поверх HTTP/3 / QUIC.
 
 - Базовый `Engine.Networking` не зависит от ASP.NET Core или конкретного browser interop/provider.
 - Оба backend реализуют общий transport lifecycle и публикуют события через `NetworkSession.Update()`.
+- Client backend может запускаться с `Start(null)`; server backend использует собственный hosting/accept boundary, не смешивая его с remote `NetworkEndpoint`.
+- Разделение `NetworkEndpoint` и `NetworkListenEndpoint` уже присутствует в общем API; это не отдельная незавершённая задача.
 - Async I/O согласуется с poll-based API через ограниченные очереди.
 - WebSocket и WebTransport являются альтернативами для одной `NetworkSession`; они не объединяются в composite transport.
 - Для первого вертикального этапа не требуется одновременно поднимать оба backend на одном Dedicated Server процессе.

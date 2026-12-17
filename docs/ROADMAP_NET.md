@@ -114,26 +114,28 @@
 
 1.6. Зафиксировать независимый от provider transport connection lifecycle: исходящий Connect начинает Connecting, подтверждение/отказ приходит асинхронно, входящее соединение считается принятым только после transport-level establishment. Состояния transport не смешивать с protocol admission и Game Session membership. См. [NETWORK_CONNECTION_LIFECYCLE.md](NETWORK_CONNECTION_LIFECYCLE.md).
 
-### Принятое решение: транспорт браузерного MVP (17.12.2026)
+### Принятое решение: браузерные transport backend (17.12.2026)
 
-Целевой первый сетевой маршрут: **Browser Client → Dedicated Server**.
+Целевой сетевой маршрут: **Browser Client → Dedicated Server**. Для него проектируются два независимых transport backend: WebSocket и WebTransport.
 
 Принятые решения:
 
-1. Для браузерного клиента используется WebSocket. Для публичного размещения соединение должно работать через WSS.
-2. Существующие UDP и `ReliableNetworkTransport` сохраняются. Они не заменяются WebSocket и не переписываются ради браузерного сценария.
-3. LiteNetLib не добавляется в текущий MVP. Его можно отдельно оценить позднее как необязательный backend для нативных клиентов.
-4. QUIC / WebTransport откладываются и не блокируют первый браузерный сценарий.
-5. Мультипротокольность в первом MVP не реализуется: одна `NetworkSession` использует одну транспортную реализацию. Не добавлять `CompositeNetworkTransport` или маршрутизацию между UDP и WebSocket.
-6. Архитектура сохраняет возможность будущей серверной композиции из нескольких независимых транспортных сессий. Игровой протокол, Game Session и игровые правила не должны зависеть от выбранного transport backend.
+1. **WebSocket** — базовый совместимый браузерный backend. Для публичного размещения используется WSS. Он предоставляет только Reliable delivery.
+2. **WebTransport** — второй полноценный браузерный backend на базе HTTP/3 / QUIC. Его reliable streams отображаются в Reliable delivery, а datagrams — в Unreliable delivery. Он не является слоем поверх WebSocket.
+3. Оба backend должны использовать общие engine-level connection и packet contracts. Игровой протокол, Game Session, Simulation и игровые правила не зависят от выбранного backend.
+4. Существующие UDP и `ReliableNetworkTransport` сохраняются. Они не заменяются браузерными transport backend и не переписываются ради этого сценария.
+5. LiteNetLib не добавляется в текущий MVP. Его можно отдельно оценить позднее как необязательный backend для нативных клиентов.
+6. Серверную сторону WebTransport необходимо отдельно проверить: текущая реализация Kestrel описывает WebTransport как preview и пока не поддерживает datagrams. Поэтому возможность использовать Kestrel для полного WebTransport backend нельзя считать подтверждённой.
+7. Мультипротокольность в первом MVP не реализуется: одна `NetworkSession` использует одну транспортную реализацию. WebSocket и WebTransport — альтернативные backend, а не два одновременно агрегируемых канала в рамках этого этапа.
+8. Архитектура сохраняет возможность будущей серверной композиции из нескольких независимых транспортных сессий. `CompositeNetworkTransport` и маршрутизация между UDP/WebSocket/WebTransport сейчас не создаются.
 
-Это решение фиксирует транспорт только для первого браузерного сценария. Выбор общей транспортной и security-основы для нативных клиентов остаётся отдельным вопросом.
+WebSocket и WebTransport входят в текущее проектирование. Последовательность их реализации определяется после согласования общего контракта и проверки реальной серверной поддержки WebTransport. WebSocket остаётся рабочим baseline/fallback, но WebTransport не исключается из архитектуры.
 
-**Граница серверной интеграции:** Kestrel/WebSocket hosting размещается в отдельном необязательном hosting-слое. Базовый `Engine.Networking` не получает зависимость от ASP.NET Core, а `DedicatedServerHost` не принимает на себя ответственность за Game Session или игровые правила.
+**Граница серверной интеграции:** hosting adapters находятся вне базового `Engine.Networking`. `DedicatedServerHost` продолжает владеть headless Runtime и GameLoop, но не Game Session и не игровыми правилами.
 
-### Следующий вертикальный этап: WebSocket Browser → Dedicated Server
+### Следующий вертикальный этап: браузерные transport contracts
 
-Первый результат — двусторонний обмен бинарными сообщениями между браузерным клиентом и отдельным серверным процессом. Protocol admission, Game Session, command ingress и ECS Replication в этот вертикальный этап не входят.
+Спроектировать оба backend и их отображение на общий `INetworkTransport` / `NetworkSession` lifecycle. Затем проверить серверную реализуемость WebTransport и выбрать первый интеграционный прототип. Сквозной результат — браузерный клиент обменивается сообщениями с отдельным Dedicated Server через выбранный backend. Protocol admission, Game Session, command ingress и ECS Replication в этот транспортный vertical slice не входят.
 
 **Критерий завершения:** выбран transport/security подход либо сформулирован проверяемый прототип для выбора; требования к протоколу и границы гарантий документированы. Не реализовывать собственные криптографические примитивы.
 
@@ -389,24 +391,19 @@
 
 ## 8. Текущий следующий шаг
 
-**Transport connection lifecycle уже реализован** в исходном коде и описан в [NETWORK_CONNECTION_LIFECYCLE.md](architecture/NETWORK_CONNECTION_LIFECYCLE.md). В частности:
+**Transport connection lifecycle уже реализован** в исходном коде и описан в [NETWORK_CONNECTION_LIFECYCLE.md](architecture/NETWORK_CONNECTION_LIFECYCLE.md). Повторная реализация этого механизма не требуется.
 
-- `INetworkTransport` публикует асинхронный результат исходящего подключения через `TryReceiveConnectResult()`;
-- `NetworkSession.Connect()` создаёт соединение в состоянии `Connecting`;
-- `NetworkSession.Update()` обрабатывает успешный результат или отказ и публикует соответствующее событие;
-- входящее соединение регистрируется после `TryAccept()`;
-- transport lifecycle отделён от protocol admission и Game Session membership.
+Текущая проблема общего API — разделение исходящего endpoint и локального listen endpoint: `INetworkTransport.Start(NetworkEndpoint)` требует локальный endpoint, хотя браузерному клиенту нужен только исходящий connect. Это необходимо решить с сохранением существующего поведения UDP/Loopback.
 
-Повторно реализовывать этот lifecycle не нужно. При этом текущий общий API всё ещё использует `Start(NetworkEndpoint)` для локального запуска/прослушивания, а `NetworkEndpoint` одновременно применяется для удалённых подключений и адресов peer. Эту границу необходимо уточнить до WebSocket implementation.
+### Следующий шаг: проектирование общих контрактов WebSocket и WebTransport
 
-**LiteNetLib остаётся необязательным кандидатом** для будущего нативного UDP backend. Он не является зависимостью текущего браузерного MVP и не входит в ближайший шаг.
+1. Определить общий remote endpoint / listen endpoint contract, не смешивая адрес подключения, локальное прослушивание и адрес принятого peer.
+2. Согласовать, как оба backend отображают соединения, Reliable/Unreliable delivery и ошибки на общий `INetworkTransport` / `NetworkSession`.
+3. Для WebSocket определить server accept boundary, владение сокетом, бинарное framing и backpressure.
+4. Для WebTransport определить отображение Reliable packets в streams, Unreliable packets в datagrams, framing reliable stream и datagram size/expiry limits.
+5. Проверить WebTransport server implementation: Kestrel preview/datagram gap или альтернативный server provider.
+6. После проектирования обоих контрактов выполнить отдельные технические прототипы и выбрать порядок интеграции.
 
-### Следующий шаг: проектирование WebSocket transport contract
+LiteNetLib остаётся необязательным кандидатом для будущего нативного UDP backend и не входит в текущую браузерную задачу.
 
-1. Разделить адрес удалённого подключения и локальный адрес прослушивания, сохранив совместимость существующего UDP/Loopback API там, где это необходимо.
-2. Определить способ передачи уже принятого Kestrel WebSocket в transport adapter и его lifecycle.
-3. Зафиксировать владение WebSocket, поведение при Stop/Disconnect и очистку ресурсов.
-4. Определить бинарное отображение WebSocket message в `NetworkPacket`, максимальный размер сообщения и ограниченные очереди.
-5. После согласования контрактов реализовать Browser → Dedicated Server vertical slice.
-
-Одна `NetworkSession` продолжает владеть одной транспортной реализацией. Мультипротокольная композиция остаётся будущим расширением и не реализуется на этом этапе.
+Одна `NetworkSession` продолжает владеть одной транспортной реализацией. Одновременная мультипротокольная работа сервера пока не реализуется.

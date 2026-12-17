@@ -9,7 +9,7 @@
 | Область | Основные типы | Ответственность |
 |---|---|---|
 | Transport | INetworkTransport, LoopbackTransport, UdpTransport, ReliableNetworkTransport | Доставка сетевых пакетов и возможности транспорта |
-| Connections | NetworkEndpoint, ConnectionId, NetworkConnection | Адрес узла, идентификатор соединения, направление и состояние |
+| Connections | NetworkEndpoint, NetworkListenEndpoint, ConnectionId, NetworkConnection | Удалённый адрес, локальный адрес прослушивания, идентификатор, направление и состояние соединения |
 | Packets | NetworkPacket, PacketId, NetworkChannel | Низкоуровневый контейнер данных |
 | Sessions | NetworkSession | Запуск транспорта, подключение, принятие соединений и события пакетов |
 | Messaging | NetworkMessage<T>, NetworkMessageChannel | Типизированная сериализация сообщений и обработчики |
@@ -25,15 +25,36 @@ Engine.Networking непосредственно зависит от Engine.Core
 
 ### NetworkEndpoint
 
-NetworkEndpoint — readonly record struct с полями Host и Port. Host не может быть пустым, Port должен находиться в диапазоне 1–65535.
+`NetworkEndpoint` — readonly record struct для удалённого адреса, к которому транспорт выполняет исходящее подключение, и для адреса удалённого peer, сообщаемого при принятии входящего соединения.
+
+Для обычного сетевого endpoint используются `Host` и `Port`. Дополнительно конструктор принимает абсолютный URI со схемой `ws`, `wss` или `https`; URI должен содержать host и допустимый port.
 
 ~~~csharp
 using Engine.Networking.Connections;
 
-var endpoint = new NetworkEndpoint("127.0.0.1", 7777);
+var udpEndpoint = new NetworkEndpoint("127.0.0.1", 7777);
+var webSocketEndpoint = new NetworkEndpoint(
+    new Uri("wss://game.example/network"));
 ~~~
 
-Endpoint является адресом транспорта, а не идентификатором сетевого узла. В UDP transport разрешается IPv4-адрес: литерал IPv4 либо DNS-имя, для которого выбирается IPv4-адрес. IPv6 текущим UdpTransport не поддерживается.
+`NetworkEndpoint` используется как адрес узла в `NetworkNode.Endpoint`. Это не локальный адрес прослушивания.
+
+Для `UdpTransport` по-прежнему разрешается IPv4 endpoint: IPv4 literal либо DNS-имя, для которого выбирается IPv4-адрес. Текущий `UdpTransport` не поддерживает IPv6.
+
+### NetworkListenEndpoint
+
+`NetworkListenEndpoint` — readonly record struct, задающий локальные `Host` и `Port` для транспорта, который принимает входящие подключения. Он не содержит URI и не используется для исходящего `Connect()`.
+
+`NetworkSession.Start(NetworkListenEndpoint?)` принимает nullable endpoint. Значение `null` означает, что сессия запускает transport без локального listener; это необходимо клиентским backend, которым требуется только исходящее подключение.
+
+~~~csharp
+var serverListenEndpoint = new NetworkListenEndpoint("0.0.0.0", 7777);
+
+// Клиент, который не открывает локальный listener:
+session.Start();
+~~~
+
+`UdpTransport` и `LoopbackTransport` требуют ненулевой listen endpoint и отклоняют `null`. Поддержка запуска без прослушивания зависит от конкретного backend.
 
 ### ConnectionId и NetworkConnection
 
@@ -44,7 +65,7 @@ NetworkConnection создаётся NetworkSession и содержит:
 - Id — ConnectionId;
 - Endpoint — удалённый endpoint;
 - Direction — Outbound или Inbound;
-- State — Connecting, Connected, Disconnecting или Disconnected.
+- State — Connecting, Connected, Disconnecting, Disconnected или Failed.
 
 ID соединения создаётся транспортом отдельно на каждой стороне. Не передавай ConnectionId одного процесса другой стороне как универсальный идентификатор peer: используй локальный ID, полученный соответствующей NetworkSession.
 
@@ -78,9 +99,10 @@ var packet = new NetworkPacket(
 
 - Capabilities — поддерживаемые NetworkTransportCapabilities;
 - IsRunning — состояние запуска;
-- Start(endpoint) и Stop();
-- Connect(endpoint) — начать исходящее соединение и вернуть локальный ConnectionId;
-- TryAccept(out connection, out remoteEndpoint) — принять входящее соединение;
+- Start(NetworkListenEndpoint? listenEndpoint) и Stop();
+- Connect(NetworkEndpoint endpoint) — начать исходящее соединение и вернуть локальный ConnectionId;
+- TryReceiveConnectResult(out result) — получить асинхронный результат исходящей попытки;
+- TryAccept(out connection, out remoteEndpoint) — принять входящее соединение после transport-level establishment;
 - Disconnect(connection);
 - TryReceiveDisconnect(out connection);
 - Send(connection, packet);
@@ -105,7 +127,7 @@ UdpTransport использует IPv4 и UDP datagrams. Он поддержив
 
 Текущая реализация ограничивает размер UDP datagram значением 65507 байт и использует 19 байт собственного packet header. Поэтому Payload одного пакета не должен превышать 65488 байт. При передаче через ReliableNetworkTransport поверх UDP дополнительный 21-байтовый data header уменьшает максимальный исходный payload Reliable-пакета до 65467 байт.
 
-UDP Connect отправляет один control datagram и сразу возвращает локальный ConnectionId. NetworkSession сразу помечает исходящее соединение как Connected. На удалённой стороне входящее соединение создаётся, когда приходит control datagram; отдельного подтверждения установки соединения и повторной отправки connect control message в текущей реализации нет. Поэтому Connected в NetworkSession не является доказательством того, что удалённое приложение приняло или подтвердило peer.
+UDP Connect начинает асинхронный handshake request/challenge/confirm/established и сразу возвращает локальный `ConnectionId`. Исходящая попытка остаётся в состоянии `Connecting`; после подтверждения transport handshake `UdpTransport` публикует результат `Connected` через `TryReceiveConnectResult()`. Неудачная попытка завершается результатом `Failed` (например, по timeout). Входящий peer публикуется через `TryAccept()` после transport-level establishment. Это подтверждает транспортное соединение, но не protocol admission и не вступление в Game Session.
 
 ### ReliableNetworkTransport
 
@@ -133,7 +155,7 @@ var session = new NetworkSession(
         new UdpTransport()));
 
 session.Start(
-    new NetworkEndpoint("0.0.0.0", 7777));
+    new NetworkListenEndpoint("0.0.0.0", 7777));
 
 // В игровом сетевом pump регулярно вызывай:
 session.Update();
@@ -158,7 +180,7 @@ using var session = new NetworkSession(
     new LoopbackTransport());
 
 session.Start(
-    new NetworkEndpoint("127.0.0.1", 7777));
+    new NetworkListenEndpoint("127.0.0.1", 7777));
 
 session.PacketReceived += (connection, packet) =>
 {
@@ -170,10 +192,10 @@ session.Update();
 
 Публичные члены:
 
-- IsStarted и LocalEndpoint;
-- Connections — активные соединения, известные этой сессии;
-- Start(endpoint), Stop() и Dispose();
-- Connect(endpoint) — создать исходящий NetworkConnection;
+- IsStarted и ListenEndpoint — локальный endpoint, переданный при запуске (доступен, пока сессия запущена);
+- Connections — исходящие pending/active и принятые соединения, известные этой сессии;
+- Start(NetworkListenEndpoint? listenEndpoint = null), Stop() и Dispose();
+- Connect(NetworkEndpoint endpoint) — создать исходящий NetworkConnection в состоянии Connecting;
 - Disconnect(connectionId);
 - Send(connectionId, packet);
 - TryReceive(out connectionId, out packet);
@@ -182,9 +204,10 @@ session.Update();
 
 События:
 
-- ConnectionConnected — исходящее соединение добавлено;
-- ConnectionAccepted — входящее соединение принято;
-- ConnectionDisconnected — локальное соединение отключено или удалённый disconnect замечен при Update;
+- ConnectionConnected — исходящая попытка подтвердила transport-level establishment;
+- ConnectionFailed — исходящая попытка завершилась неуспешно, с типизированной `NetworkConnectionFailureReason`;
+- ConnectionAccepted — входящее соединение принято после transport-level establishment;
+- ConnectionDisconnected — ранее установленное соединение отключено локально или удалённо;
 - PacketReceived — получен пакет для известного соединения.
 
 ### Polling и состояние соединения
@@ -193,13 +216,14 @@ NetworkSession не создаёт фонового сетевого поток�
 
 Update выполняет последовательность:
 
-1. Забирает события отключения от транспорта и удаляет соответствующие соединения.
-2. Забирает входящие соединения через TryAccept и добавляет их в Connections.
-3. Забирает доступные пакеты и вызывает PacketReceived для соединений, которые ещё зарегистрированы в session.
+1. Забирает результаты исходящих попыток через `TryReceiveConnectResult()`: переводит connection в `Connected` или `Failed` и вызывает соответствующее событие.
+2. Забирает входящие соединения через `TryAccept()` и добавляет их в `Connections` в состоянии `Connected`.
+3. Обрабатывает удалённые отключения через `TryReceiveDisconnect()` и удаляет завершённые соединения.
+4. Забирает доступные пакеты и вызывает `PacketReceived` только для зарегистрированных соединений в состоянии `Connected`.
 
-Connect(endpoint) регистрирует исходящее соединение и сразу переводит его в Connected после успешного возврата transport.Connect. Поэтому состояние Connecting присутствует в модели, но текущий NetworkSession не предоставляет отдельной асинхронной стадии handshake/accept для outbound connection.
+`Connect(endpoint)` регистрирует исходящее соединение в состоянии `Connecting`. Сам возврат `ConnectionId` не означает, что peer уже подключён. Переход в `Connected` или `Failed` происходит при последующем `NetworkSession.Update()` после получения транспортного результата.
 
-Disconnect удаляет соединение из локального словаря, вызывает transport.Disconnect и выставляет Disconnected. Stop отключает все локальные соединения, очищает список, останавливает transport и вызывает ConnectionDisconnected для каждого соединения.
+`Disconnect()` отменяет pending попытку либо завершает установленное соединение. `Stop()` завершает и очищает известные соединения, останавливает transport и публикует `ConnectionDisconnected` для соединений, которые к моменту остановки были установлены.
 
 NetworkSession.Dispose() вызывает Stop() и Dispose() переданного INetworkTransport. Сессия тем самым владеет переданным объектом транспорта; не освобождай тот же транспорт отдельно до завершения сессии.
 
@@ -234,10 +258,15 @@ Topology задаёт граф и направление создания сое
 
 NetworkConfiguration получает:
 
-- LocalNode;
-- полный список Nodes;
-- INetworkTopology;
-- INetworkAuthority.
+- `LocalNode`, чей `Endpoint` остаётся адресом узла для исходящих подключений и сопоставления известного peer;
+- `LocalListenEndpoint` — nullable локальный адрес прослушивания, независимый от `LocalNode.Endpoint`;
+- полный список `Nodes`;
+- `INetworkTopology`;
+- `INetworkAuthority`.
+
+Сохранён четырёхаргументный конструктор для обратной совместимости: он создаёт `LocalListenEndpoint` из `LocalNode.Endpoint.Host/Port` для обычного host/port endpoint. Для URI-based `LocalNode.Endpoint` нужно использовать новый конструктор с явным `NetworkListenEndpoint?`; передача `null` означает отсутствие локального listener.
+
+Фасады `ClientServerNetwork.CreateServer`, `CreateClient` и `P2PNetwork.Create` также имеют overload с явным nullable `NetworkListenEndpoint` в последнем аргументе.
 
 При создании проверяется, что ID всех узлов валидны и уникальны, local node включён в список, authority.LocalNode совпадает с LocalNode.Id, а AuthorityNode присутствует среди Nodes.
 

@@ -4,8 +4,9 @@
 **Ветка:** `master`  
 **Исходная ревизия:** `0d78d73ccf05eae73bee7947c03ef642e6b16862`  
 **Связанный документ:** [Сетевая архитектура](architecture/NETWORKING.md)  
-**Статус:** архитектурный аудит и базовая модель завершены; сквозная server-authoritative multiplayer-интеграция не реализована.  
-**Последнее обновление:** 17.12.2026.
+**Статус:** WebSocket localhost transport подтверждён; Browser WebAssembly → Kestrel используется в реальном BomberMan sample. Общая server-authoritative multiplayer-инфраструктура движка остаётся незавершённой.  
+**Последнее обновление:** 18.12.2026.  
+**Проверочные ревизии:** VibeEngine2 `5e57dc106f9168447fa8e064c58c3854c924e9e2`; BomberMan `97e2aba43e196ccc871d1e2423d205ef030ba7e1`.
 
 ---
 
@@ -38,45 +39,70 @@
 
 ## 3. Исходное состояние
 
-База аудита — `master`, архитектурный документ [NETWORKING.md](architecture/NETWORKING.md).
+Сверено с `master` VibeEngine2 (`5e57dc1`) и интеграционным игровым проектом [BomberMan](https://github.com/Kostosik/BomberMan) (`97e2aba`) по состоянию на 18.12.2026. BomberMan используется как внешний validation sample, а не как место для дальнейшего развития Engine API.
 
-### 3.1. Уже реализовано
+### 3.1. Уже реализовано в Engine
 
-- `Engine.Networking`: `INetworkTransport`, `LoopbackTransport`, `UdpTransport`, `ReliableNetworkTransport`, `NetworkSession`, typed messaging, topology, authority и каналы синхронизации.
-- `Engine.Networking.Replication`: ECS Network Identity, mapping сущностей, registry компонентов, snapshots, Spawn/Update/Despawn.
-- `Engine.Simulations`: `Simulation`, `LockstepCoordinator`, `NetworkLockstep`, `RollbackBuffer`.
+- `Engine.Networking`: `INetworkTransport`, `LoopbackTransport`, `UdpTransport`, `ReliableNetworkTransport`, `WebSocketTransport`, `NetworkSession`, typed messaging, topology, authority и simulation channels.
+- `Engine.Hosting.Server.WebSockets`: отдельный ASP.NET Core/Kestrel adapter для принятия WebSocket connections без зависимости базового Networking от ASP.NET Core.
+- `Engine.Networking.Replication`: ECS Network Identity, mapping сущностей, registry сериализуемых компонентов, захват/применение состояния и Spawn/Update/Despawn operations.
+- `Engine.Simulations`: `Simulation`, `LockstepCoordinator`, `NetworkLockstep` и `RollbackBuffer`.
 - `Engine.Hosting.Server`: headless `DedicatedServerHost` и Content-only Runtime.
-- `Engine.Hosting.Desktop`: основа для обычного Desktop-приложения, в котором может быть скомпонован Player-Hosted сервер.
-- `Game.Sandbox`: сетевые probes для UDP ping/pong, replication и потока позиции.
+- `Engine.Hosting.Desktop`: основа для Desktop приложения, в которое может быть скомпонован Player-Hosted / Listen Server.
+- Transport connection lifecycle отделён от локального listen endpoint; WebSocket работает через `Start(null)`.
+- WebSocket localhost smoke test через Browser WASM и Kestrel echo подтверждён 17.12.2026; transport и hosting integration tests добавлены в Engine.Tests.
 
-### 3.2. Не считать готовым
+### 3.2. Подтверждение на BomberMan
 
-Наличие перечисленных механизмов не означает наличие законченной multiplayer-системы. Сейчас отсутствует или не оформлено в общий контракт:
+BomberMan подтверждает, что текущие сетевые transport API пригодны для более полного игрового сценария:
 
-- полноценный protocol handshake, admission и назначение серверного Client ID;
-- различие между транспортным соединением и допуском в игровую сессию;
-- общий lifecycle участников и правила привязки клиента к игровым сущностям;
-- проверяемый server command ingress и серверная политика late/missing input;
-- общий server composition для Listen Server и Dedicated Server;
-- законченный initial sync / replication lifecycle для реальной игры;
-- управляемая очередь применения replication operations на клиенте;
-- production-уровень transport limits, flow control и security;
-- end-to-end сценарий кооперативной игры с игроком-хостом и удалённым клиентом.
+- Browser-клиент использует `WebSocketTransport` / `ClientWebSocket` и подключается к Kestrel endpoint `/network`.
+- Сервер обслуживает WebSocket через `Engine.Hosting.Server.WebSockets`, а игровую логику запускает через `DedicatedServerHost`.
+- Соединение отделено от допуска в лобби: клиент отправляет `JoinRequest`, сервер отвечает назначением или отказом.
+- В игровом протоколе реализованы lobby state, игровые input packets, snapshot broadcast и explosion events.
+- Для повторного подключения в самом BomberMan используются opaque reconnect tokens, связанные с PlayerId и сроком ожидания.
+- Серверная игровая логика и browser presentation используют разные процессы/слои; browser отображает серверные snapshots и интерполирует движение.
 
-### 3.3. Текущие архитектурные ограничения
+Это подтверждает конкретную реальную интеграцию Browser Client → WebSocket → Kestrel → DedicatedServerHost, но не завершённую multiplayer-систему Engine. Код протокола BomberMan остаётся игровым кодом и не считается готовым общим API.
+
+### 3.3. Не считать готовым
+
+- Общий protocol handshake/admission API и выдачу server-side NetworkClientId.
+- Общий lifecycle peer/participant и привязку допущенного клиента к участнику игры и его сущностям.
+- Универсальную reconnect/resume policy; BomberMan token handshake — частная реализация игры.
+- Server command ingress с identity/ownership validation, bounded queues и политикой late/missing/duplicate input.
+- Общую server composition для Player-Hosted / Listen Server и Dedicated Server.
+- Завершённый authoritative replication lifecycle, автоматическое обнаружение изменений и initial sync для нового клиента.
+- Управляемую очередь применения replication operations в согласованной фазе World update.
+- Production-level limits, flow control, публичную transport security и наблюдаемость сети.
+- Сквозной Listen Server сценарий с локальным игроком-хостом и удалённым клиентом.
+
+### 3.4. Архитектурные выводы из BomberMan
+
+| Наблюдение в игре | Вывод для Engine |
+|---|---|
+| Join/admission, lobby и reconnect управляются игровым `ServerLobby` и `Program.cs` | Engine нужен reusable peer protocol lifecycle и admission contract, но не игровой Lobby или PlayerSlot |
+| GameInputPacketHandler вручную фильтрует packet IDs и преобразует input в команды | Нужен общий контролируемый command ingress; конкретные команды, валидация правил и cooldown принадлежат Game |
+| Игра отправляет собственные `BomberManMatchSnapshot`, а не использует готовую автоматическую репликацию компонентов | Текущий Replication API — низкоуровневая основа; не хватает orchestration, lifecycle, initial sync и scheduling. Игровые DTO snapshots должны оставаться допустимой альтернативой |
+| Клиент самостоятельно хранит предыдущие/текущие позиции и интерполирует снимки | Нужны общие механизмы client presentation/interpolation только после уточнения scope; не переносить game-specific render state в authoritative Simulation |
+| Server timeout, lobby roster и reconnect identity объединены игровыми правилами | Engine должен предоставлять lifecycle hooks и bounded timeout primitives, но не определять, что означает исключение игрока из конкретного матча |
+
+Основной принцип остаётся неизменным: Engine предоставляет transport/protocol/session/replication mechanisms; Game определяет lobby policy, PlayerId, команды, сущности, ownership rules и содержание реплицируемого состояния.
+
+### 3.5. Текущие архитектурные ограничения
 
 - `NetworkSession.Update()` обслуживает сеть через polling.
-- `NetworkSession.Connect()` пока не является полноценным подтверждённым protocol handshake.
+- `NetworkSession.Connect()` подтверждает транспортное подключение, но сам по себе не является protocol admission.
 - `NetworkConfiguration` рассчитана на известные заранее узлы; discovery и matchmaking отсутствуют.
 - `FixedNetworkAuthority` не заменяет admission, authentication и ownership validation.
 - `NetworkCommandChannel` передаёт `ICommand` batches, но не проверяет полномочия и не задаёт серверную политику применения.
-- `NetworkLockstep` ожидает batch каждого участника и не подходит в качестве обязательного серверного цикла для обычной client-server игры.
+- `NetworkLockstep` ожидает batch каждого участника и не подходит как обязательный серверный цикл для обычной client-server игры.
 - `RollbackBuffer` сохраняет ECS World, а не полное состояние Simulation.
 - `ReplicationChannel` не предоставляет полноценный per-client lifecycle, автоматическое отслеживание изменений и interest management.
-- В `ReliableNetworkTransport` выявлены ограничения ACK/reorder buffer, pending sends, retransmit limits и congestion/flow control.
-- Существует транзитивная зависимость `Engine.Runtime -> Engine.Simulations -> Engine.Networking` из-за размещения `NetworkLockstep` в `Engine.Simulations`. Требуется отдельное архитектурное решение.
+- В `ReliableNetworkTransport` остаются вопросы ACK/reorder buffers, pending sends, retransmit limits и congestion/flow control.
+- Существует транзитивная зависимость `Engine.Runtime -> Engine.Simulations -> Engine.Networking` из-за размещения `NetworkLockstep` в `Engine.Simulations`; её архитектурное решение остаётся отдельной задачей.
 
-Подробное описание существующего API и ограничений находится в [NETWORKING.md](architecture/NETWORKING.md) и API-документах Networking, Replication и Simulation.
+Подробное описание существующих контрактов находится в [NETWORKING.md](architecture/NETWORKING.md) и API-документах Networking, Replication и Simulation.
 
 ## 4. Этапы реализации
 
@@ -114,46 +140,37 @@
 
 1.6. Зафиксировать независимый от provider transport connection lifecycle: исходящий Connect начинает Connecting, подтверждение/отказ приходит асинхронно, входящее соединение считается принятым только после transport-level establishment. Состояния transport не смешивать с protocol admission и Game Session membership. См. [NETWORK_CONNECTION_LIFECYCLE.md](NETWORK_CONNECTION_LIFECYCLE.md).
 
-### Принятое решение: браузерные transport backend (17.12.2026)
+### Принятое решение: браузерные transport backend (17–18.12.2026)
 
-Целевой сетевой маршрут: **Browser Client → Dedicated Server**. Для него проектируются два независимых transport backend: WebSocket и WebTransport.
+Целевой сетевой маршрут первого browser baseline: **Browser Client → Dedicated Server**.
 
-Принятые решения:
+1. **WebSocket** — основной backend для localhost-first сценария. Browser WASM использует `WebSocketTransport` / `ClientWebSocket`; сервер принимает соединения через отдельный Kestrel adapter. Для одной машины используется `ws://localhost` / `ws://127.0.0.1`.
+2. **WebSocket browser path подтверждён двумя уровнями.** 17.12.2026 интеграционный проект Engine обменялся бинарным `NetworkPacket` с Kestrel echo server. 18.12.2026 BomberMan использует тот же транспорт в реальной игре с lobby, server input и snapshots. Это ручное подтверждение конкретных интеграций, а не автоматический multiplayer E2E движка.
+3. **WSS** требуется для размещения за HTTPS-origin и публичного защищённого доступа. TLS, сертификаты, reverse proxy, Origin policy и deployment security не входят в подтверждение localhost сценария.
+4. **WebTransport** остаётся альтернативным backend для ситуации, когда browser game потребует Unreliable datagrams наряду с Reliable streams. Его server feasibility и совместимость datagrams не подтверждены. Не реализовывать WebTransport только ради симметрии transport API.
+5. Существующие UDP и `ReliableNetworkTransport` сохраняются. LiteNetLib не добавляется в текущий MVP.
+6. Одна `NetworkSession` использует одну транспортную реализацию. WebSocket и WebTransport — альтернативные backend, а не автоматически объединяемые каналы.
 
-1. **WebSocket** — основной браузерный backend для текущего локального сценария. Для разработки и проверки на одной машине используется `ws://localhost` / `ws://127.0.0.1`; успешный Browser WebAssembly → Kestrel echo probe подтверждён 17.12.2026. Транспорт предоставляет только Reliable delivery. WSS требуется для размещения за HTTPS-origin и публичного защищённого доступа, но не является блокирующим условием локального MVP.
-2. **WebTransport** — отдельный backend на базе HTTP/3 / QUIC. Его reliable streams отображаются в Reliable delivery, а datagrams — в Unreliable delivery. Он не является слоем поверх WebSocket и остаётся вариантом, если конкретному браузерному игровому трафику понадобится Unreliable delivery.
-3. Оба backend должны использовать общие engine-level connection и packet contracts. Игровой протокол, Game Session, Simulation и игровые правила не зависят от выбранного backend.
-4. Существующие UDP и `ReliableNetworkTransport` сохраняются. Они не заменяются браузерными transport backend и не переписываются ради этого сценария.
-5. LiteNetLib не добавляется в текущий MVP. Его можно отдельно оценить позднее как необязательный backend для нативных клиентов.
-6. WebTransport server feasibility не подтверждена. Текущая документация Kestrel описывает реализацию WebTransport на draft-02 и прямо указывает на отсутствие WebTransport datagrams; отдельную экспериментальную поддержку HTTP/3 datagrams нельзя считать доказательством совместимого WebTransport datagram backend. Перед реализацией нужно проверить версию ASP.NET Core, совместимость протокола браузера и реальную передачу datagrams.
-7. Мультипротокольность в первом MVP не реализуется: одна `NetworkSession` использует одну транспортную реализацию. WebSocket и WebTransport — альтернативные backend, а не два одновременно агрегируемых канала в рамках этого этапа.
-8. Архитектура сохраняет возможность будущей серверной композиции из нескольких независимых транспортных сессий. `CompositeNetworkTransport` и маршрутизация между UDP/WebSocket/WebTransport сейчас не создаются.
+Для localhost-first multiplayer WebSocket считается достаточной отправной точкой для Reliable сообщений. Переход к WebTransport определяется потребностью конкретной игры в Unreliable browser delivery.
 
-Для localhost-first MVP WebSocket является достаточным проверенным транспортом для Reliable сообщений. WebTransport не требуется реализовывать до появления подтверждённой игровой потребности в Unreliable browser delivery. При этом WebSocket не должен выдавать Reliable delivery за Unreliable.
+### Подтверждение реальной игры BomberMan (18.12.2026)
 
-**Граница серверной интеграции:** hosting adapters находятся вне базового `Engine.Networking`. `DedicatedServerHost` продолжает владеть headless Runtime и GameLoop, но не Game Session и не игровыми правилами.
+В актуальном игровом проекте:
 
-### Подтверждённая локальная интеграция WebSocket (17.12.2026)
+- Browser-клиент создаёт `NetworkSession(new WebSocketTransport())` и подключается к серверу.
+- Сервер использует `WebSocketTransport` и `UseWebSocketTransport("/network", ...)`.
+- `NetworkSession.PacketReceived` используется как транспортная граница для игровых protocol handlers.
+- Клиент отправляет JoinRequest; сервер возвращает PlayerAssigned либо JoinRejected.
+- Во время матча сервер принимает игровое направление/действия, выполняет authoritative Simulation и отправляет сериализованные snapshots.
+- В браузере snapshots обновляют presentation state и интерполируются при рендеринге.
 
-Ручной smoke test выполнен на одной машине:
+**Что это подтверждает:** Browser WASM ClientWebSocket, Kestrel transport adapter и базовый реальный игровой exchange работают в одной интеграции.
 
-- браузерная страница `Game.Browser.Integration` обслуживается локально по `http://localhost:8090`;
-- отдельный процесс `Game.Browser.Integration.Server` поднимает Kestrel на `http://127.0.0.1:8080` и WebSocket route `/network`;
-- Browser WebAssembly-клиент использует `WebSocketTransport` / `ClientWebSocket` и подключается к `ws://127.0.0.1:8080/network`;
-- клиент отправляет бинарный `NetworkPacket`; сервер получает его через `NetworkSession`, отправляет тот же пакет обратно, браузер проверяет `PacketId`, канал и payload;
-- интерфейс браузерной интеграции показывает `PASS: WebSocket echo received`.
+**Что это не подтверждает:** reusable Engine admission API, универсальные Player/Participant lifecycle, ownership validation, Engine ReplicationChannel orchestration, Listen Server, WSS/public hosting, NAT traversal и устойчивость под нагрузкой.
 
-Серверный процесс обслуживает `NetworkSession.Update()` отдельным polling loop; браузерная сторона обновляет свою сессию из игрового `OnUpdate`. Это подтверждает реальную работу transport adapter и browser WASM runtime, но не является автоматическим CI-тестом или полноценным multiplayer E2E: protocol admission, Game Session, server command ingress и ECS Replication не проверялись. Также не проверялись WSS, внешняя сеть, NAT traversal и публичная security-конфигурация.
+Reconnect tokens, lobby, PlayerId, match snapshot DTO и правила disconnect timeout в BomberMan не переносить в Engine как готовые игровые abstractions. Они являются материалом для выделения нейтральных contracts.
 
-**Принято для текущего объёма:** localhost — основной сценарий разработки и проверки. `ws://` на loopback используется без настройки TLS. WSS и публичное размещение остаются отдельной последующей задачей и не блокируют локальный MVP.
-
-### Следующий шаг: определить необходимость WebTransport
-
-WebSocket localhost smoke test закрыт. До реализации второго backend нужно определить по требованиям конкретных browser games, достаточно ли Reliable delivery. Если понадобится ненадёжная доставка для частых обновлений состояния, исследовать WebTransport server providers и проверить reliable streams вместе с datagrams на реальном браузере. При этом браузерный WebTransport API требует secure context и HTTPS endpoint; локальный эксперимент всё равно потребует локального TLS-сертификата и HTTP/3.
-
-Protocol admission, Game Session, command ingress и ECS Replication остаются отдельными последующими этапами и не входят в подтверждённый transport probe.
-
-**Критерий завершения:** WebSocket localhost baseline подтверждён вручную; WebTransport остаётся отложенным до появления потребности в Unreliable browser delivery и подтверждённой совместимой серверной реализации.
+**Результат:** Browser WebSocket baseline для localhost больше не блокирует переход к protocol/session архитектуре. Следующие этапы — общий peer lifecycle/admission, затем participant/ownership и server command ingress.
 
 ## Этап 2. Peer Protocol Lifecycle и Admission
 
@@ -407,25 +424,26 @@ Protocol admission, Game Session, command ingress и ECS Replication остаю�
 
 ## 8. Текущий следующий шаг
 
-**Завершено:** общий transport connection lifecycle и разделение remote endpoint / local listen endpoint реализованы в `Engine.Networking`. Подробности текущего контракта приведены в [NETWORK_CONNECTION_LIFECYCLE.md](architecture/NETWORK_CONNECTION_LIFECYCLE.md). Повторно проектировать эти механизмы не требуется.
+**Закрыто для localhost baseline:** транспортный WebSocket connection lifecycle, Browser WASM → Kestrel packet exchange и использование транспорта в реальном BomberMan игровом проекте. Повторно проектировать WebSocket framing, transport ownership и remote/listen endpoint separation не требуется без конкретного дефекта.
 
-`NetworkEndpoint` остаётся адресом удалённого узла; `NetworkListenEndpoint?` задаёт локальный listener при `INetworkTransport.Start()`. `NetworkConfiguration.LocalListenEndpoint` и новые overload фасадов позволяют задавать локальное прослушивание независимо от `NetworkNode.Endpoint`. `Start(null)` предназначен для backend, которым не нужен локальный listener; UDP и Loopback по-прежнему требуют явный endpoint.
+### Следующий этап: Peer Protocol Lifecycle и Admission
 
-### Текущий вертикальный шаг: WebSocket baseline — реализация создана, проверка не завершена
+Начинать с этапа 2, задачи 2.1–2.5:
 
-- [x] Клиентский backend на базе `ClientWebSocket` с URI `ws` / `wss`.
-- [x] Отдельный Kestrel accept adapter в `Engine.Hosting.Server.WebSockets`; базовые Networking и Dedicated Server Host не зависят от ASP.NET Core.
-- [x] Существующий connection lifecycle, `Start(null)`, async I/O и ownership accepted WebSocket.
-- [x] Бинарный message framing: `[PacketId: UInt16 little-endian][Payload]`, одно сообщение на пакет, только `Reliable`.
-- [x] Ограниченные send/receive queues, message size limit, receive backpressure и close timeout.
-- [x] Добавлены transport tests и реальный локальный Kestrel integration test на двунаправленный packet exchange.
-- [ ] Выполнить сборку и `dotnet test` для `Engine.Tests`; устранить найденные ошибки, если они будут.
-- [ ] Проверить реальный Browser WebAssembly `ClientWebSocket` против Kestrel/WSS. Desktop `ClientWebSocket` integration test сам по себе не подтверждает работу браузерной реализации.
+1. Определить состояния protocol peer независимо от `NetworkConnectionState`.
+2. Спроектировать version/application handshake и результат admission.
+3. Назначать отдельный `NetworkClientId` только после допуска.
+4. До admission запретить игровые команды и replication.
+5. Предусмотреть callbacks/contracts для Game Session: принять участника, отклонить, удалить и при необходимости возобновить его участие после reconnect.
 
-**Критерий завершения:** сборка и тесты проходят, а Browser Client реально обменивается `NetworkPacket` с Dedicated Server через `NetworkSession`. До завершения этих проверок WebSocket baseline остаётся частично подтверждённым, не закрывать этап как полностью готовый.
+Оставшиеся задачи этапа 2 — timeout, heartbeat, disconnect и отказные сценарии — должны быть частью того же lifecycle, а не набором частных обработчиков в `Program.cs`.
 
-После завершения WebSocket baseline следующий отдельный вертикальный шаг — WebTransport server feasibility spike для Reliable streams + Unreliable datagrams. Возможность Kestrel обеспечить datagrams должна быть повторно проверена; provider заранее не выбран.
+### Что отложено
 
-LiteNetLib остаётся необязательным кандидатом для будущего нативного UDP backend и не входит в текущую браузерную задачу.
+- **WebTransport:** не блокирует localhost-first сценарий. Вернуться к feasibility spike только при подтверждённой потребности в Unreliable browser delivery и наличии совместимого server provider.
+- **WSS и публичная безопасность:** отдельная задача перед публичным deployment; localhost `ws://` не является production security proof.
+- **Listen Server:** остаётся обязательным end-to-end критерием архитектуры, но сначала нужно завершить общий Server Composition и Command Ingress.
+- **Delta replication, compression и interest management:** после полного snapshot lifecycle и измерений.
 
-Одна `NetworkSession` продолжает владеть одной транспортной реализацией. WebSocket и WebTransport остаются альтернативными backend; одновременная мультипротокольная работа сервера не реализуется.
+**Критерий следующего вертикального шага:** transport-connected peer может выполнить согласованный handshake, получить или не получить admission с явной причиной, получить уникальный NetworkClientId, а server-side игровые handlers не принимают его игровые пакеты до admission.
+

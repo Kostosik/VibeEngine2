@@ -1,397 +1,225 @@
 # ROADMAP WEB — браузерная платформа VibeEngine2
 
-**Дата формирования:** 2026-12-15  
+**Дата актуализации:** 2026-12-18  
 **Ветка:** `master`  
-**Исходная ревизия:** `41d26e4863ed15c723e1ed6486f6eb3de7334549`  
-**Связанный документ:** [основной ROADMAP](ROADMAP.md)  
-**Статус:** этап 0 закрыт; минимальная интеграция Browser Host, EngineRuntime, EngineGame и GameLoop через requestAnimationFrame подтверждена в BrowserProbe. Следующий фокус — минимальный WebGL2 backend, подключённый к общим Graphics-контрактам.  
-**Последнее обновление:** 15.12.2026.
+**Ревизия VibeEngine2:** `5e57dc106f9168447fa8e064c58c3854c924e9e2`  
+**Проверочный игровой проект:** [Kostosik/BomberMan](https://github.com/Kostosik/BomberMan), ревизия `97e2aba43e196ccc871d1e2423d205ef030ba7e1`.  
+**Связанные планы:** [ROADMAP](ROADMAP.md), [ROADMAP NET](ROADMAP_NET.md), [ROADMAP SYSTEMS](ROADMAP_SYSTEMS.md).  
+**Статус:** Browser Host, WebGL graphics backend и базовый keyboard/pointer input реализованы. BomberMan подтверждает запуск реальной 2D-игры в Browser Host и использование WebSocket. Универсальные Browser Content, Audio, UI workflow и сборка произвольного игрового проекта через BuildTools ещё не завершены.
 
 ---
-
-## Текущая контрольная точка — BrowserProbe (15.12.2026)
-
-Проверка выполняется в отдельном standalone-проекте `BrowserProbe`, вне репозитория VibeEngine2. Проект использует `.NET 8`, `net8.0` и `browser-wasm`; опубликованный пакет запускается через обычный HTTP-сервер.
-
-BrowserProbe подключает собранные DLL VibeEngine2 через ссылки в `.csproj`. На текущей контрольной точке он проверяет не только отдельные общие библиотеки, но и минимальный интеграционный путь `BrowserGameHost → EngineRuntime → EngineGame → GameLoop → requestAnimationFrame`. Это пока не BuildTools-публикация обычного игрового проекта и не полноценный графический backend.
-
-### Подтверждено в BrowserProbe
-
-- Публикация standalone-приложения `.NET 8 browser-wasm` и запуск C# в браузере; `OperatingSystem.IsBrowser()` возвращает `true`.
-- JavaScript Interop в обе стороны: C# вызывает JavaScript через `[JSImport]`, JavaScript вызывает C# через `[JSExport]`; проверено изменение HTML DOM из C#.
-- Создание WebGL2 context, компиляция и связывание GLSL ES 3.00 shaders, создание vertex buffer и отрисовка треугольника.
-- Браузерный `requestAnimationFrame` вызывает C# export BrowserProbe; export передаёт delta в `BrowserGameHost.Frame()`, а Host — активной `BrowserGameHostSession` и настоящему `GameLoop`.
-- `BrowserGameHost` создаёт `EngineRuntime`, получает пользовательский `EngineGame` через фабрику и инициализирует игровой цикл. Проверен жизненный цикл `Initialize`, повторяющиеся `Update`/`FixedUpdate` и `Shutdown`.
-- `GameLoop` работает в browser-wasm без блокирующего C#-цикла: планирование кадров выполняет браузер через RAF. `Update(Duration)` получает delta из JavaScript.
-- DOM keyboard events доставляются в C#; получение событий клавиатуры подтверждено выводом в консоль.
-- `Engine.Core.dll`: вызовы `Duration` и `Vector2` выполняются в WASM.
-- `Engine.Core.GameLoop`: вручную проверен полный жизненный цикл `Initialize`, `Update`, `FixedUpdate`, `Render`, `Shutdown`.
-- `Engine.ECS.dll`: проверены создание `World` и `Entity`, добавление/чтение компонента, `Exists` и `Has`.
-- ECS Query: проверены `QueryBuilder`, `With`, `Without`, `BuildReadOnly` и перебор результатов с чтением компонента.
-- Зависимые DLL `Engine.Jobs`, `Engine.Memory` и `Engine.Transform` подключены в составе графа зависимостей ECS. Использование ECS-хранилищ подтвердило рабочий путь через `Engine.Memory`; параллельное выполнение Jobs отдельно не проверялось.
-- Локальная публикация и запуск web-пакета через HTTP-сервер.
-
-### Не входит в подтверждённый объём
-
-- Полный runtime dependency graph для всех опциональных сервисов и tooling-сценариев; подтверждена только конфигурация Runtime, используемая текущим Browser Host без Graphics, Content, Camera и Audio.
-- Реализация `IGraphicsDevice`, общих Graphics-контрактов и Render Graph поверх WebGL2. Текущий WebGL2 triangle probe выполняется напрямую из JavaScript и не является WebGL backend VibeEngine2.
-- Вызов `Shutdown` именно при фактическом закрытии/выгрузке вкладки не проверялся отдельно; BrowserProbe содержит best-effort обработчик `pagehide`.
-- Подключение DOM events к существующим Input interfaces и Action Map; полноценное состояние ввода, focus/blur, Pointer Lock, Gamepad, touch и IME.
-- Browser Content, Audio, BuildTools, trimming/AOT, параллельное выполнение Jobs и публикация реального игрового проекта.
-
-**Этап 0 закрыт в согласованном объёме.** Мы не возвращаемся к нему ради отдельной проверки каждой системы или исчерпывающего аудита всех зависимостей. Если конкретная несовместимость обнаружится при реализации Browser Host или backend-а, исправляем её в рамках соответствующей задачи.
 
 ## 1. Цель
 
-Добавить браузер как полноценную целевую платформу сборки VibeEngine2. Разработчик должен иметь возможность собрать существующий игровой проект и запустить игру в браузере, сохранив игровой код, `GameMain`/наследника `EngineGame`, ECS, игровые системы, World и общие API движка.
+Сделать Browser полноценной целевой платформой VibeEngine2. Обычный игровой проект должен запускаться в браузере на общих API движка без отдельной реализации игровых правил или обязательного переписывания игрового класса.
 
-Браузерная поддержка — это ещё один Host и набор платформенных backend-ов, а не отдельный браузерный движок и не отдельная версия игры.
+Browser — это отдельная композиция Host и платформенных backend-ов, а не отдельный движок. HTML/JavaScript допустимы для bootstrap, загрузки, DOM-интеграции и браузерных API, но игровые системы не должны напрямую зависеть от них без необходимости.
 
-Целевой пользовательский сценарий:
+Основной целевой workflow:
 
-1. Создать или открыть обычный игровой проект VibeEngine2.
-2. Выбрать Browser как целевую платформу сборки.
+1. Создать или открыть обычный игровой проект.
+2. Выбрать Browser как целевую платформу.
 3. Выполнить Build/Publish.
-4. Получить статический web-пакет, который можно разместить на web-сервере.
-5. Открыть страницу в браузере и запустить ту же игровую логику, которая используется в desktop-сборке.
+4. Получить web-пакет с runtime, игрой и ресурсами.
+5. Разместить пакет на локальном или внешнем HTTP(S)-сервере.
+6. Запустить игру с тем же набором игровых систем, что используется на Desktop.
 
-**Главный критерий:** выбор Browser меняет Host, платформенные реализации и процесс упаковки, но не требует переписывать игровые системы или поддерживать отдельную browser-версию игры.
+**Критерий:** платформенные различия локализованы в Host, backend-ах и сборке. Игровые правила, ECS-системы и данные не требуют browser-specific ветвлений.
 
-## 2. Архитектурные принципы и границы
+## 2. Текущее подтверждённое состояние
 
-- Сохранять общие контракты и механизмы Engine.Core, Engine.Runtime, ECS, World, Content и Render Graph там, где их семантика применима в браузере.
-- Разделять общую игровую логику и платформенную инфраструктуру.
-- Не переносить desktop-зависимости в Browser Host и не заставлять браузер реализовывать desktop-контракты, если их жизненный цикл или семантика не подходят браузеру.
-- Не удалять desktop-поддержку ради браузера. Desktop и Browser должны оставаться независимыми вариантами запуска/сборки.
-- Не вводить отдельный browser API для игровых систем без необходимости. Игра должна использовать общие API движка.
-- Не менять целевой .NET Framework всего решения только ради браузерной платформы. Совместимость текущего `net8.0` — исходная проверяемая гипотеза; окончательное решение принимается после минимального WASM-прототипа.
-- Не вводить WebGPU, многопоточность, полный 3D-порт и сложную систему восстановления контекста в первый вертикальный прототип.
-- Не объявлять платформу поддерживаемой по факту компиляции: обязательна сборка, публикация и запуск реальной игры в браузере.
+### 2.1. Browser Host и игровой цикл
 
-## 3. Исходное состояние репозитория
+В `Engine.Hosting.Browser` существуют `BrowserGameHost`, `BrowserGameHostSession`, `BrowserInputBackend` и JS Interop. Browser Host создаёт Runtime, Graphics/WebGL, Camera2D и базовый Input, а игровой цикл вызывается браузером через `requestAnimationFrame`.
 
-Состояние сверено с `master` на ревизии `41d26e4863ed15c723e1ed6486f6eb3de7334549` (15.12.2026). Более ранние архитектурные аудиты используются как контекст, но не заменяют эту проверку.
+Подтверждено в Browser Integration и фактическом игровом проекте:
 
-### 3.1. Framework и проектная структура
+- `EngineGame` и `EngineRuntime` запускаются через Browser Host.
+- `Initialize`, `Update`, `FixedUpdate`, `Render` и `Shutdown` подключены к циклу браузера.
+- Browser Host не зависит от Desktop window host.
+- Сессия принимает resize Canvas и передаёт новый размер Graphics device и Camera2D.
+- Keyboard events и mouse pointer подключены к общим Input interfaces.
 
-- Проверенные проекты `Engine.Core`, `Engine.Runtime`, `Game.Sandbox`, `BuildTools.Core`, `Engine.Hosting`, `Engine.Graphics` и `Engine.Graphics.OpenGL` сейчас нацелены на `net8.0`.
-- `Game.Sandbox` напрямую ссылается на desktop hosting, OpenGL и OpenAL проекты. Для browser target потребуется определить корректную композицию ссылок, чтобы desktop backend-и не попадали в browser build.
-- `Engine.Runtime` ссылается на общие механизмы, включая Audio, Graphics, Input, Tooling и Scripting. Совместимость всей транзитивной цепочки с browser-wasm нужно подтвердить по фактической сборке, а не предполагать по совместимости отдельных проектов.
-- `EngineRuntimeServices` допускает отсутствие части сервисов и предоставляет признаки их наличия. Это позволяет не создавать фиктивные desktop-сервисы там, где браузерная конфигурация пока не поддерживает соответствующую возможность.
-- `Engine.Hosting.Desktop/DesktopGameHost.cs` самостоятельно создаёт файловый Content Source/Catalog, OpenAL Audio и Input на основе desktop window. Browser Host должен иметь собственную композицию сервисов.
+Подтверждение не распространяется автоматически на скрытие/восстановление вкладки, восстановление потерянного WebGL context и все браузеры.
 
-### 3.2. Игровой цикл и Host
+### 2.2. Graphics / WebGL
 
-- `GameLoop` уже предоставляет отдельные операции `Initialize()`, `Update(Duration)`, `Render()` и `Shutdown()`. Это подходящая основа для покадрового вызова из браузера.
-- Desktop Host передаёт цикл в `window.Run(gameLoop)`, то есть жизненный цикл окна управляет выполнением цикла.
-- Браузерный Host не запускает блокирующий бесконечный цикл. Браузер планирует вызовы через `requestAnimationFrame`; JavaScript вычисляет delta и передаёт её через C# export в активную BrowserGameHostSession.
-- Минимальный путь `EngineGame` и `GameLoop` через RAF проверен. Обработка скрытия вкладки, паузы, потери фокуса, resize Canvas, WebGL context loss и диагностика ошибок остаются отдельными задачами.
-- Существующий `EngineGame` обновляет Input, Runtime и рендерит зарегистрированные общие системы. Его контракт следует сохранить; платформенные различия должны находиться ниже уровня игрового класса.
+Проект `Engine.Graphics.WebGL` уже реализован и содержит `WebGLGraphicsDevice`, контекст, factory, resource managers, render command dispatcher, render pass executor и JavaScript module.
 
-### 3.3. Graphics
+Это больше не прямой WebGL triangle probe. BomberMan создаёт Browser Host с `WebGLGraphicsDevice`, загружает текстуры и выводит игровую 2D-сцену через Graphics API. Это подтверждает реальный рабочий путь WebGL backend для конкретной игры.
 
-- `Engine.Graphics` содержит общие графические контракты и ресурсы; `Engine.Graphics.OpenGL` — конкретный backend на Silk.NET.
-- Нельзя получить WebGL2, просто передав WebGL context в текущий Silk.NET OpenGL backend: браузерный WebGL API предоставляется как JavaScript `WebGL2RenderingContext`, а не как таблица native OpenGL function pointers.
-- Render Graph и общие render pipeline механизмы следует сохранить. Для браузера потребуется самостоятельная реализация графического backend-а.
-- WebGL2 соответствует OpenGL ES 3.0 и поддерживает GLSL ES 3.00, а не текущий desktop GLSL `#version 330 core`.
-- В текущем OpenGL backend есть desktop-специфичные состояния и возможности, включая polygon mode и framebuffer sRGB toggle. Для WebGL2 нужна явная матрица поддерживаемых состояний и расширений.
-- Shader pipeline должна уметь выбирать платформенный вариант shader source. На первом этапе достаточно существующей модели описания/вариантов шейдеров и отдельных GLSL ES исходников; собственный универсальный shader language пока не вводить.
+При этом не подтверждён полный паритет с Desktop OpenGL: вся матрица состояний, render target formats, shader variants, advanced lighting, particles, Tilemap и базовый 3D должны оцениваться отдельно.
 
-### 3.4. Content, Input, Audio и другие ограничения
+### 2.3. Input
 
-- `IAssetSource` предоставляет синхронный контракт загрузки; существует и асинхронный вариант. `FileContentCatalog` использует файловую систему. Браузеру нужен источник ресурсов, работающий со статическим web-пакетом и/или заранее загруженным набором ресурсов.
-- Синхронная загрузка ресурса не может напрямую ожидать сетевой Fetch. Для первого прототипа допустима предварительная загрузка обязательных ресурсов в память до запуска игрового цикла. Асинхронную потоковую загрузку следует проектировать отдельно.
-- `TextureResourceManager.Load` использует синхронную загрузку Content. Это нужно учитывать при выборе стартовой стратегии.
-- `Engine.Graphics` использует `StbiSharp`; ранее выявлена native-зависимость декодера. Необходимо проверить её реальную совместимость с browser-wasm и выбрать переносимую реализацию декодирования изображений либо платформенную границу.
-- Input имеет общие интерфейсы и action map. Browser backend должен преобразовывать DOM keyboard/pointer события в общую модель Input; Pointer Lock, Gamepad, IME и touch оцениваются отдельно.
-- Audio имеет общий `IAudioDevice` API. Для браузера возможна отдельная реализация поверх Web Audio API. Требуется учитывать ограничения autoplay и необходимость возобновления AudioContext после пользовательского действия.
-- `Engine.Jobs` использует потоки и блокирующие примитивы. Первый browser target должен работать без обязательного многопоточного выполнения. Потоки WebAssembly и требования SharedArrayBuffer/COOP/COEP — отдельная задача.
-- Reflection и runtime discovery в `Engine.Scripting` должны быть проверены с trimming/AOT: динамически обнаруживаемые типы могут потребовать сохранения метаданных или явной регистрации.
-- `Engine.Tooling` содержит desktop-ориентированные возможности, включая запуск внешних процессов. Browser runtime не должен пытаться выполнять такие операции; tooling должен быть отключаемым или разделённым по возможностям.
+`BrowserInputBackend` реализует `IInputBackend` и `IPointerInput`. Поддерживаются keyboard bindings и mouse pointer state/coordinates. При потере focus текущая JS-реализация сбрасывает удерживаемые клавиши.
 
-## 4. Предварительные технологические решения
+Пока не подтверждены Gamepad, touch, Pointer Lock, IME, полноценный text input и все варианты DPI/viewport scaling. `BrowserInputBackend` не реализует `ITextInput`.
 
-### 4.1. .NET в браузере
+### 2.4. UI — обнаруженный интеграционный пробел
 
-Основной кандидат — .NET WebAssembly Browser App / browser-wasm runtime с JavaScript host. Это позволяет запускать C# код игры в WebAssembly без зависимости от Blazor.
+`Engine.UI` — общая retained-mode подсистема и использует `IGraphicsDevice`; в ней нет обязательной зависимости от Desktop Host. Однако стандартный Browser Host не создаёт и не обслуживает `UiSystem` в lifecycle игры.
 
-Для взаимодействия с браузерными API рассматривается `System.Runtime.InteropServices.JavaScript` с `[JSImport]`/`[JSExport]` и JavaScript ES modules. Blazor не является обязательным слоем и не должен добавляться только ради Canvas или WebGL.
+Текущий `UiSystem` создаёт `UiInputRouter` только при наличии одновременно `IPointerInput` и `ITextInput`. Browser Host предоставляет pointer, но не предоставляет browser `ITextInput`. Поэтому наличие WebGL backend само по себе не делает интерактивный Engine.UI workflow доступным в браузере.
 
-Текущая документация Microsoft описывает browser app template и JS interop, но шаблонный workload и точная конфигурация должны быть проверены на используемом SDK и целевом `net8.0`. Не следует автоматически переводить всё решение на .NET 10 или выше: это отдельное решение с оценкой последствий.
+В BomberMan lobby, кнопки Start/Stop, список игроков, connection diagnostics и HUD вынесены в HTML/CSS/JavaScript. Это рабочая браузерная оболочка конкретной игры, но не общий UI workflow VibeEngine2.
 
-### 4.2. Графический API
+**Цель:** обеспечить работу общего `Engine.UI` с Browser Graphics и Browser Input, включая текстовый ввод, focus, keyboard routing и resize. DOM overlay должен оставаться допустимым инструментом для browser shell и интеграции с HTML, а не обязательной заменой Engine.UI.
 
-**Первый целевой backend — WebGL2.**
+### 2.5. Content и Audio
 
-Причины:
-- WebGL2 широко доступен в современных браузерах.
-- API основан на OpenGL ES 3.0 и предоставляет достаточную основу для первого 2D/базового 3D сценария.
-- Он ближе к существующей OpenGL архитектуре, чем WebGPU, хотя не является прямой заменой desktop OpenGL.
+Browser Host не предоставляет общий Content Pipeline, который автоматически загружает ресурсы опубликованной игры. В BomberMan JavaScript отдельно выполняет Fetch и `createImageBitmap`, преобразует изображение в RGBA и передаёт данные в C# через JS Export. Игра затем создаёт `TextureData` вручную.
 
-WebGPU оставить возможным будущим backend-ом. Его поддержка потребует отдельной оценки доступности браузеров, WGSL и архитектуры backend-а.
+Этот путь подтверждает возможность загрузить текстуру в WASM/WebGL, но не является Browser Asset Source/Catalog и не использует полный общий Content workflow.
 
-### 4.3. Граница C# ↔ JavaScript
+Browser Audio backend в текущей композиции отсутствует. `IAudioDevice` и AudioManager не подключены к Web Audio API.
 
-Не реализовывать графический backend как наивный набор отдельных JS interop вызовов на каждую низкоуровневую GL-команду без измерений. Количество переходов между WASM и JS может стать существенной частью стоимости рендеринга.
+### 2.6. Build и Deployment
 
-На прототипе сравнить варианты:
-1. прямые JS interop вызовы для небольшого набора операций;
-2. JS bridge с крупнозернистыми операциями и минимизацией количества переходов;
-3. пакетирование команд/данных, если результаты измерений покажут необходимость.
+В `BuildTools.Core` существует `BrowserRuntimeBuilder`, который публикует фиксированный интеграционный проект `Game.Browser.Integration`, извлекает runtime-файлы и проверяет manifest. Это полезная основа, но не универсальный Browser Build/Publish workflow для произвольного проекта.
 
-Выбор должен учитывать существующие интерфейсы `IGraphicsDevice`, менеджеры ресурсов, render pass execution, передачу буферов и стоимость маршалинга. Не вводить собственный command buffer только по предположению: сначала измерить минимальный сценарий.
+BomberMan имеет собственный WASM project, script публикации и Dockerfile. Это проверка отдельного игрового решения, а не автоматическая публикация произвольной игры редактором VibeEngine2.
 
-## 5. Этапы реализации
+## 3. Архитектурные принципы
 
-Обозначения статусов: **[x] Проверено**, **[~] Частично подтверждено**, **[ ] Не начато**, **[—] Отложено и не блокирует текущий этап**. BrowserProbe подтверждает только явно перечисленные библиотеки и сценарии; это не означает автоматическую совместимость всех подсистем.
+- Сохранять общие API Engine.Core, ECS, Runtime, Graphics, Input, Content и UI там, где их семантика подходит браузеру.
+- Не переносить OpenGL/Silk.NET, OpenAL или файловые Desktop backend-и в Browser dependency graph.
+- JS Interop должен оставаться платформенной границей; не передавать большие объёмы пиксельных данных через Base64 без необходимости.
+- Browser UI должен использовать общие UI widgets и actions там, где это возможно. DOM/HTML допускается для оболочки страницы, системного взаимодействия и специализированных браузерных компонентов.
+- Сборка Browser — платформенная цель существующего проекта, а не отдельная разновидность игровой архитектуры.
+- Не объявлять поддержку функции только по наличию класса или успешной компиляции. Нужны фактический запуск и проверка соответствующего сценария.
+- Не требовать WebTransport, WebGPU, WebAssembly threading или полного 3D parity для первого рабочего 2D Browser workflow.
 
-## Этап 0. Подтверждение browser-wasm основы
+## 4. Этапы реализации
 
-**Цель:** проверить, что текущие общие проекты движка могут быть использованы в browser-wasm без массового переписывания и без обязательной миграции всего решения на новый .NET.
+Обозначения: **[x] Проверено**, **[~] Частично реализовано/подтверждено**, **[ ] Не начато**, **[—] Отложено**. Статусы ниже отражают просмотренный код и доступные ручные подтверждения; сборка и тесты в рамках этого обновления не запускались.
 
-### Задачи
+## Этап 0. Browser WASM и базовый Host
 
-0.1. [x] Создать минимальный экспериментальный browser app на текущем поддерживаемом SDK и проверить сборку с `net8.0` и `browser-wasm`. Зафиксировать фактические ограничения SDK/workload и publish output. **Результат:** standalone BrowserProbe успешно публикуется и запускается в браузере; C# выполняется.
+**Статус:** закрыт ранее.
 
-0.2. [x] Подключить собранные DLL выбранных общих библиотек к BrowserProbe и подтвердить их загрузку и выполнение в `browser-wasm`.
+- [x] Проверить `net8.0` / `browser-wasm`, JS Interop и загрузку общих Core/ECS механизмов.
+- [x] Реализовать Browser Host и связать его с EngineRuntime / EngineGame / GameLoop.
+- [x] Перевести выполнение кадров на `requestAnimationFrame`.
+- [x] Зафиксировать границу между Browser Host и Desktop Host.
 
-0.3. [x] Проверить минимальный общий набор, необходимый для дальнейшего Host-прототипа: `Engine.Core` (время, математика и полный ручной цикл `GameLoop`), `Engine.ECS` (World, Entity, компоненты и Query). Это интеграционная проверка выбранных механизмов, а не аудит каждой системы движка.
+Не возвращаться к этому этапу ради повторения отдельных BrowserProbe проверок. Новые несовместимости устранять в соответствующей задаче.
 
-0.4. [—] Trimming/AOT, полный граф зависимостей Runtime и параллельное выполнение Jobs отложены. Они не блокируют переход к Browser Host и проверяются только при появлении конкретного требования или обнаружении проблемы в соответствующей задаче.
+## Этап 1. WebGL backend и базовый Browser 2D workflow
 
-0.5. [x] Для первого Browser-прототипа сохраняется `net8.0`: он подтверждён на standalone WASM-приложении и соответствует текущему TargetFramework проверенных общих проектов. Массовая миграция framework не требуется; пересмотр — только при конкретном техническом блокере.
+**Статус:** базовый backend реализован; широкий feature parity требует проверки.
 
-**Критерий закрытия этапа:** выбранные общие механизмы Engine.Core и Engine.ECS загружаются и выполняются в browser-wasm; подтверждённые и отложенные области явно зафиксированы. Полная совместимость всех подсистем не является условием перехода к следующему этапу.
+- [x] Создать отдельный `Engine.Graphics.WebGL`.
+- [x] Подключить `IGraphicsDevice`, WebGL context, shader/texture/buffer managers и render command pipeline.
+- [~] Подключить и подтвердить общий Render Graph на реальном браузерном workload; BomberMan подтверждает draw path и 2D сцену, но не полный набор Render Graph features.
+- [ ] Зафиксировать матрицу WebGL capabilities: texture/render-target formats, blending, depth/stencil, sampler states, scissor, anisotropic filtering и ограничения draw calls.
+- [~] Проверить shader source variants и unsupported states. Backend содержит WebGL shader implementation, но полная матрица совместимости с Desktop GLSL и все diagnostics не подтверждены.
+- [~] Проверить владение GPU resources и штатный dispose. Восстановление после WebGL context loss остаётся отдельной задачей.
+- [~] Добавить отдельные Browser smoke checks для Graphics. Реальная BomberMan интеграция подтверждает конкретный путь, но не заменяет минимальный набор engine-level browser tests.
 
-**Решение:** этап 0 закрыт. Не возвращаться к нему ради последовательной проверки всех библиотек/систем. Выявленные далее платформенные блокеры устранять в рамках задач Browser Host, Graphics, Content, Input/Audio или BuildTools.
+**Критерий:** общий Graphics API и поддерживаемый набор Render Graph операций устойчиво работают в браузере; unsupported capabilities явно диагностируются.
 
-## Этап 1. Browser Host и вертикальный прототип
+## Этап 2. Browser Input и UI integration
 
-**Цель:** доказать полный путь от существующего игрового класса до кадра на Canvas.
+**Приоритет:** P1.
 
-### Задачи
+- [x] Подключить keyboard и mouse pointer к общим `IInputBackend` / `IPointerInput`.
+- [~] Завершить обработку focus/blur, отпускания клавиш, координат указателя, resize и DPI на согласованных браузерах.
+- [ ] Добавить Browser `ITextInput` и определить корректное взаимодействие с DOM input/textarea, IME, clipboard и системной клавиатурой.
+- [ ] Подключить `UiSystem` к опциональному Browser game lifecycle, не делая Engine.UI обязательным для всех игр.
+- [ ] Проверить UI rendering через WebGL Graphics, `UiAsset` loading, widget layout, pointer/key routing, focus и UiActionRuntime.
+- [ ] Определить стратегию для смешанного UI: Engine.UI для игровых экранов и DOM overlay для HTML оболочки/браузерных функций. Не дублировать игровую логику в C# UI и JS UI.
+- [ ] Добавить проверки на resize, device pixel ratio, focus loss, keyboard/text entry и повторное создание Browser session.
+- [—] Gamepad, touch, Pointer Lock и расширенная IME поддержка — отдельные сценарии, не блокирующие первый desktop-browser UI baseline.
 
-1.1. [x] Спроектировать и создать отдельный `Engine.Hosting.Browser` с собственной композицией Runtime и сессией. Browser Host не использует `IPlatformWindow` и не зависит от Desktop Host.
-
-1.2. [x] Подключить HTML/JavaScript host, Canvas, WASM bootstrap и получение WebGL2 context. Проверена передача управления между JavaScript и .NET WASM через `[JSImport]`/`[JSExport]`.
-
-1.3. [x] Реализовать покадровое управление через `requestAnimationFrame`: JavaScript вычисляет delta, C# export вызывает `BrowserGameHost.Frame`, сессия передаёт delta в `GameLoop.Update(Duration)`, затем выполняется `GameLoop.Render()`. Ручной `Frame()` и непрерывный RAF-путь проверены в browser-wasm. Обработчик `pagehide` вызывает остановку цикла и best-effort `Shutdown`; фактическое выполнение callback при закрытии вкладки отдельно не инспектировалось.
-
-1.4. [x] Подключить общую модель `EngineGame` и `EngineRuntime` без browser-specific ветвлений в игровом классе. Проверены создание Runtime, фабрика игры, `Initialize`, `Update`, `FixedUpdate` и `Shutdown` в browser-wasm. Подтверждена только минимальная конфигурация Runtime без Graphics, Content, Camera и Audio services.
-
-1.5. [~] Реализовать минимальный WebGL2 backend, достаточный для очистки Canvas и вывода простого примитива из игрового кода. Низкоуровневые context, shaders, buffer и draw проверены напрямую из JavaScript; подключение к `IGraphicsDevice` и общим Graphics-контрактам ещё не начато.
-
-1.6. [~] Определить жизненный цикл Canvas. Canvas и WebGL2 context используются в probe; CSS/drawing buffer sizing, resize, device pixel ratio, visibility change и WebGL context loss/recovery ещё не реализованы.
-
-1.7. [ ] Измерить стоимость JS interop и проверить отсутствие чрезмерного количества переходов на кадр.
-
-**Критерий завершения этапа 1:** обычный класс на базе `EngineGame` запускается через Browser Host и RAF в browser-wasm. Для завершения вертикального графического прототипа дополнительно требуется отрисовка из игрового кода через общий `IGraphicsDevice`/Graphics API на Canvas/WebGL2; desktop Host и desktop запуск не затронуты.
-
-## Этап 2. Полноценная основа WebGL2 backend
-
-**Цель:** реализовать устойчивую платформенную реализацию общих графических контрактов.
-
-### Задачи
-
-2.1. Определить состав проекта WebGL backend по фактическим границам текущего решения. Предварительное имя — `Engine.Graphics.WebGL`; окончательное имя зависит от принятых conventions.
-
-2.2. Реализовать `IGraphicsDevice`, контекст, создание/удаление GPU ресурсов и необходимые менеджеры: buffers, textures, shaders, render targets.
-
-2.3. Реализовать render pass executor для существующего Render Graph. Сохранить общие Render Graph compiler/execution plan и не создавать отдельный browser render graph.
-
-2.4. Составить матрицу WebGL2 capabilities: форматы текстур, форматы render target, depth/stencil, blending, culling, depth test, polygon offset, sampler state, anisotropic filtering extensions и ограничения draw calls.
-
-2.5. Реализовать платформенную компиляцию/выбор shader sources: desktop GLSL 330 и WebGL2 GLSL ES 300. Проверить precision qualifiers, sampler indexing, ограничения GLSL ES и shader variants.
-
-2.6. Определить поведение неподдерживаемых состояний. Не имитировать desktop feature молча: использовать явную capability/validation/diagnostic модель.
-
-2.7. Проверить управление ресурсами при dispose и при потере WebGL context. Полное восстановление контекста может быть отдельной задачей, но жизненный цикл GPU ресурсов должен иметь определённую стратегию.
-
-2.8. Добавить минимальные browser graphics smoke checks и тесты общих контрактов там, где они реально применимы. Не дублировать все OpenGL тесты для WebGL без необходимости.
-
-**Критерий завершения:** WebGL backend выполняет общий Render Graph и проходит минимальный набор проверок ресурсов, состояний и диагностики на реальном браузере.
+**Критерий:** обычная игра может построить интерактивный UI на Engine.UI в Browser без обязательной HTML/CSS реализации каждого игрового элемента.
 
 ## Этап 3. Browser Content и ресурсы
 
-**Цель:** обеспечить загрузку игровых ресурсов из опубликованного web-пакета.
+**Приоритет:** P1.
 
-### Задачи
+- [ ] Реализовать Browser Asset Source/Catalog для ресурсов опубликованного web package и/или предварительно загруженной памяти.
+- [~] Зафиксировать bootstrap preload как допустимую стартовую стратегию. BomberMan уже загружает обязательные текстуры до старта игры, но через собственный JS и ручную передачу RGBA.
+- [ ] Подключить общий ContentManager/cache/dependency/ref-count lifecycle к Browser Host.
+- [ ] Определить URL/base path для размещения сайта в корне и подкаталоге.
+- [~] Обеспечить browser-compatible image decoding без зависимости от native `StbiSharp`. BomberMan использует `createImageBitmap`, но общий Texture loader пока не использует единый Browser decoder.
+- [ ] Проверить JSON, fonts, TileSet/Tilemap и прочие поддерживаемые ресурсы на browser-wasm.
+- [ ] Спроектировать cancellation, async loading, streaming и unload. Не блокировать базовый workflow требованием немедленно реализовать полный streaming.
 
-3.1. Спроектировать Browser Asset Source/Catalog для ресурсов, доступных по URL или уже загруженных в память. Сохранить общий Content API.
+**Критерий:** игра загружает текстуры, шрифты и игровые данные через общий Content API; JS не передаёт игровые ресурсы в ручном Base64 формате.
 
-3.2. Для первого запуска реализовать manifest/список обязательных ресурсов и предварительную загрузку до старта игрового цикла, чтобы существующий синхронный путь загрузки не ожидал сетевой Fetch.
+## Этап 4. Browser Audio
 
-3.3. Определить стратегию URL/base path для размещения игры не только в корне домена, но и в подкаталоге.
+**Приоритет:** P1 для игр со звуком; не блокирует беззвучный Browser prototype.
 
-3.4. Проверить повторное использование Content cache, зависимости, ref counts, unload и reload в browser lifecycle.
+- [ ] Реализовать Browser audio backend на Web Audio API с общим `IAudioDevice` контрактом.
+- [ ] Подключить AudioManager и Audio ECS systems к Browser Host через optional runtime services.
+- [ ] Учесть autoplay policy: создание/возобновление AudioContext после пользовательского жеста.
+- [ ] Определить форматы и декодирование; не предполагать, что desktop WAV decoder автоматически подходит браузеру.
+- [ ] Проверить stop/dispose/restart и освобождение audio nodes/buffers.
 
-3.5. Проверить декодирование изображений в WASM. Устранить зависимость от native `StbiSharp` в browser target через переносимый decoder или чётко отделённую платформенную реализацию.
+**Критерий:** игра использует общие Engine.Audio API в браузере без прямых Web Audio вызовов из игровых систем.
 
-3.6. Отдельно спроектировать асинхронную загрузку и streaming ресурсов. Не блокировать первый прототип требованием переписать весь Content API.
+## Этап 5. Browser Build и Publish через BuildTools
 
-3.7. Проверить шрифты, JSON, tilemap и другие поддерживаемые типы контента на фактической browser сборке.
+**Приоритет:** P1.
 
-**Критерий завершения:** опубликованная игра загружает необходимые ресурсы из web-пакета и использует существующие Content/Resource API без файловой системы desktop.
+- [~] Есть BrowserRuntimeBuilder для фиксированного `Game.Browser.Integration`; это ещё не публикация произвольной пользовательской игры.
+- [ ] Ввести Browser target для существующего игрового проекта/manifest.
+- [ ] Разделить shared game assembly и Browser entry/host composition, не требуя отдельных игровых правил.
+- [ ] Формировать HTML, JS modules, WASM runtime, managed assemblies, game assets и manifest.
+- [ ] Поддержать publish base path, MIME types, compression и диагностику отсутствующего SDK/workload.
+- [ ] Не включать native Desktop backend dependencies в Browser package.
+- [ ] Проверить запуск опубликованной игры вне репозитория VibeEngine2 и повторно проверить Desktop publish/build.
 
-## Этап 4. Browser Input и Audio
+**Критерий:** произвольный обычный игровой проект публикуется в Browser через стандартный BuildTools workflow.
 
-**Цель:** подключить браузерные устройства к общим игровым интерфейсам.
+## Этап 6. 2D и 3D feature coverage
 
-### Задачи
+**Приоритет:** P1 для полного 2D; P2 для 3D.
 
-4.1. [~] Реализовать Browser Input backend на DOM events с переводом keyboard/pointer событий в существующие Input интерфейсы и Action Map. **Проверена только доставка DOM-событий в тестовые C# методы BrowserProbe**; интеграция с существующими Input interfaces и Action Map не начата.
+- [~] Базовый texture/atlas/camera/draw path подтверждён на BomberMan. Это не доказывает полную интеграцию всех стандартных ECS render systems.
+- [ ] Проверить `SpriteRenderSystem`, Sprite Materials, animation, Tilemap renderer и particles на WebGL.
+- [ ] Проверить UI renderer и 2D lighting/normal mapping после закрытия UI этапа.
+- [ ] Определить Browser support matrix для render targets, depth, texture formats и shader features.
+- [ ] Проверить базовый 3D путь: mesh, depth, camera, material, texture sampling и glTF; не начинать PBR parity до подтверждения базового mesh path.
 
-4.2. Обеспечить корректную обработку focus/blur, отпускания удерживаемых клавиш при потере фокуса, pointer coordinates, resize и DPI.
+**Критерий:** заявленный набор 2D функций работает на общих игровых API; 3D поддерживается только в явно подтверждённом объёме.
 
-4.3. Определить поддержку Pointer Lock, Gamepad, touch и IME. Реализовывать их по отдельным подтверждённым сценариям; не заявлять поддержку до проверки.
+## Этап 7. Надёжность и распространение
 
-4.4. Реализовать Browser Audio backend поверх Web Audio API с использованием общего `IAudioDevice`/AudioManager API там, где это возможно.
+**Приоритет:** P2.
 
-4.5. Учесть autoplay policy: AudioContext может быть создан заранее, но запуск/возобновление звука должен быть связан с разрешённым пользовательским действием.
+- [ ] Проверить Chromium, Firefox и Safari на согласованной матрице ОС/устройств.
+- [ ] Проверить resize, hidden/visible lifecycle, focus loss и recovery после WebGL context loss.
+- [ ] Измерить startup time, frame time, memory, draw calls и interop overhead.
+- [ ] Проверить HTTPS hosting, MIME types, compression, caching и размещение в подкаталоге.
+- [ ] Определить diagnostics для загрузки runtime, shader compilation, Content и WebGL failures.
+- [—] WebAssembly threading/SIMD оптимизировать только после измерения реального bottleneck.
 
-4.6. Проверить остановку и освобождение аудио-ресурсов при завершении/перезагрузке игры.
+**Критерий:** имеется повторяемый Browser build/publish, диагностируемый запуск и документированная browser support matrix.
 
-**Критерий завершения:** типовая игра использует общие Input и Audio API без прямых DOM/Web Audio вызовов в игровых системах.
+## 5. Связь с другими планами
 
-## Этап 5. Интеграция с BuildTools и игровыми проектами
+- [ROADMAP NET](ROADMAP_NET.md) описывает Browser Client → Server транспорт, protocol lifecycle и multiplayer. Browser networking не должен встраиваться в Browser Host как игровое правило.
+- [ROADMAP SYSTEMS](ROADMAP_SYSTEMS.md) описывает общий Engine.UI lifecycle, Input, Animation и 2D system integration. Здесь остаются только Browser-specific backend и hosting tasks.
 
-**Цель:** превратить Browser из экспериментального Host в доступную целевую платформу сборки.
+## 6. Что не входит в обязательный первый Browser baseline
 
-### Задачи
+- Полная функциональная паритетность с Desktop OpenGL.
+- WebGPU backend.
+- Обязательное многопоточное выполнение Jobs/Simulation.
+- Полный 3D/PBR workflow.
+- Полный набор Gamepad, Touch, IME и Pointer Lock до появления подтверждённого сценария.
+- Автоматическая публикация Dedicated Server как части статического Browser пакета. Сервер размещается отдельно.
 
-5.1. Проанализировать текущий BuildTools и project manifest: определить, как задаются target platform, host/backend dependencies, assets и publish options.
+## 7. Правила выполнения ROADMAP WEB
 
-5.2. Добавить Browser как target build/publish configuration, не меняя существующий desktop workflow.
+- Перед каждой задачей проверять актуальные реализации Browser Host, WebGL, Input, BuildTools и соответствующих общих API.
+- Не возвращаться к закрытым BrowserProbe этапам без конкретного воспроизводимого блокера.
+- Одна задача должна закрывать узкий вертикальный сценарий и его критерии, а не переписывать весь Browser stack.
+- Проверять Browser-specific behavior в настоящем браузере; desktop unit tests сами по себе не доказывают WASM совместимость.
+- Не считать BomberMan обязательным архитектурным шаблоном. Использовать его как проверку того, что общие Engine API пригодны для реальной игры.
+- Не изменять игровую логику BomberMan в рамках задач этого roadmap; новые engine improvements подтверждать отдельным минимальным integration sample или новым использованием на будущем проекте.
+- После каждого изменения Browser сохранять работоспособность Desktop workflow.
 
-5.3. Определить проектную композицию для общей игры и платформенных Host-ов. Игровая логика должна собираться в общий проект/assembly; desktop и browser launch/publish composition должны подключать соответствующие реализации.
-
-5.4. Устранить попадание native desktop backend-ов и несовместимых native зависимостей в browser dependency graph. Не требовать от разработчика вручную удалять зависимости проекта при каждом переключении target; определить управляемую модель условных ссылок/платформенных entry projects и проверить её на существующих проектах.
-
-5.5. Настроить publish output: HTML entry page, JS host/modules, WASM runtime, managed assemblies, engine/game assets и manifest. Поддержать base path для размещения в подкаталоге.
-
-5.6. Добавить диагностические сообщения для отсутствующего SDK/workload, несовместимого target dependency, неподдерживаемой платформенной возможности и ошибок публикации.
-
-5.7. Обновить создание проекта и шаблоны так, чтобы Browser target можно было добавить существующему проекту без пересоздания GameMain и игровых систем. Сохранить существующий Empty/ECS проектный выбор; Browser — платформенная цель, а не новый тип игровой архитектуры.
-
-5.8. Проверить desktop Build/Publish после изменений и подтвердить, что существующие проекты не требуют ручной миграции игровых классов.
-
-**Критерий завершения:** разработчик выбирает Browser target в поддерживаемом workflow BuildTools и получает запускаемый web-пакет из обычного игрового проекта; desktop build продолжает работать.
-
-## Этап 6. Интеграция 2D и базового 3D
-
-**Цель:** постепенно подключить реальные подсистемы рендеринга к WebGL2.
-
-### Задачи
-
-6.1. Перенести и проверить базовые 2D операции: texture, sprite batch, camera, blending, scissor/viewport и render targets.
-
-6.2. Подключить существующие 2D render systems и shader variants к WebGL backend без дублирования игровой логики.
-
-6.3. Проверить Tilemap и Particle rendering, затем Normal Mapping и Lighting 2D. Отдельно учитывать ограничения render targets, texture formats и shader features.
-
-6.4. Проверить 3D базовый путь: mesh buffers, depth buffer, camera, material, texture sampling и shader variants.
-
-6.5. Подключать PBR, glTF и расширенные 3D features после подтверждения базового 3D пути на WebGL2.
-
-6.6. Составить таблицу поддержки Graphics features для Desktop OpenGL и Browser WebGL2. Различия должны быть видны разработчику через capabilities и diagnostics.
-
-**Критерий завершения:** выбранные 2D и базовые 3D сценарии работают в браузере на общих игровых API. Полная паритетность с desktop OpenGL не предполагается без отдельной оценки каждой возможности.
-
-## Этап 7. Надёжность, производительность и распространение
-
-**Цель:** подготовить browser target к реальному использованию.
-
-### Задачи
-
-7.1. Проверить браузеры и устройства в согласованной матрице поддержки. Начальный набор — актуальные стабильные Chromium, Firefox и Safari на desktop; мобильные браузеры добавлять после отдельной проверки производительности и input.
-
-7.2. Проверить загрузку и кеширование опубликованных файлов, MIME types для WASM, compression, HTTPS и корректность размещения в подкаталоге.
-
-7.3. Измерить startup time, размер publish output, frame time, draw calls, JS interop overhead и memory usage на типовом 2D проекте.
-
-7.4. Проверить устойчивость при изменении размера окна, скрытии вкладки, потере/восстановлении WebGL context и сетевых ошибках загрузки.
-
-7.5. Определить browser diagnostics: startup failures, shader compilation errors, unsupported capabilities, content loading errors и WebGL context loss.
-
-7.6. Оценить SIMD и WebAssembly threading отдельно. Включать threading только при подтверждённой пользе и документированных требованиях к COOP/COEP/SharedArrayBuffer.
-
-7.7. Обновить документацию: создание/переключение Browser target, локальный запуск, publish, static hosting, поддерживаемые возможности и ограничения.
-
-**Критерий завершения:** браузерная платформа имеет подтверждённую матрицу поддержки, воспроизводимый Build/Publish workflow и проверенный пример игры.
-
----
-
-## 6. Первый вертикальный прототип
-
-Первый прототип намеренно ограничен. Его задача — проверить архитектурный путь, а не реализовать весь движок. **Текущий BrowserProbe подтвердил часть вертикального прототипа:** он подключает сборки VibeEngine2, запускает `EngineRuntime` и `EngineGame` через Browser Host, а настоящий `GameLoop` получает кадры от `requestAnimationFrame`. Однако игровой рендеринг ещё не проходит через общие Graphics-контракты или Render Graph; WebGL2 triangle draw остаётся отдельным JavaScript probe.
-
-**Включает:**
-- текущую игровую логику на C# и минимальную общую библиотеку;
-- Browser Host;
-- .NET WebAssembly runtime;
-- HTML Canvas и WebGL2;
-- browser-driven frame loop через `requestAnimationFrame` и Browser Host;
-- минимальный WebGL2 graphics device, подключённый к общему `IGraphicsDevice`;
-- очистку Canvas и вывод простого примитива;
-- статическую публикацию и запуск через локальный HTTP server.
-
-**Не включает:**
-- полный 2D/3D рендеринг;
-- Editor в браузере;
-- WebGPU;
-- многопоточность;
-- streaming assets;
-- полноценный аудио backend;
-- touch/gamepad/Pointer Lock;
-- восстановление WebGL context;
-- поддержку всех браузеров и мобильных устройств.
-
-Прототип должен использовать ту же модель игрового класса, что и desktop. Если для запуска требуется отдельный browser-only игровой класс или переписывание GameMain, это считается архитектурным сигналом о неправильной границе Host/Runtime.
-
-## 7. Критерии готовности Browser Platform
-
-Browser target можно считать поддерживаемой платформой только при выполнении всех условий:
-
-1. Обычный проект VibeEngine2 собирается для Browser через согласованный Build/Publish workflow.
-2. Игровой код, ECS, игровые системы и GameMain не требуют browser-specific реализации.
-3. Browser Host использует общий Runtime и управляет жизненным циклом через браузерный frame scheduler.
-4. WebGL2 backend реализует согласованный набор общих Graphics контрактов и Render Graph.
-5. Ресурсы загружаются из опубликованного web-пакета.
-6. Input и Audio подключены через общие интерфейсы в заявленном объёме.
-7. Desktop build и запуск не регрессировали.
-8. Опубликованный пакет запускается через обычный static web hosting.
-9. Документирована фактическая матрица браузеров, возможностей и ограничений.
-
-## 8. Не входит в текущую цель
-
-- Замена или удаление desktop backend-ов.
-- Переписывание Engine.Core/Runtime на JavaScript.
-- Создание отдельной browser-версии игровых проектов.
-- Перенос Editor в браузер.
-- Обязательная миграция всего решения на .NET 10+ до подтверждения необходимости.
-- WebGPU как обязательный первый backend.
-- Полный parity с OpenGL desktop по всем состояниям и расширениям.
-- Обязательное включение browser threading в первую версию.
-
-## 9. Технологические источники
-
-Источники использованы для предварительного выбора направления; конкретная конфигурация должна быть перепроверена на SDK и браузерах, используемых при реализации.
-
-- [Microsoft Learn — JavaScript [JSImport]/[JSExport] interop in .NET WebAssembly](https://learn.microsoft.com/en-us/aspnet/core/client-side/dotnet-interop)
-- [Microsoft Learn — WebAssembly Browser App project](https://learn.microsoft.com/en-us/aspnet/core/client-side/dotnet-interop/wasm-browser-app)
-- [MDN — WebGL2RenderingContext](https://developer.mozilla.org/en-US/docs/Web/API/WebGL2RenderingContext)
-- [.NET Runtime — WebAssembly features and limitations](https://github.com/dotnet/runtime/blob/main/src/mono/wasm/features.md)
-
----
-
-## 10. Правила ведения этого roadmap
-
-- Этот документ описывает только браузерную платформу. Он не заменяет и не редактирует основной `docs/ROADMAP.md`.
-- Этапы выполняются последовательно, если отдельное архитектурное решение не обоснует изменение порядка.
-- Перед каждой реализационной задачей проверяется актуальный код и зависимости на текущем `master`.
-- Этап 0 закрыт по зафиксированным результатам BrowserProbe. Не возвращаться к нему для общего перебора систем; точечные несовместимости устранять в рамках этапа, где они проявились.
-- Одна задача за один согласованный шаг. Следующий шаг не должен повторять уже выполненные проверки.
-- Сначала минимальный вертикальный прототип, затем расширение backend-ов и интеграция с BuildTools.
-- Любая новая зависимость, framework migration или изменение общих API должны иметь обоснование и оценку влияния на desktop.
-- Статус «Проверено» присваивается только после выполнения критериев на реальном browser runtime; успешная компиляция сама по себе недостаточна.
-- Тесты должны быть соразмерны риску и текущей задаче; не создавать параллельные тестовые наборы без отдельной ценности.

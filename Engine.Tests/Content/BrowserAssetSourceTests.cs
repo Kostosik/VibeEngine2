@@ -91,6 +91,51 @@ public sealed class BrowserAssetSourceTests
         Assert.Throws<InvalidOperationException>(() => reopened.Load(Path));
     }
 
+    [Fact]
+    public async Task TimeoutWhileReadingBody_DoesNotRetainBytesAndCanBeRetried()
+    {
+        var attempt = 0;
+        var blocking = new BlockingContent();
+        using var client = CreateClient((_, _) => Task.FromResult(++attempt == 1
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = blocking }
+            : Response(Payload)));
+        client.Timeout = TimeSpan.FromMilliseconds(500);
+        await using var source = await BrowserAssetSource.OpenAsync(client, BaseUri);
+
+        using var fallback = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var load = source.PreloadAsync([Path], fallback.Token).AsTask();
+        await blocking.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => load);
+        Assert.False(fallback.IsCancellationRequested);
+        Assert.Throws<InvalidOperationException>(() => source.Load(Path));
+
+        await source.PreloadAsync([Path]);
+        Assert.Equal(Payload, source.Load(Path).ToArray());
+    }
+
+    private sealed class BlockingContent : HttpContent
+    {
+        public TaskCompletionSource Started { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override Task SerializeToStreamAsync(
+            Stream stream, TransportContext? context) =>
+            SerializeToStreamAsync(stream, context, CancellationToken.None);
+
+        protected override async Task SerializeToStreamAsync(
+            Stream stream, TransportContext? context, CancellationToken cancellationToken)
+        {
+            Started.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
     private static HttpClient CreateClient(
         Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> load)
     {

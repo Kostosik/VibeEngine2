@@ -187,8 +187,10 @@ public sealed class BrowserAssetSource :
         Uri uri,
         CancellationToken cancellationToken)
     {
+        // The source returns complete byte buffers, not streams. Keep the
+        // client's timeout and cancellation active while receiving the body.
         using var response = await client.GetAsync(
-            uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            uri, HttpCompletionOption.ResponseContentRead, cancellationToken);
 
         if (response.StatusCode == HttpStatusCode.NotFound)
             throw new FileNotFoundException($"Asset '{uri}' was not found.", uri.ToString());

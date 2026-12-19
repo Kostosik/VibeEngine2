@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Engine.Content.Assets;
 
 namespace BuildTools.Core.Runtime;
@@ -28,8 +29,9 @@ public static class BrowserAssetPublisher
         if (IsInside(source, site) || IsInside(site, source))
             throw new ArgumentException("Assets source and published site must not overlap.");
 
-        RejectReparsePoint(source);
-        RejectReparsePoint(site);
+        // A link in an ancestor can hide a physical source/output overlap.
+        RejectReparsePointsInDirectoryChain(source);
+        RejectReparsePointsInDirectoryChain(site);
 
         var destination = Path.Combine(site, AssetCatalogManifest.AssetsDirectoryName);
         var manifest = Path.Combine(site, AssetCatalogManifest.FileName);
@@ -46,11 +48,10 @@ public static class BrowserAssetPublisher
         var stagedManifest = Path.Combine(staging, "new-catalog.json");
         var backupAssets = Path.Combine(staging, "previous-assets");
         var backupManifest = Path.Combine(staging, "previous-catalog.json");
-        Directory.CreateDirectory(stagedAssets);
-
         var preserveStaging = false;
         try
         {
+            Directory.CreateDirectory(stagedAssets);
             var entries = new List<AssetCatalogEntry>();
 
             foreach (var file in EnumerateFiles(source, cancellationToken))
@@ -122,7 +123,23 @@ public static class BrowserAssetPublisher
         finally
         {
             if (!preserveStaging)
+                TryDeleteStagingDirectory(staging);
+        }
+    }
+
+    private static void TryDeleteStagingDirectory(string staging)
+    {
+        try
+        {
+            if (Directory.Exists(staging))
                 Directory.Delete(staging, recursive: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Cleanup must not mask the publish/rollback result.
+            Trace.TraceWarning(
+                "Browser asset staging cleanup failed for '{0}': {1}",
+                staging, exception.Message);
         }
     }
 
@@ -148,6 +165,12 @@ public static class BrowserAssetPublisher
                 yield return entry;
             }
         }
+    }
+
+    private static void RejectReparsePointsInDirectoryChain(string directory)
+    {
+        for (DirectoryInfo? current = new(directory); current is not null; current = current.Parent)
+            RejectReparsePoint(current.FullName);
     }
 
     private static void RejectReparsePoint(string path)

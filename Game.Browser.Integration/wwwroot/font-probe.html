@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>VibeEngine2 — Font rasterization probe</title>
+    <script type="module" src="./font-probe.js"></script>
+</head>
+<body>
+    <h1>WebAssembly font rasterization probe</h1>
+    <p>Select a TrueType font with Latin and Cyrillic glyphs, such as
+        Game.Sandbox/Assets/Fonts/ARIAL.TTF.</p>
+    <label for="font">Font file</label>
+    <input id="font" type="file" accept=".ttf,.otf">
+    <button id="run" type="button">Run probe</button>
+    <pre id="result" role="status">Not run</pre>
+</body>
+</html>

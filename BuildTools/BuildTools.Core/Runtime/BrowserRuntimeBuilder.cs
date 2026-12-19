@@ -16,6 +16,8 @@ public static class BrowserRuntimeBuilder
         "_framework/dotnet.native.wasm",
 
         "_framework/Engine.Core.dll",
+        "_framework/Engine.Content.dll",
+        "_framework/Engine.Content.Browser.dll",
         "_framework/Engine.Camera.dll",
         "_framework/Engine.Graphics.dll",
         "_framework/Engine.Graphics2D.dll",

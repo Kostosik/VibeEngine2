@@ -12,18 +12,22 @@ static async Task<int> RunAsync(string[] arguments)
         return 0;
     }
 
-    if (!string.Equals(
-            arguments[0],
-            "runtime",
-            StringComparison.OrdinalIgnoreCase))
-    {
-        PrintUsage();
-        return 2;
-    }
-
     try
     {
-        return await RunRuntimeCommandAsync(arguments);
+        if (string.Equals(arguments[0], "runtime", StringComparison.OrdinalIgnoreCase))
+            return await RunRuntimeCommandAsync(arguments);
+
+        if (arguments.Length == 4 &&
+            string.Equals(arguments[0], "assets", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(arguments[1], "publish-browser", StringComparison.OrdinalIgnoreCase))
+        {
+            await BrowserAssetPublisher.PublishAsync(arguments[2], arguments[3]);
+            Console.WriteLine("Browser assets published.");
+            return 0;
+        }
+
+        PrintUsage();
+        return 2;
     }
     catch (Exception exception)
     {
@@ -199,6 +203,7 @@ static void PrintUsage()
           runtime build <sourceRoot> <outputDirectory> [Debug|Release]
           runtime build-browser <sourceRoot> <outputDirectory> [Debug|Release]
           runtime verify-browser <runtimeDirectory>
+          assets publish-browser <assetsDirectory> <wwwrootDirectory>
 
 
         Examples:

@@ -247,6 +247,7 @@ public sealed class ProjectCreationServiceTests
         Assert.True(File.Exists(Path.Combine(projectDirectory, "Engine", "Engine.Core.dll")));
         Assert.True(File.Exists(Path.Combine(projectDirectory, "Engine", "Engine.Hosting.Browser.dll")));
         Assert.True(File.Exists(Path.Combine(projectDirectory, "Engine", "Engine.Graphics.WebGL.dll")));
+        Assert.True(File.Exists(Path.Combine(projectDirectory, "Engine", "Engine.Content.Browser.dll")));
 
         Assert.True(File.Exists(Path.Combine(projectDirectory, "wwwroot", "index.html")));
         Assert.True(File.Exists(Path.Combine(projectDirectory, "wwwroot", "main.js")));
@@ -340,6 +341,8 @@ public sealed class ProjectCreationServiceTests
         var assemblyNames = new[]
         {
         "Engine.Core.dll",
+        "Engine.Content.dll",
+        "Engine.Content.Browser.dll",
         "Engine.Camera.dll",
         "Engine.Graphics.dll",
         "Engine.Graphics2D.dll",

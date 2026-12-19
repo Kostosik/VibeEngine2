@@ -23,6 +23,9 @@ public sealed class NetworkPeer
     // A reserved identity is not visible as an active client until admitted.
     internal NetworkClientId ReservedClientId { get; set; }
 
+    // Needed only while the server is awaiting the admission acknowledgment.
+    internal ProtocolMessage.ClientHello? PendingHello { get; set; }
+
     public NetworkClientId ClientId =>
         State == NetworkPeerState.Admitted
             ? ReservedClientId

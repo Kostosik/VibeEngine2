@@ -34,4 +34,21 @@ public sealed class NetworkPeer
     public NetworkAdmissionReason? AdmissionReason { get; internal set; }
 
     public NetworkPeerCloseReason? CloseReason { get; internal set; }
+
+    // The reason reported by the remote peer is informational, not authoritative.
+    public NetworkPeerCloseReason? RemoteCloseReason { get; internal set; }
+
+    internal TimeSpan HandshakeStartedAt { get; set; }
+
+    internal TimeSpan CloseStartedAt { get; set; }
+
+    internal bool AwaitingCloseAck { get; set; }
+
+    internal TimeSpan LastHeartbeatConfirmedAt { get; set; }
+
+    internal TimeSpan LastPingAttemptAt { get; set; }
+
+    internal ulong OutstandingPing { get; set; }
+
+    internal ulong NextPingSequence { get; set; } = 1;
 }

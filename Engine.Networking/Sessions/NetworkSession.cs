@@ -1,4 +1,5 @@
-﻿using Engine.Networking.Connections;
+﻿using Engine.Core.Time;
+using Engine.Networking.Connections;
 using Engine.Networking.Packets;
 using Engine.Networking.Protocol;
 using Engine.Networking.Transport;
@@ -32,9 +33,18 @@ public sealed class NetworkSession :
     public NetworkSession(
         INetworkTransport transport,
         NetworkProtocolOptions protocolOptions)
+        : this(transport, protocolOptions, new StopwatchClock())
+    {
+    }
+
+    internal NetworkSession(
+        INetworkTransport transport,
+        NetworkProtocolOptions protocolOptions,
+        IClock clock)
         : this(transport)
     {
         ArgumentNullException.ThrowIfNull(protocolOptions);
+        ArgumentNullException.ThrowIfNull(clock);
 
         if ((_transport.Capabilities & NetworkTransportCapabilities.Reliable) == 0)
         {
@@ -46,7 +56,8 @@ public sealed class NetworkSession :
         Protocol = new NetworkPeerProtocol(
             protocolOptions,
             SendControl,
-            id => DisconnectCore(id, NetworkPeerCloseReason.LocalDisconnect));
+            id => DisconnectCore(id, NetworkPeerCloseReason.LocalDisconnect),
+            clock);
     }
 
     /// <summary>
@@ -96,6 +107,7 @@ public sealed class NetworkSession :
         }
 
         _transport.Start(listenEndpoint);
+        Protocol?.Start();
 
         _listenEndpoint = listenEndpoint;
         _started = true;
@@ -162,9 +174,22 @@ public sealed class NetworkSession :
         return connection;
     }
 
-    public bool Disconnect(
-        ConnectionId connection) =>
-        DisconnectCore(connection, NetworkPeerCloseReason.LocalDisconnect);
+    /// <summary>
+    /// Requests graceful protocol disconnect for an established peer. Raw or
+    /// still-connecting connections are disconnected immediately.
+    /// </summary>
+    public bool Disconnect(ConnectionId connection)
+    {
+        EnsureStarted();
+
+        if (Protocol is { } protocol &&
+            protocol.TryGetPeer(connection, out _))
+        {
+            return protocol.RequestDisconnect(connection);
+        }
+
+        return DisconnectCore(connection, NetworkPeerCloseReason.LocalDisconnect);
+    }
 
     private bool DisconnectCore(
         ConnectionId connection,
@@ -440,7 +465,13 @@ public sealed class NetworkSession :
             }
         }
 
-        // 4. Packets.
+        // 4. Protocol deadlines. A late packet cannot revive an expired peer.
+        if (_started)
+        {
+            Protocol?.Update();
+        }
+
+        // 5. Packets.
         while (_started && _transport.TryReceive(
                    out var connectionId,
                    out var packet))
@@ -633,6 +664,7 @@ public sealed class NetworkSession :
             _listenEndpoint = null;
             _started = false;
             _stopping = false;
+            Protocol?.Stop();
         }
 
         if (errors is { Count: 1 })

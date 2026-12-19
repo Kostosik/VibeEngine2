@@ -1,3 +1,4 @@
+using Engine.Core.Time;
 using Engine.Networking.Connections;
 using Engine.Networking.Packets;
 
@@ -13,6 +14,8 @@ public sealed class NetworkPeerProtocol
     private readonly ReadOnlyMemory<byte> _admissionData;
     private readonly Func<ConnectionId, NetworkPacket, bool> _sendControl;
     private readonly Action<ConnectionId> _disconnectTransport;
+    private readonly IClock _clock;
+    private readonly List<NetworkPeer> _pollingPeers = new();
 
     private readonly Dictionary<ConnectionId, NetworkPeer> _peers = new();
     private readonly Dictionary<NetworkClientId, NetworkPeer> _admitted = new();
@@ -23,7 +26,8 @@ public sealed class NetworkPeerProtocol
     internal NetworkPeerProtocol(
         NetworkProtocolOptions options,
         Func<ConnectionId, NetworkPacket, bool> sendControl,
-        Action<ConnectionId> disconnectTransport)
+        Action<ConnectionId> disconnectTransport,
+        IClock? clock = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(sendControl);
@@ -35,6 +39,69 @@ public sealed class NetworkPeerProtocol
         _admissionData = options.AdmissionData.ToArray();
         _sendControl = sendControl;
         _disconnectTransport = disconnectTransport;
+        _clock = clock ?? new StopwatchClock();
+    }
+
+    internal void Start() => _clock.Start();
+
+    internal void Stop() => _clock.Stop();
+
+    // Deadlines are checked in the session pump, before incoming packets.
+    // The snapshot allows callbacks to disconnect peers or stop the session.
+    internal void Update()
+    {
+        _pollingPeers.AddRange(_peers.Values);
+
+        try
+        {
+            foreach (var peer in _pollingPeers)
+            {
+                if (!IsTracked(peer))
+                {
+                    continue;
+                }
+
+                var now = _clock.Elapsed;
+
+                switch (peer.State)
+                {
+                    case NetworkPeerState.Negotiating:
+                    case NetworkPeerState.AwaitingConfirmation:
+                        if (now - peer.HandshakeStartedAt >= _options.HandshakeTimeout)
+                        {
+                            Abort(peer, NetworkPeerCloseReason.HandshakeTimeout);
+                        }
+                        break;
+
+                    case NetworkPeerState.Admitted:
+                        UpdateHeartbeat(peer, now);
+                        break;
+
+                    case NetworkPeerState.Closing:
+                        if (now - peer.CloseStartedAt >= _options.GracefulCloseTimeout)
+                        {
+                            DisconnectAndFinish(peer);
+                        }
+                        break;
+                }
+            }
+        }
+        finally
+        {
+            _pollingPeers.Clear();
+        }
+    }
+
+    internal bool RequestDisconnect(ConnectionId connection)
+    {
+        if (!_peers.TryGetValue(connection, out var peer) ||
+            peer.State is NetworkPeerState.Closing or NetworkPeerState.Closed)
+        {
+            return false;
+        }
+
+        BeginGracefulClose(peer, NetworkPeerCloseReason.LocalDisconnect);
+        return true;
     }
 
     public NetworkProtocolRole Role => _options.Role;
@@ -115,7 +182,16 @@ public sealed class NetworkPeerProtocol
             return;
         }
 
-        var peer = new NetworkPeer(connection);
+        // Direct controller tests may establish peers without starting a session.
+        if (!_clock.IsRunning)
+        {
+            _clock.Start();
+        }
+
+        var peer = new NetworkPeer(connection)
+        {
+            HandshakeStartedAt = _clock.Elapsed
+        };
         _peers.Add(connection.Id, peer);
 
         if (Role == NetworkProtocolRole.Client &&
@@ -161,13 +237,15 @@ public sealed class NetworkPeerProtocol
 
         if (peer.State == NetworkPeerState.Closing)
         {
-            // Only the rejecting server closes the transport after it knows
-            // the client received the rejection.
-            if (Role == NetworkProtocolRole.Server &&
-                message is ProtocolMessage.CloseAck &&
-                peer.CloseReason == NetworkPeerCloseReason.AdmissionRejected)
+            if (message is ProtocolMessage.CloseAck && peer.AwaitingCloseAck)
             {
                 DisconnectAndFinish(peer);
+            }
+            else if (message is ProtocolMessage.Close close)
+            {
+                // Simultaneous close: acknowledge the remote close without
+                // changing the first local reason or extending the deadline.
+                HandleClose(peer, close);
             }
 
             return true;
@@ -193,6 +271,26 @@ public sealed class NetworkPeerProtocol
             case ProtocolMessage.AdmissionRejected rejected
                 when Role == NetworkProtocolRole.Client:
                 HandleRejected(peer, rejected.Reason);
+                break;
+
+            case ProtocolMessage.Ping ping
+                when peer.State == NetworkPeerState.Admitted:
+                // Failed response sends cannot refresh the remote heartbeat.
+                Send(peer, new ProtocolMessage.Pong(ping.Sequence));
+                break;
+
+            case ProtocolMessage.Pong pong
+                when peer.State == NetworkPeerState.Admitted:
+                if (peer.OutstandingPing == pong.Sequence)
+                {
+                    peer.OutstandingPing = 0;
+                    peer.LastHeartbeatConfirmedAt = _clock.Elapsed;
+                    peer.LastPingAttemptAt = peer.LastHeartbeatConfirmedAt;
+                }
+                break;
+
+            case ProtocolMessage.Close close:
+                HandleClose(peer, close);
                 break;
 
             default:
@@ -299,6 +397,12 @@ public sealed class NetworkPeerProtocol
             return;
         }
 
+        if (_clock.Elapsed - peer.HandshakeStartedAt >= _options.HandshakeTimeout)
+        {
+            Abort(peer, NetworkPeerCloseReason.HandshakeTimeout);
+            return;
+        }
+
         if (!result.IsAccepted)
         {
             Reject(peer, result.Reason);
@@ -389,9 +493,66 @@ public sealed class NetworkPeerProtocol
 
         peer.PendingHello = null;
         peer.AdmissionReason = NetworkAdmissionReason.None;
+        peer.LastHeartbeatConfirmedAt = _clock.Elapsed;
+        peer.LastPingAttemptAt = peer.LastHeartbeatConfirmedAt;
         peer.State = NetworkPeerState.Admitted;
 
         PeerAdmitted?.Invoke(peer);
+    }
+
+    private void UpdateHeartbeat(NetworkPeer peer, TimeSpan now)
+    {
+        // Only a matching response to our current Ping proves protocol liveness.
+        // An unsent Ping also cannot postpone this deadline.
+        if (now - peer.LastHeartbeatConfirmedAt >= _options.HeartbeatTimeout)
+        {
+            Abort(peer, NetworkPeerCloseReason.HeartbeatTimeout);
+            return;
+        }
+
+        if (peer.OutstandingPing != 0 ||
+            now - peer.LastPingAttemptAt < _options.HeartbeatInterval)
+        {
+            return;
+        }
+
+        peer.LastPingAttemptAt = now;
+        var sequence = peer.NextPingSequence;
+
+        if (Send(peer, new ProtocolMessage.Ping(sequence)))
+        {
+            peer.OutstandingPing = sequence;
+            peer.NextPingSequence = unchecked(sequence + 1);
+            if (peer.NextPingSequence == 0)
+            {
+                peer.NextPingSequence = 1;
+            }
+        }
+    }
+
+    private void BeginGracefulClose(
+        NetworkPeer peer,
+        NetworkPeerCloseReason reason)
+    {
+        var formerId = BeginClosing(peer, reason);
+        peer.AwaitingCloseAck = true;
+        SendClosingControl(peer, new ProtocolMessage.Close(reason), formerId);
+    }
+
+    private void HandleClose(NetworkPeer peer, ProtocolMessage.Close close)
+    {
+        peer.RemoteCloseReason ??= close.Reason;
+        var alreadyClosing = peer.State == NetworkPeerState.Closing;
+        var formerId = BeginClosing(peer, NetworkPeerCloseReason.RemoteDisconnect);
+
+        if (!alreadyClosing)
+        {
+            peer.AwaitingCloseAck = false;
+        }
+
+        // The initiator closes after receiving the acknowledgment. Closing
+        // here would drop queued acknowledgments on e.g. LoopbackTransport.
+        SendClosingControl(peer, new ProtocolMessage.CloseAck(), formerId);
     }
 
     private NetworkAdmissionReason CheckCompatibility(
@@ -437,22 +598,13 @@ public sealed class NetworkPeerProtocol
     {
         peer.AdmissionReason = reason;
         var formerId = BeginClosing(peer, NetworkPeerCloseReason.AdmissionRejected);
+        peer.AwaitingCloseAck = true;
 
-        var sent = false;
-
-        try
-        {
-            sent = Send(peer, new ProtocolMessage.AdmissionRejected(reason));
-            RaiseLeft(peer, formerId);
-            PeerRejected?.Invoke(peer, reason);
-        }
-        finally
-        {
-            if (!sent)
-            {
-                DisconnectAndFinish(peer);
-            }
-        }
+        SendClosingControl(
+            peer,
+            new ProtocolMessage.AdmissionRejected(reason),
+            formerId,
+            reason);
     }
 
     private void HandleRejected(
@@ -462,18 +614,48 @@ public sealed class NetworkPeerProtocol
         peer.AdmissionReason = reason;
         var formerId = BeginClosing(peer, NetworkPeerCloseReason.AdmissionRejected);
 
+        SendClosingControl(
+            peer,
+            new ProtocolMessage.CloseAck(),
+            formerId,
+            reason);
+    }
+
+    private void SendClosingControl(
+        NetworkPeer peer,
+        ProtocolMessage message,
+        NetworkClientId formerId,
+        NetworkAdmissionReason? rejection = null)
+    {
         var sent = false;
 
         try
         {
-            sent = Send(peer, new ProtocolMessage.CloseAck());
-            RaiseLeft(peer, formerId);
-            PeerRejected?.Invoke(peer, reason);
+            try
+            {
+                sent = Send(peer, message);
+            }
+            finally
+            {
+                // Revocation has already happened. Notify consumers even when
+                // the transport fails unexpectedly while sending the close.
+                try
+                {
+                    RaiseLeft(peer, formerId);
+                }
+                finally
+                {
+                    if (rejection is { } reason)
+                    {
+                        PeerRejected?.Invoke(peer, reason);
+                    }
+                }
+            }
         }
         finally
         {
-            // Closing immediately after successfully sending the acknowledgment
-            // would allow transports such as Loopback to discard it.
+            // A successful send awaits acknowledgment or the close deadline;
+            // a failed send cannot complete an orderly close.
             if (!sent)
             {
                 DisconnectAndFinish(peer);
@@ -520,6 +702,9 @@ public sealed class NetworkPeerProtocol
 
         peer.ReservedClientId = NetworkClientId.Invalid;
         peer.PendingHello = null;
+        peer.OutstandingPing = 0;
+        peer.AwaitingCloseAck = false;
+        peer.CloseStartedAt = _clock.Elapsed;
         peer.CloseReason = reason;
         peer.State = NetworkPeerState.Closing;
 

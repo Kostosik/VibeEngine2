@@ -65,7 +65,9 @@ BomberMan подтверждает, что текущие сетевые transpo
 
 Это подтверждает конкретную реальную интеграцию Browser Client → WebSocket → Kestrel → DedicatedServerHost, но не завершённую multiplayer-систему Engine. Код протокола BomberMan остаётся игровым кодом и не считается готовым общим API.
 
-### 3.3. Не считать готовым
+### 3.3. Не считать готовым по исходному аудиту
+
+Это исторический снимок до NET-01; статус реализованного peer protocol указан отдельно в этапе 2.
 
 - Общий protocol handshake/admission API и выдачу server-side NetworkClientId.
 - Общий lifecycle peer/participant и привязку допущенного клиента к участнику игры и его сущностям.
@@ -92,7 +94,7 @@ BomberMan подтверждает, что текущие сетевые transpo
 ### 3.5. Текущие архитектурные ограничения
 
 - `NetworkSession.Update()` обслуживает сеть через polling.
-- `NetworkSession.Connect()` подтверждает транспортное подключение, но сам по себе не является protocol admission.
+- `NetworkSession.Connect()` начинает транспортное подключение; успешный transport result при Update не является protocol admission.
 - `NetworkConfiguration` рассчитана на известные заранее узлы; discovery и matchmaking отсутствуют.
 - `FixedNetworkAuthority` не заменяет admission, authentication и ownership validation.
 - `NetworkCommandChannel` передаёт `ICommand` batches, но не проверяет полномочия и не задаёт серверную политику применения.
@@ -138,7 +140,7 @@ BomberMan подтверждает, что текущие сетевые transpo
 
 1.5. Зафиксировать, какие гарантии предоставляет транспорт, а какие требуют прикладного ответа/подтверждения.
 
-1.6. Зафиксировать независимый от provider transport connection lifecycle: исходящий Connect начинает Connecting, подтверждение/отказ приходит асинхронно, входящее соединение считается принятым только после transport-level establishment. Состояния transport не смешивать с protocol admission и Game Session membership. См. [NETWORK_CONNECTION_LIFECYCLE.md](NETWORK_CONNECTION_LIFECYCLE.md).
+1.6. Зафиксировать независимый от provider transport connection lifecycle: исходящий Connect начинает Connecting, подтверждение/отказ приходит асинхронно, входящее соединение считается принятым только после transport-level establishment. Состояния transport не смешивать с protocol admission и Game Session membership. См. [NETWORK_CONNECTION_LIFECYCLE.md](architecture/NETWORK_CONNECTION_LIFECYCLE.md).
 
 ### Принятое решение: браузерные transport backend (17–18.12.2026)
 
@@ -193,6 +195,12 @@ Reconnect tokens, lobby, PlayerId, match snapshot DTO и правила disconne
 2.7. Проверить повторные handshake, дублированные сообщения, некорректную версию, отказ admission и потерю соединения.
 
 **Критерий завершения:** сервер может принять или отклонить peer, выдать уникальный временный NetworkClientId и гарантированно не пропускать игровые сообщения до admission.
+
+**NET-01 — реализация и проверка в ветке задачи (20.12.2026); ожидает последовательной интеграции в master.** Пункты 2.1–2.7 реализованы как опциональный protocol mode существующей NetworkSession, не как Game Session. Введены независимые состояния peer, точная проверка protocol/application identity, bounded admission data и политика допуска, временный server-issued ID (резервация до Ack, публичная выдача после локального admission), общий фильтр прикладного обмена, запуск initial replication после готовности, heartbeat, timeout и Close/CloseAck. Raw-режим сохранён.
+
+Проверено: Debian 13 / .NET 8.0.428; 155/155 тестов (Networking + NetworkLockstep — 146, включая 8 новых интеграционных проверок на UDP с reliable wrapper и WebSocket/Kestrel; Dedicated Server — 9). Код протокола проверен на SHA `52ed962550bf67de258e8999a4acc351a7ed70fd`. Тесты Dedicated Server подтверждают отсутствие регрессий headless host, но не сквозную игровую интеграцию NET-01 с ним.
+
+Контракты и способы использования зафиксированы в [Networking API](API/Networking.md) и [NETWORKING.md](architecture/NETWORKING.md). Не считать проверенными browser WASM в protocol mode, WSS/public security, потери/перегрузку внешней сети и Game Session membership/reconnect policy. Изменения не добавляют прямую зависимость Runtime от Networking; существующая транзитивная зависимость через Simulations остаётся отдельной задачей.
 
 ## Этап 3. Надёжность, ограничения и безопасность транспорта
 
@@ -426,17 +434,11 @@ Reconnect tokens, lobby, PlayerId, match snapshot DTO и правила disconne
 
 **Закрыто для localhost baseline:** транспортный WebSocket connection lifecycle, Browser WASM → Kestrel packet exchange и использование транспорта в реальном BomberMan игровом проекте. Повторно проектировать WebSocket framing, transport ownership и remote/listen endpoint separation не требуется без конкретного дефекта.
 
-### Следующий этап: Peer Protocol Lifecycle и Admission
+### NET-01: перед интеграцией
 
-Начинать с этапа 2, задачи 2.1–2.5:
+Peer Protocol Lifecycle и Admission (этап 2) реализован и проверен в feature-ветке. Перед объявлением этапа закрытым на master требуется согласованная интеграция и необходимые регрессионные проверки на интегрированном состоянии.
 
-1. Определить состояния protocol peer независимо от `NetworkConnectionState`.
-2. Спроектировать version/application handshake и результат admission.
-3. Назначать отдельный `NetworkClientId` только после допуска.
-4. До admission запретить игровые команды и replication.
-5. Предусмотреть callbacks/contracts для Game Session: принять участника, отклонить, удалить и при необходимости возобновить его участие после reconnect.
-
-Оставшиеся задачи этапа 2 — timeout, heartbeat, disconnect и отказные сценарии — должны быть частью того же lifecycle, а не набором частных обработчиков в `Program.cs`.
+Следующее направление по существующей ROADMAP — этап 3 (надёжность, ограничения и безопасность транспорта). Конкретная задача, приоритет и порядок её начала согласуются отдельно в управляющем контуре проекта. Game Session membership, ownership и восстановление участника после reconnect остаются следующими архитектурными слоями.
 
 ### Что отложено
 
@@ -445,5 +447,5 @@ Reconnect tokens, lobby, PlayerId, match snapshot DTO и правила disconne
 - **Listen Server:** остаётся обязательным end-to-end критерием архитектуры, но сначала нужно завершить общий Server Composition и Command Ingress.
 - **Delta replication, compression и interest management:** после полного snapshot lifecycle и измерений.
 
-**Критерий следующего вертикального шага:** transport-connected peer может выполнить согласованный handshake, получить или не получить admission с явной причиной, получить уникальный NetworkClientId, а server-side игровые handlers не принимают его игровые пакеты до admission.
+**Критерий ближайшей интеграции:** сохранить подтверждённый в NET-01 peer lifecycle на актуальном master, совместимость raw-режима и независимость protocol mode от Host. Критерии этапа 3 приведены в соответствующем разделе; NET-01 сам по себе не закрывает ограничений транспорта.
 

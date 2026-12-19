@@ -19,18 +19,24 @@ public sealed class NetworkPeerProtocolIntegrationTests
         var serverEndpoint = new NetworkListenEndpoint("protocol-server", 28103);
         var clientEndpoint = new NetworkListenEndpoint("protocol-client", 28104);
 
-        using var server = new NetworkSession(new LoopbackTransport());
-        using var client = new NetworkSession(new LoopbackTransport());
-
-        var serverProtocol = Attach(server,
+        using var server = new NetworkSession(
+            new LoopbackTransport(),
             new NetworkProtocolOptions(NetworkProtocolRole.Server, Identity));
-        var clientProtocol = Attach(client,
+        using var client = new NetworkSession(
+            new LoopbackTransport(),
             new NetworkProtocolOptions(NetworkProtocolRole.Client,
                 compatible ? Identity : Identity with { ApplicationProtocolVersion = 4 }));
+
+        var serverProtocol = Assert.IsType<NetworkPeerProtocol>(server.Protocol);
+        var clientProtocol = Assert.IsType<NetworkPeerProtocol>(client.Protocol);
 
         var serverAdmissions = new List<NetworkClientId>();
         var clientAdmissions = new List<NetworkClientId>();
         var clientRejections = new List<NetworkAdmissionReason>();
+        var serverReady = 0;
+        var clientReady = 0;
+        server.ApplicationConnectionReady += _ => serverReady++;
+        client.ApplicationConnectionReady += _ => clientReady++;
 
         serverProtocol.PeerAdmitted += peer => serverAdmissions.Add(peer.ClientId);
         clientProtocol.PeerAdmitted += peer => clientAdmissions.Add(peer.ClientId);
@@ -50,6 +56,8 @@ public sealed class NetworkPeerProtocolIntegrationTests
         {
             Assert.Equal(Assert.Single(serverAdmissions), Assert.Single(clientAdmissions));
             Assert.Empty(clientRejections);
+            Assert.Equal(1, serverReady);
+            Assert.Equal(1, clientReady);
             Assert.Single(serverProtocol.Peers);
             Assert.Single(clientProtocol.Peers);
         }
@@ -57,6 +65,8 @@ public sealed class NetworkPeerProtocolIntegrationTests
         {
             Assert.Empty(serverAdmissions);
             Assert.Empty(clientAdmissions);
+            Assert.Equal(0, serverReady);
+            Assert.Equal(0, clientReady);
             Assert.Equal(NetworkAdmissionReason.ApplicationVersionMismatch,
                 Assert.Single(clientRejections));
 
@@ -65,26 +75,5 @@ public sealed class NetworkPeerProtocolIntegrationTests
             Assert.Empty(serverProtocol.Peers);
             Assert.Empty(clientProtocol.Peers);
         }
-    }
-
-    // Test-only adapter. Runtime sessions are wired to the protocol and its
-    // application admission gate in the next implementation step.
-    private static NetworkPeerProtocol Attach(
-        NetworkSession session,
-        NetworkProtocolOptions options)
-    {
-        var protocol = new NetworkPeerProtocol(
-            options,
-            session.Send,
-            id => session.Disconnect(id));
-
-        session.ConnectionAccepted += protocol.OnTransportConnected;
-        session.ConnectionConnected += protocol.OnTransportConnected;
-        session.ConnectionDisconnected += connection =>
-            protocol.OnTransportDisconnected(connection);
-        session.PacketReceived += (id, packet) =>
-            protocol.HandleControlPacket(id, packet);
-
-        return protocol;
     }
 }

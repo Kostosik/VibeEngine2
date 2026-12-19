@@ -65,6 +65,14 @@ internal static partial class BrowserInputInterop
         JSObject keyboard,
         string keyName);
 
+    [JSImport("takeCharacters", ModuleName)]
+    internal static partial string TakeCharacters(
+        JSObject keyboard);
+
+    [JSImport("takeTextKeyState", ModuleName)]
+    internal static partial int TakeTextKeyState(
+        JSObject keyboard);
+
     [JSImport("disposeKeyboard", ModuleName)]
     internal static partial void DisposeKeyboard(
         JSObject keyboard);

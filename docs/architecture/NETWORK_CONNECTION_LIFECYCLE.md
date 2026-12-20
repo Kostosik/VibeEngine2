@@ -1,7 +1,7 @@
 # Network Connection Lifecycle — архитектурный контракт
 
 **Дата:** 2026-12-17  
-**Статус:** базовый transport connection lifecycle и разделение remote endpoint / local listen endpoint реализованы в Engine.Networking; WebSocket server accept boundary и WebTransport server provider остаются предметом дальнейшей интеграции.  
+**Статус:** transport connection lifecycle, endpoint separation и WebSocket server accept boundary реализованы; NET-01 добавляет отдельный опциональный peer lifecycle. WebTransport provider остаётся будущим этапом.  
 **Область:** текущий transport connection lifecycle и требования к его использованию новыми backend.  
 **Связанные документы:** [NETWORKING.md](NETWORKING.md), [NETWORK_TRANSPORT_EVALUATION.md](NETWORK_TRANSPORT_EVALUATION.md), [ROADMAP_NET.md](../ROADMAP_NET.md).
 
@@ -56,19 +56,11 @@ Connection lifecycle не должен смешивать три разных п
 
 ### 3.2. Protocol Peer Lifecycle
 
-Отвечает за совместимость протокола, версию игры/приложения, authentication и admission.
+Отвечает за совместимость протокола, версию приложения, admission и protocol disconnect. NET-01 реализует отдельный `NetworkPeerState`: Negotiating, AwaitingConfirmation, Admitted, Closing, Closed. Это не расширение NetworkConnectionState: подключённый transport peer может ещё не пройти проверку или быть отклонён.
 
-Предлагаемые состояния верхнего протокола:
-- Negotiating;
-- Authenticating;
-- Admitted;
-- Rejected;
-- Closing;
-- Closed.
+В protocol mode до Admitted и после начала Closing NetworkSession блокирует прикладные сообщения; управляющий пакет остаётся внутренним. Результаты допуска, NetworkClientId и причины завершения доступны через `NetworkSession.Protocol`. `ApplicationConnectionReady` отделяет доступность игрового обмена от `ConnectionConnected` / `ConnectionAccepted`. Для установленного protocol peer `NetworkSession.Disconnect` инициирует graceful close; контракт `INetworkTransport.Disconnect` не изменён. Подробнее — [Networking API](../API/Networking.md#опциональный-режим-peer-protocol-net-01).
 
-Имена предварительные. Их не нужно помещать в NetworkConnectionState: подключённый transport peer может ещё не пройти проверку протокола или быть отклонён приложением.
-
-До состояния Admitted допустимы только сообщения, необходимые для protocol handshake/admission. Игровые команды и replication не должны обрабатываться до admission.
+Допуск не является встроенной криптографической аутентификацией и не означает присоединения к Game Session. Raw-режим сохраняет прежний транспортный контракт.
 
 ### 3.3. Game Session Membership
 
@@ -324,11 +316,11 @@ Packets разрешено публиковать только для зарег
 
 Этот список определяет observable contract, который должен сохраняться при изменениях и новых backend; он не предписывает дублировать тесты на каждый внутренний метод.
 
-## 11. Следующий шаг
+## 11. WebSocket baseline и дальнейшее развитие
 
 Endpoint/listener separation и общий connect-result lifecycle уже реализованы. Не требуется повторно реализовывать эти механизмы, переписывать `NetworkSession` или менять UDP handshake ради браузерных backend.
 
-Следующий вертикальный шаг — WebSocket baseline:
+Исторический WebSocket baseline (реализован):
 
 1. определить клиентский adapter на базе `ClientWebSocket`, который реализует существующий `INetworkTransport` и подключается через `NetworkEndpoint` URI;
 2. определить server accept boundary в отдельном hosting adapter (например, через Kestrel), не добавляя ASP.NET Core зависимости в базовый `Engine.Networking`;
@@ -337,7 +329,7 @@ Endpoint/listener separation и общий connect-result lifecycle уже ре�
 5. объявить только `Reliable` capability; отправка `Unreliable` через WebSocket должна отклоняться, а не скрыто преобразовываться;
 6. согласовать bounded send/receive queues, backpressure и перевод асинхронных I/O событий в polling boundary `NetworkSession.Update()`.
 
-Проверить вертикальный обмен Browser Client ↔ Dedicated Server без protocol admission, Game Session, Simulation и ECS Replication. После подтверждения WebSocket baseline отдельно вернуться к серверному WebTransport provider и полному отображению Reliable streams + Unreliable datagrams.
+Локальный Browser WebSocket transport baseline подтверждён отдельно. NET-01 затем проверил надтранспортный admission через реальные Reliable UDP и WebSocket/Kestrel; это не повторная проверка Browser WASM с новым protocol mode. Вернуться к WebTransport provider и Reliable streams + Unreliable datagrams следует при соответствующем требовании.
 
 WebSocket и WebTransport остаются альтернативными реализациями общего `INetworkTransport`, а не composite transport. Одна `NetworkSession` использует одну транспортную реализацию; мультипротокольная серверная композиция не входит в этот этап.
 

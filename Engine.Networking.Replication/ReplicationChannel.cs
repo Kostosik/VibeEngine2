@@ -86,10 +86,7 @@ public sealed class ReplicationChannel :
             new ReplicationMessageSerializer(),
             OnMessage);
 
-        session.ConnectionConnected +=
-    OnConnectionReady;
-
-        session.ConnectionAccepted +=
+        session.ApplicationConnectionReady +=
             OnConnectionReady;
     }
 
@@ -160,10 +157,7 @@ public sealed class ReplicationChannel :
             return;
         }
 
-        _session.ConnectionConnected -=
-    OnConnectionReady;
-
-        _session.ConnectionAccepted -=
+        _session.ApplicationConnectionReady -=
             OnConnectionReady;
 
         _messages.Dispose();

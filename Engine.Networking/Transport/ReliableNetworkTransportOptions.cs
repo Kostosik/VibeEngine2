@@ -29,8 +29,28 @@ public sealed class ReliableNetworkTransportOptions
     // the missing head from entering, or another peer from being delivered.
     public int MaximumReceiveQueueBytes { get; init; } = 256 * 1024;
 
+    // Initial retry delay; subsequent attempts double it up to the maximum.
+    public TimeSpan RetransmitInterval { get; init; } = TimeSpan.FromMilliseconds(100);
+
+    public TimeSpan MaximumRetransmitInterval { get; init; } = TimeSpan.FromSeconds(1);
+
+    // Retries after the initial successful send, including failed inner sends.
+    public int MaximumRetransmitAttempts { get; init; } = 8;
+
+    // Absolute pending lifetime, independently of the retry schedule.
+    public TimeSpan ReliableDeliveryTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
     internal void Validate()
     {
+        if (RetransmitInterval <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(RetransmitInterval));
+        if (MaximumRetransmitInterval < RetransmitInterval)
+            throw new ArgumentOutOfRangeException(nameof(MaximumRetransmitInterval));
+        if (MaximumRetransmitAttempts < 0)
+            throw new ArgumentOutOfRangeException(nameof(MaximumRetransmitAttempts));
+        if (ReliableDeliveryTimeout <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(ReliableDeliveryTimeout));
+
         if (MaximumConnections <= 0)
             throw new ArgumentOutOfRangeException(nameof(MaximumConnections));
         if (MaximumPayloadSizeBytes <= 0 || MaximumPayloadSizeBytes > int.MaxValue - 21)

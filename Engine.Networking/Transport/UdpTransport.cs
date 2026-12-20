@@ -359,7 +359,7 @@ public sealed class UdpTransport :
 
         try
         {
-            SendControl(
+            TrySendControl(
                 endpoint,
                 DisconnectMessage,
                 connection,

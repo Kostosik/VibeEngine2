@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using Engine.Networking.Connections;
 using Engine.Networking.Packets;
 using Engine.Networking.Transport;
+using Engine.Tests.Application;
 
 namespace Engine.Tests.Networking;
 
@@ -152,6 +153,14 @@ public sealed class ReliableNetworkTransportWindowTests
             new ReliableNetworkTransport(inner, new ReliableNetworkTransportOptions { ReorderWindowSize = -1 }));
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             new ReliableNetworkTransport(inner, new ReliableNetworkTransportOptions { ReceiveQueueCapacity = 0 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new ReliableNetworkTransport(inner, new ReliableNetworkTransportOptions { RetransmitInterval = TimeSpan.Zero }));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new ReliableNetworkTransport(inner, new ReliableNetworkTransportOptions { MaximumRetransmitInterval = TimeSpan.FromMilliseconds(1) }));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new ReliableNetworkTransport(inner, new ReliableNetworkTransportOptions { MaximumRetransmitAttempts = -1 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new ReliableNetworkTransport(inner, new ReliableNetworkTransportOptions { ReliableDeliveryTimeout = TimeSpan.Zero }));
     }
 
     [Fact]
@@ -242,6 +251,163 @@ public sealed class ReliableNetworkTransportWindowTests
         Assert.Empty(receiver.Inner.Sent);
     }
 
+    [Fact]
+    public void LostDataAndAck_RetryWithBackoff_AndDoNotDeliverTwice()
+    {
+        using var sender = new Peer(new ReliableNetworkTransportOptions
+        {
+            RetransmitInterval = TimeSpan.FromMilliseconds(100),
+            MaximumRetransmitInterval = TimeSpan.FromMilliseconds(200),
+            MaximumRetransmitAttempts = 2
+        });
+        using var receiver = new Peer();
+        Assert.True(sender.Send(1));
+
+        sender.Clock.Advance(TimeSpan.FromMilliseconds(99));
+        Assert.False(sender.Transport.TryReceive(out _, out _));
+        Assert.Single(sender.Inner.Sent);
+
+        sender.Clock.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.False(sender.Transport.TryReceive(out _, out _));
+        Assert.Equal(2, sender.Inner.Sent.Count);
+        Assert.Equal(sender.Inner.Sent[0].Payload.ToArray(), sender.Inner.Sent[1].Payload.ToArray());
+        receiver.Inject(sender.Inner.Sent[1]); // First datagram was lost.
+        Assert.Equal(1, receiver.Receive());
+
+        sender.Clock.Advance(TimeSpan.FromMilliseconds(199));
+        Assert.False(sender.Transport.TryReceive(out _, out _));
+        Assert.Equal(2, sender.Inner.Sent.Count);
+        sender.Clock.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.False(sender.Transport.TryReceive(out _, out _));
+        Assert.Equal(3, sender.Inner.Sent.Count);
+
+        receiver.Inject(sender.Inner.Sent[2]); // First ACK was lost.
+        Assert.False(receiver.Transport.TryReceive(out _, out _));
+        Assert.Equal(new ulong[] { 1, 1 }, receiver.Acknowledgements());
+
+        // Give the final retry a full ACK interval. An ACK already queued at
+        // the deadline wins over disconnect and releases the send window.
+        sender.Clock.Advance(TimeSpan.FromMilliseconds(200));
+        sender.Inject(receiver.Inner.Sent[^1]);
+        Assert.False(sender.Transport.TryReceive(out _, out _));
+        Assert.False(sender.Transport.TryReceiveDisconnect(out _));
+        Assert.Equal(3, sender.Inner.Sent.Count);
+        Assert.True(sender.Send(2));
+        Assert.Equal(2UL, Sequence(sender.Inner.Sent[^1]));
+    }
+
+    [Fact]
+    public void RejectedRetries_CountAndBackOff_ThenCloseExactlyOnceAndFreeBudget()
+    {
+        using var peer = new Peer(new ReliableNetworkTransportOptions
+        {
+            MaximumConnections = 2,
+            MaximumTotalPendingSendBytes = 22,
+            RetransmitInterval = TimeSpan.FromMilliseconds(10),
+            MaximumRetransmitInterval = TimeSpan.FromMilliseconds(20),
+            MaximumRetransmitAttempts = 2
+        });
+        var endpoint = new NetworkEndpoint("peer", 3100);
+        var other = peer.Transport.Connect(endpoint);
+        var packet = new NetworkPacket(new PacketId(42), NetworkChannel.Reliable, new byte[] { 1 });
+        Assert.True(peer.Send(1));
+        Assert.False(peer.Transport.Send(other, packet));
+        peer.Inner.AcceptSends = false;
+
+        peer.Clock.Advance(TimeSpan.FromMilliseconds(10));
+        Assert.False(peer.Transport.TryReceive(out _, out _));
+        Assert.False(peer.Transport.TryReceive(out _, out _));
+        Assert.Equal(2, peer.Inner.SendAttempts);
+
+        peer.Clock.Advance(TimeSpan.FromMilliseconds(20));
+        Assert.False(peer.Transport.TryReceive(out _, out _));
+        Assert.Equal(3, peer.Inner.SendAttempts);
+        peer.Clock.Advance(TimeSpan.FromMilliseconds(19));
+        Assert.False(peer.Transport.TryReceive(out _, out _));
+        Assert.Empty(peer.Inner.Disconnected);
+        peer.Clock.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.False(peer.Transport.TryReceive(out _, out _));
+        Assert.Equal(new[] { peer.Connection }, peer.Inner.Disconnected);
+        Assert.Equal(3, peer.Inner.SendAttempts);
+        Assert.False(peer.Send(2));
+
+        // A pending timeout notification owns its capacity slot. Duplicated
+        // inner events and late connect results must not resurrect this peer.
+        Assert.Throws<InvalidOperationException>(() => peer.Transport.Connect(endpoint));
+        peer.Inner.ConnectResults.Enqueue(new NetworkTransportConnectResult(
+            peer.Connection, NetworkTransportConnectStatus.Connected));
+        Assert.False(peer.Transport.TryReceiveConnectResult(out _));
+        peer.Inner.RemoteDisconnects.Enqueue(peer.Connection);
+        Assert.True(peer.Transport.TryReceiveDisconnect(out var disconnected));
+        Assert.Equal(peer.Connection, disconnected);
+        Assert.False(peer.Transport.TryReceiveDisconnect(out _));
+
+        peer.Inner.AcceptSends = true;
+        Assert.True(peer.Transport.Send(other, packet)); // Global pending byte budget freed.
+        peer.Reconnect();
+        Assert.False(peer.Transport.TryReceive(out _, out _));
+        Assert.False(peer.Transport.TryReceiveDisconnect(out _));
+    }
+
+    [Fact]
+    public void AbsoluteDeadline_DropsReadyAndReorderedData_WithoutClosingOtherPeer()
+    {
+        using var sender = new Peer(new ReliableNetworkTransportOptions
+        {
+            ReliableDeliveryTimeout = TimeSpan.FromMilliseconds(50),
+            MaximumRetransmitAttempts = 100,
+            MaximumTotalReorderBufferBytes = 1
+        });
+        using var receiver = new Peer();
+        var other = sender.Transport.Connect(new NetworkEndpoint("peer", 3100));
+        var frames = SendFrames(receiver, 4);
+        Assert.True(sender.Send(1));
+
+        sender.Inject(frames[0], frames[1], frames[3]);
+        Assert.Equal(1, sender.Receive()); // A ready packet and a future packet remain.
+
+        sender.Clock.Advance(TimeSpan.FromMilliseconds(50));
+        Assert.False(sender.Transport.TryReceive(out _, out _));
+        Assert.True(sender.Transport.TryReceiveDisconnect(out var disconnected));
+        Assert.Equal(sender.Connection, disconnected);
+        Assert.False(sender.Send(2));
+
+        // Timeout releases global reorder memory and preserves other peers.
+        sender.Inner.Incoming.Enqueue((other, frames[1]));
+        Assert.False(sender.Transport.TryReceive(out _, out _));
+        sender.Inner.Incoming.Enqueue((other, frames[0]));
+        Assert.True(sender.Transport.TryReceive(out var connection, out var packet));
+        Assert.Equal(other, connection);
+        Assert.Equal((byte)1, Assert.Single(packet.Payload.ToArray()));
+        Assert.True(sender.Transport.TryReceive(out connection, out packet));
+        Assert.Equal(other, connection);
+        Assert.Equal((byte)2, Assert.Single(packet.Payload.ToArray()));
+        Assert.False(sender.Transport.TryReceiveDisconnect(out _));
+    }
+
+    [Fact]
+    public void StopAndStart_ClearsUnobservedTimeoutNotifications()
+    {
+        using var peer = new Peer(new ReliableNetworkTransportOptions
+        {
+            ReliableDeliveryTimeout = TimeSpan.FromMilliseconds(10),
+            MaximumConnections = 1,
+            MaximumTotalPendingSendBytes = 22
+        });
+        Assert.True(peer.Send(1));
+        peer.Clock.Advance(TimeSpan.FromMilliseconds(10));
+        Assert.False(peer.Transport.TryReceive(out _, out _));
+        Assert.Single(peer.Inner.Disconnected);
+
+        peer.Transport.Stop();
+        Assert.False(peer.Clock.IsRunning);
+        peer.Transport.Start(null);
+        Assert.Equal(TimeSpan.Zero, peer.Clock.Elapsed);
+        peer.Reconnect();
+        Assert.True(peer.Send(1));
+        Assert.False(peer.Transport.TryReceiveDisconnect(out _));
+    }
+
     private static NetworkPacket[] SendFrames(Peer sender, int count)
     {
         for (var i = 1; i <= count; i++)
@@ -257,12 +423,13 @@ public sealed class ReliableNetworkTransportWindowTests
     private sealed class Peer : IDisposable
     {
         public ManualTransport Inner { get; } = new();
+        public TestClock Clock { get; } = new();
         public ReliableNetworkTransport Transport { get; }
         public ConnectionId Connection { get; private set; }
 
         public Peer(ReliableNetworkTransportOptions? options = null)
         {
-            Transport = new ReliableNetworkTransport(Inner, options ?? new());
+            Transport = new ReliableNetworkTransport(Inner, options ?? new(), Clock);
             Transport.Start(null);
             Reconnect();
         }
@@ -300,6 +467,11 @@ public sealed class ReliableNetworkTransportWindowTests
         public NetworkTransportCapabilities Capabilities => NetworkTransportCapabilities.Unreliable;
         public bool IsRunning { get; private set; }
         public List<NetworkPacket> Sent { get; } = new();
+        public int SendAttempts { get; private set; }
+        public bool AcceptSends { get; set; } = true;
+        public List<ConnectionId> Disconnected { get; } = new();
+        public Queue<ConnectionId> RemoteDisconnects { get; } = new();
+        public Queue<NetworkTransportConnectResult> ConnectResults { get; } = new();
         public Queue<(ConnectionId Connection, NetworkPacket Packet)> Incoming { get; } = new();
 
         public void Start(NetworkListenEndpoint? listenEndpoint) => IsRunning = true;
@@ -308,8 +480,7 @@ public sealed class ReliableNetworkTransportWindowTests
 
         public bool TryReceiveConnectResult(out NetworkTransportConnectResult result)
         {
-            result = default;
-            return false;
+            return ConnectResults.TryDequeue(out result);
         }
 
         public bool TryAccept(out ConnectionId connection, out NetworkEndpoint remoteEndpoint)
@@ -319,16 +490,21 @@ public sealed class ReliableNetworkTransportWindowTests
             return false;
         }
 
-        public void Disconnect(ConnectionId connection) { }
+        public void Disconnect(ConnectionId connection) => Disconnected.Add(connection);
 
         public bool TryReceiveDisconnect(out ConnectionId connection)
         {
-            connection = default;
-            return false;
+            return RemoteDisconnects.TryDequeue(out connection);
         }
 
         public bool Send(ConnectionId connection, NetworkPacket packet)
         {
+            SendAttempts++;
+            if (!AcceptSends)
+            {
+                return false;
+            }
+
             Sent.Add(packet);
             return true;
         }

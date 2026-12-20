@@ -207,6 +207,48 @@ public sealed class SpatialIndex
         return true;
     }
 
+    internal void SetSingleChunk(EntityId entity, ChunkPosition chunk)
+    {
+        if (_entityChunks.TryGetValue(entity, out var chunks) &&
+            chunks.Count == 1 && chunks.Contains(chunk))
+        {
+            return;
+        }
+
+        RemoveEntity(entity);
+        Add(entity, chunk);
+    }
+
+    internal void CollectCandidates(
+        ChunkPosition min, ChunkPosition max, List<EntityId> result)
+    {
+        long width = (long)max.X - min.X + 1;
+        long height = (long)max.Y - min.Y + 1;
+
+        // For huge or sparse ranges walk occupied chunks, not empty coordinates.
+        if (width > _chunkEntities.Count / height)
+        {
+            foreach (var pair in _chunkEntities)
+            {
+                var position = pair.Key;
+                if (position.X >= min.X && position.X <= max.X &&
+                    position.Y >= min.Y && position.Y <= max.Y)
+                {
+                    foreach (var entity in pair.Value.AsReadOnlySpan())
+                        result.Add(entity);
+                }
+            }
+            return;
+        }
+
+        for (long y = min.Y; y <= max.Y; y++)
+        for (long x = min.X; x <= max.X; x++)
+        {
+            foreach (var entity in GetEntities(new ChunkPosition((int)x, (int)y)))
+                result.Add(entity);
+        }
+    }
+
     private ChunkEntitySet GetOrCreateChunkSet(
         ChunkPosition chunk)
     {

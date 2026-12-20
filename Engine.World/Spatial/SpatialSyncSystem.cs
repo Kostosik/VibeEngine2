@@ -24,6 +24,8 @@ public sealed class SpatialSyncSystem :
     public void FixedUpdate(
         FixedSystemContext context)
     {
+        _world.SpatialEntities.SynchronizeIndex();
+
         foreach (var item
                  in _ecsWorld.QueryReadOnly<WorldTransform2D>())
         {

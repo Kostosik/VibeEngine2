@@ -2,6 +2,7 @@
 using Engine.Networking.Authority;
 using Engine.Networking.Connections;
 using Engine.Networking.Packets;
+using Engine.Networking.Protocol;
 using Engine.Networking.Replication;
 using Engine.Networking.Sessions;
 using Engine.Networking.Topology;
@@ -603,8 +604,10 @@ public sealed class ReplicationChannelTests
                 state));
     }
 
-    [Fact]
-    public void NewConnection_ReceivesExistingReplicatedEntities()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NewConnection_ReceivesExistingReplicatedEntities(bool protocolEnabled)
     {
         using var clientTransport =
             new LoopbackTransport();
@@ -612,13 +615,20 @@ public sealed class ReplicationChannelTests
         using var serverTransport =
             new LoopbackTransport();
 
-        using var clientSession =
-            new NetworkSession(
-                clientTransport);
+        var identity = new NetworkProtocolIdentity(
+            NetworkProtocolIdentity.CurrentProtocolVersion,
+            new Guid("5c71c33a-aee1-4bf0-a1fa-49ed10627695"),
+            1);
 
-        using var serverSession =
-            new NetworkSession(
-                serverTransport);
+        using var clientSession = protocolEnabled
+            ? new NetworkSession(clientTransport,
+                new NetworkProtocolOptions(NetworkProtocolRole.Client, identity))
+            : new NetworkSession(clientTransport);
+
+        using var serverSession = protocolEnabled
+            ? new NetworkSession(serverTransport,
+                new NetworkProtocolOptions(NetworkProtocolRole.Server, identity))
+            : new NetworkSession(serverTransport);
 
         var clientEndpoint =
             new NetworkEndpoint(
@@ -732,8 +742,19 @@ public sealed class ReplicationChannelTests
             serverEndpoint);
 
         serverSession.Update();
-
         clientSession.Update();
+
+        if (protocolEnabled)
+        {
+            // Transport establishment and ClientHello must not start replication.
+            Assert.Empty(clientMap.GetMappings());
+            serverSession.Update(); // ClientHello -> AdmissionAccepted.
+            Assert.Empty(clientMap.GetMappings());
+            clientSession.Update(); // AdmissionAck.
+            Assert.Empty(clientMap.GetMappings());
+            serverSession.Update(); // Admit -> initial snapshot.
+            clientSession.Update();
+        }
 
         Assert.Equal(
             2,

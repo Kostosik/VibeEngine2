@@ -1,6 +1,5 @@
 ﻿using Engine.Core.Math;
 using Engine.ECS;
-using Engine.ECS.Components;
 using Engine.ECS.Entities;
 using Engine.Physics.BroadPhase;
 using Engine.Physics.Collision;
@@ -11,7 +10,6 @@ namespace Engine.Physics.Queries;
 
 public sealed class PhysicsQuery2D
 {
-    private readonly World _world;
     private readonly PhysicsQuerySpatialIndex2D _spatialIndex;
     private readonly CollisionDetector2D _collisionDetector;
     public PhysicsQuery2D(
@@ -19,7 +17,6 @@ public sealed class PhysicsQuery2D
     {
         ArgumentNullException.ThrowIfNull(world);
 
-        _world = world;
         _spatialIndex = new PhysicsQuerySpatialIndex2D(world);
         _collisionDetector = new CollisionDetector2D();
     }
@@ -77,17 +74,7 @@ public sealed class PhysicsQuery2D
             var entity = proxy.Entity;
             var collider = proxy.Collider;
 
-            if (!collider.Enabled)
-            {
-                continue;
-            }
-
-            if ((collider.CollisionLayer & layerMask) == 0)
-            {
-                continue;
-            }
-
-            if (!includeTriggers && collider.IsTrigger)
+            if (!MatchesQuery(collider, layerMask, includeTriggers))
             {
                 continue;
             }
@@ -561,12 +548,7 @@ public sealed class PhysicsQuery2D
             var entity = proxy.Entity;
             var collider = proxy.Collider;
 
-            if ((collider.CollisionLayer & layerMask) == 0)
-            {
-                continue;
-            }
-
-            if (!includeTriggers && collider.IsTrigger)
+            if (!MatchesQuery(collider, layerMask, includeTriggers))
             {
                 continue;
             }
@@ -597,67 +579,41 @@ public sealed class PhysicsQuery2D
         var queryCollider = new Collider2D(
             new AabbShape2D(bounds.Size));
 
-        queryCollider.CollisionLayer = uint.MaxValue;
-        queryCollider.CollisionMask = uint.MaxValue;
-
         var queryProxy = new PhysicsColliderProxy(
             default,
             bounds,
-            queryCollider);
-
+            queryCollider)
+        {
+            WorldPosition = bounds.Center
+        };
 
         foreach (var proxy in _spatialIndex.QueryBounds(bounds))
         {
-            var entity = proxy.Entity;
-            var collider = proxy.Collider;
-
-            if (!collider.Enabled)
+            if (!MatchesQuery(proxy.Collider, layerMask, includeTriggers))
             {
                 continue;
             }
 
-            if ((collider.CollisionLayer & layerMask) == 0)
-            {
-                continue;
-            }
-
-            if (!includeTriggers && collider.IsTrigger)
-            {
-                continue;
-            }
-
-            var colliderBounds = proxy.Bounds;
-
-            if (!colliderBounds.Intersects(bounds))
-            {
-                continue;
-            }
-
-            ref readonly var transform =
-                ref _world.GetReadOnly<WorldTransform2D>(entity);
-
-            // Сохраняем прежнее поведение вычисления Offset.
-            var position = transform.Position + collider.Offset;
-
-            var colliderProxy = new PhysicsColliderProxy(
-                entity,
-                colliderBounds,
-                collider)
-            {
-                WorldPosition = position,
-                WorldRotation = transform.Rotation
-            };
-
-            if (_collisionDetector.TryDetect(
-                    colliderProxy,
+            if (_collisionDetector.TryDetectGeometry(
+                    proxy,
                     queryProxy,
                     out _))
             {
-                results.Add(entity);
+                results.Add(proxy.Entity);
             }
         }
 
         SortEntities(results);
+    }
+
+    private static bool MatchesQuery(
+        Collider2D collider,
+        uint layerMask,
+        bool includeTriggers)
+    {
+        return collider.Enabled &&
+               (collider.CollisionLayer & layerMask) != 0 &&
+               (includeTriggers || !collider.IsTrigger);
     }
 
     private static bool ContainsPoint(

@@ -39,28 +39,75 @@ export function createKeyboard(canvasElementId) {
     }
 
     const pressedKeys = new Set();
+    const listeners = new AbortController();
+    const signal = listeners.signal;
 
     let disposed = false;
+    let composing = false;
+    let pendingText = "";
+    let compositionTimer = null;
+    let previousTextMask = 0;
+
+    // Bit order is shared with BrowserInputBackend.GetTextKeyBit.
+    const textKeys = [
+        "F1", "ENTER", "BACKSPACE", "DELETE", "UP", "DOWN",
+        "LEFT", "RIGHT", "HOME", "END", "ESCAPE"
+    ];
+    const textKeySet = new Set(textKeys);
+    textKeySet.add("NUMPADENTER");
 
     const previousTabIndex = canvas.getAttribute("tabindex");
-    const changedTabIndex = canvas.tabIndex < 0;
+    const textInput = document.createElement("textarea");
 
-    if (changedTabIndex) {
-        canvas.tabIndex = 0;
+    textInput.tabIndex = canvas.tabIndex < 0 ? 0 : canvas.tabIndex;
+    textInput.autocomplete = "off";
+    textInput.autocapitalize = "off";
+    textInput.spellcheck = false;
+    textInput.setAttribute("aria-label", "Game keyboard input");
+
+    Object.assign(textInput.style, {
+        position: "fixed",
+        left: "0",
+        top: "0",
+        width: "1px",
+        height: "1px",
+        padding: "0",
+        border: "0",
+        opacity: "0",
+        pointerEvents: "none"
+    });
+
+    function hasFocus() {
+        return !disposed &&
+            document.hasFocus() &&
+            document.visibilityState !== "hidden" &&
+            document.activeElement === textInput;
     }
 
-    function clearPressedKeys() {
+    function cancelCompositionTimer() {
+        if (compositionTimer !== null) {
+            clearTimeout(compositionTimer);
+            compositionTimer = null;
+        }
+    }
+
+    function clearInput() {
+        cancelCompositionTimer();
         pressedKeys.clear();
+        pendingText = "";
+        previousTextMask = 0;
+        composing = false;
+        textInput.value = "";
     }
 
-    function focusCanvas() {
+    function focusTextInput() {
         if (!disposed) {
-            canvas.focus({ preventScroll: true });
+            textInput.focus({ preventScroll: true });
         }
     }
 
     function onKeyDown(event) {
-        if (disposed || document.activeElement !== canvas) {
+        if (!hasFocus() || composing || event.isComposing) {
             return;
         }
 
@@ -72,77 +119,161 @@ export function createKeyboard(canvasElementId) {
 
         pressedKeys.add(keyName);
 
-        if (
-            event.code === "Space" ||
-            event.code.startsWith("Arrow")
-        ) {
+        // Normal text (including Space and paste) arrives via input.
+        // Engine.UI handles special keys separately.
+        if (textKeySet.has(keyName)) {
             event.preventDefault();
         }
     }
 
     function onKeyUp(event) {
+        pressedKeys.delete(getBindingName(event.code));
+    }
+
+    function flushText() {
+        cancelCompositionTimer();
+
+        if (!hasFocus() || composing) {
+            return;
+        }
+
+        pendingText += textInput.value;
+        textInput.value = "";
+    }
+
+    function onInput(event) {
+        if (!hasFocus() || composing || event.isComposing) {
+            return;
+        }
+
+        flushText();
+    }
+
+    function onCompositionStart() {
+        if (!hasFocus()) {
+            return;
+        }
+
+        flushText();
+        composing = true;
+        pressedKeys.clear();
+        previousTextMask = 0;
+    }
+
+    function onCompositionEnd() {
+        if (!hasFocus() || !composing) {
+            return;
+        }
+
+        composing = false;
+        // Some browsers deliver the final input before compositionend.
+        // Prefer the final input event; otherwise drain the committed value.
+        cancelCompositionTimer();
+        compositionTimer = setTimeout(flushText, 0);
+    }
+
+    function onVisibilityChanged() {
+        if (document.visibilityState === "hidden") {
+            clearInput();
+        }
+    }
+
+    function onPointerDown(event) {
+        if (event.pointerType !== "mouse") {
+            return;
+        }
+
+        // Prevent the canvas's default focus action from stealing focus
+        // from our text receiver. Pointer events still reach the backend.
+        event.preventDefault();
+        focusTextInput();
+    }
+
+    function dispose() {
         if (disposed) {
             return;
         }
 
-        const keyName = getBindingName(event.code);
+        disposed = true;
+        listeners.abort();
+        clearInput();
+        textInput.remove();
 
-        pressedKeys.delete(keyName);
+        if (previousTabIndex === null) {
+            canvas.removeAttribute("tabindex");
+        } else {
+            canvas.setAttribute("tabindex", previousTabIndex);
+        }
     }
 
-    canvas.addEventListener("keydown", onKeyDown);
-    canvas.addEventListener("keyup", onKeyUp);
-    canvas.addEventListener("blur", clearPressedKeys);
-    canvas.addEventListener("pointerdown", focusCanvas);
+    try {
+        // The receiver replaces the canvas's tab stop, avoiding a Tab loop.
+        canvas.tabIndex = -1;
+        canvas.insertAdjacentElement("afterend", textInput);
 
-    window.addEventListener("blur", clearPressedKeys);
+        canvas.addEventListener("focus", focusTextInput, { signal });
+        canvas.addEventListener("pointerdown", onPointerDown, { signal });
+        textInput.addEventListener("keydown", onKeyDown, { signal });
+        textInput.addEventListener("keyup", onKeyUp, { signal });
+        textInput.addEventListener("input", onInput, { signal });
+        textInput.addEventListener("compositionstart", onCompositionStart, { signal });
+        textInput.addEventListener("compositionend", onCompositionEnd, { signal });
+        textInput.addEventListener("blur", clearInput, { signal });
+        window.addEventListener("blur", clearInput, { signal });
+        document.addEventListener("visibilitychange", onVisibilityChanged, { signal });
 
-    canvas.focus({ preventScroll: true });
+        focusTextInput();
 
-    return {
-        isKeyDown(keyName) {
-            if (
-                disposed ||
-                document.activeElement !== canvas
-            ) {
-                return false;
-            }
+        return {
+            isKeyDown(keyName) {
+                return hasFocus() &&
+                    pressedKeys.has(normalizeBindingName(keyName));
+            },
 
-            return pressedKeys.has(
-                normalizeBindingName(keyName));
-        },
+            takeCharacters() {
+                const characters = hasFocus() ? pendingText : "";
+                pendingText = "";
+                return characters;
+            },
 
-        dispose() {
-            if (disposed) {
-                return;
-            }
+            takeTextKeyState() {
+                let currentMask = 0;
 
-            disposed = true;
+                if (hasFocus()) {
+                    for (let i = 0; i < textKeys.length; i++) {
+                        const key = textKeys[i];
 
-            clearPressedKeys();
-
-            canvas.removeEventListener("keydown", onKeyDown);
-            canvas.removeEventListener("keyup", onKeyUp);
-            canvas.removeEventListener("blur", clearPressedKeys);
-            canvas.removeEventListener("pointerdown", focusCanvas);
-
-            window.removeEventListener("blur", clearPressedKeys);
-
-            if (changedTabIndex) {
-                if (previousTabIndex === null) {
-                    canvas.removeAttribute("tabindex");
-                } else {
-                    canvas.setAttribute(
-                        "tabindex",
-                        previousTabIndex);
+                        if (pressedKeys.has(key) ||
+                            (key === "ENTER" && pressedKeys.has("NUMPADENTER"))) {
+                            currentMask |= 1 << i;
+                        }
+                    }
                 }
-            }
-        }
-    };
+
+                const pressedMask = currentMask & ~previousTextMask;
+                previousTextMask = currentMask;
+
+                return currentMask | (pressedMask << textKeys.length);
+            },
+
+            dispose
+        };
+    } catch (error) {
+        dispose();
+        throw error;
+    }
 }
 
 export function isKeyDown(keyboard, keyName) {
     return keyboard.isKeyDown(keyName);
+}
+
+export function takeCharacters(keyboard) {
+    return keyboard.takeCharacters();
+}
+
+export function takeTextKeyState(keyboard) {
+    return keyboard.takeTextKeyState();
 }
 
 export function disposeKeyboard(keyboard) {

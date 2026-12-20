@@ -10,10 +10,18 @@ namespace Engine.Hosting.Browser;
 public sealed class BrowserInputBackend :
     IInputBackend,
     IPointerInput,
+    ITextInput,
     IDisposable
 {
     private readonly JSObject _keyboard;
     private readonly JSObject _pointer;
+
+    // Bit order is shared with browser-input.js.
+    private const int TextKeyCount = 11;
+    private const int TextKeyMask = (1 << TextKeyCount) - 1;
+    private IReadOnlyList<char> _characters = Array.Empty<char>();
+    private int _downTextKeys;
+    private int _pressedTextKeys;
 
     private Vector2 _position;
     private Vector2 _relativeDelta;
@@ -88,6 +96,17 @@ public sealed class BrowserInputBackend :
     {
         ThrowIfDisposed();
 
+        var text = BrowserInputInterop.TakeCharacters(_keyboard);
+
+        _characters = text.Length == 0
+            ? Array.Empty<char>()
+            : text.ToCharArray();
+
+        var textKeyState = BrowserInputInterop.TakeTextKeyState(_keyboard);
+
+        _downTextKeys = textKeyState & TextKeyMask;
+        _pressedTextKeys = (textKeyState >> TextKeyCount) & TextKeyMask;
+
         _previousLeftButton = _leftButton;
         _previousRightButton = _rightButton;
         _previousMiddleButton = _middleButton;
@@ -147,6 +166,46 @@ public sealed class BrowserInputBackend :
             keyName)
                 ? 1.0f
                 : 0.0f;
+    }
+
+    public IReadOnlyList<char> Characters
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return _characters;
+        }
+    }
+
+    public bool IsDown(TextInputKey key)
+    {
+        ThrowIfDisposed();
+        return (_downTextKeys & GetTextKeyBit(key)) != 0;
+    }
+
+    public bool IsPressed(TextInputKey key)
+    {
+        ThrowIfDisposed();
+        return (_pressedTextKeys & GetTextKeyBit(key)) != 0;
+    }
+
+    private static int GetTextKeyBit(TextInputKey key)
+    {
+        return key switch
+        {
+            TextInputKey.F1 => 1 << 0,
+            TextInputKey.Enter => 1 << 1,
+            TextInputKey.Backspace => 1 << 2,
+            TextInputKey.Delete => 1 << 3,
+            TextInputKey.Up => 1 << 4,
+            TextInputKey.Down => 1 << 5,
+            TextInputKey.Left => 1 << 6,
+            TextInputKey.Right => 1 << 7,
+            TextInputKey.Home => 1 << 8,
+            TextInputKey.End => 1 << 9,
+            TextInputKey.Escape => 1 << 10,
+            _ => throw new ArgumentOutOfRangeException(nameof(key), key, null)
+        };
     }
 
     public Vector2 Position
@@ -274,6 +333,10 @@ public sealed class BrowserInputBackend :
             errors);
 
         TryCleanup(_keyboard.Dispose, errors);
+
+        _characters = Array.Empty<char>();
+        _downTextKeys = 0;
+        _pressedTextKeys = 0;
 
         _position = Vector2.Zero;
         _relativeDelta = Vector2.Zero;

@@ -111,7 +111,8 @@ public static class DesktopGameHost
             audio,
             content,
             inputActions,
-            pointerInput: window.InputBackend as IPointerInput);
+            pointerInput: window.InputBackend as IPointerInput,
+            textInput: window.TextInput);
 
         using var runtime = new EngineRuntime(
             options.RuntimeOptions,

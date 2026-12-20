@@ -2,7 +2,8 @@
 
 **Дата формирования:** 20.12.2026.  
 **Исходная ревизия master:** `242b7bace8f3301992c440a8971c8699f03d670e`.  
-**Статус:** Physics 2D интегрирована в Runtime; Physics 3D представляет низкоуровневую основу без полноценной симуляции. PHYS-01 реализована в отдельной ветке, ожидает ревью и интеграции.
+**Статус:** Physics 2D интегрирована в Runtime; Physics 3D представляет низкоуровневую основу без полноценной симуляции. PHYS-01 интегрирована и проверена в master (PR #16); PHYS-02 не начата.  
+**Последнее обновление:** 20.12.2026.
 
 Связанные документы: [ROADMAP](ROADMAP.md), [ROADMAP SYSTEMS](ROADMAP_SYSTEMS.md) (этап 2 — Tilemap Collision), [ROADMAP NET](ROADMAP_NET.md), [Physics API](API/Physics.md), [Runtime API](API/Runtime.md), [Simulations API](API/Simulations.md), [ECS Transforms](API/ECS/Transforms.md), [Hosting Server](API/Hosting-Server.md), [Support Matrix](SUPPORT_MATRIX.md).
 
@@ -73,7 +74,7 @@ Godot — ориентир по функциональности (тела, coll
 
 | ID | Задача | Приоритет | Зависимости | Статус |
 |---|---|---|---|---|
-| PHYS-01 | Physics 2D Query Consistency | P0 | Нет | Реализовано в ветке |
+| PHYS-01 | Physics 2D Query Consistency | P0 | Нет | Интегрировано и проверено |
 | PHYS-02 | Physics 2D Contact & Lifecycle Reliability | P0 | PHYS-01 — последовательная интеграция | Не начато |
 | PHYS-03 | Physics 2D Spatial Query & Motion foundation | P1 | PHYS-01, PHYS-02 | Не начато |
 | PHYS-04 | Physics 2D Character Movement | P1 | PHYS-03 | Не начато |
@@ -85,7 +86,7 @@ Godot — ориентир по функциональности (тела, coll
 | PHYS-10 | Physics 3D Character Movement | P2 | PHYS-09 | Не начато |
 | PHYS-11 | Physics API, Shapes, Constraints & Authoring extensions | P2/по потребности | Проверенная 2D/3D основа | Не начато |
 
-Рекомендуемый ближайший порядок: ревью/интеграция PHYS-01 → проектирование PHYS-02 → PHYS-03 → PHYS-04. PHYS-05 и PHYS-06 вести после соответствующих зависимостей; PHYS-07 можно проектировать независимо от 2D и NET. При конфликте общих файлов/контрактов задачи выполняются последовательно.
+Рекомендуемый ближайший порядок (PHYS-01 завершена): отдельное согласование и проектирование PHYS-02 → PHYS-03 → PHYS-04. PHYS-05 и PHYS-06 вести после соответствующих зависимостей; PHYS-07 можно проектировать независимо от 2D и NET. При конфликте общих файлов/контрактов задачи выполняются последовательно.
 
 ## 5. Содержание и критерии готовности задач
 
@@ -93,9 +94,16 @@ Godot — ориентир по функциональности (тела, coll
 
 Согласовать Collider proxy construction для симуляции и запросов: форма, scale, rotated offset, position/bounds, enabled; одинаковый one-sided query layer filter для всех трёх запросов (без изменения взаимной collision mask симуляции). Не менять публичное API, наличие обязательного тела для симуляции, устройство ECS или стратегию broad phase.
 
-**Критерий:** Raycast/OverlapPoint/OverlapBounds используют согласованную геометрию и фильтрацию, исключают нулевой scale, не модифицируют исходный collider, сохраняют query-only сценарий. Регрессии проверяют формы, отрицательные/нулевые масштабы, rotated offset, layer/mask, triggers.
+**Критерий:** Raycast/OverlapPoint/OverlapBounds используют согласованную геометрию и фильтрацию, исключают нулевой scale и формы, вырожденные из-за точности Fixed32, до восстановления корректной геометрии, не модифицируют исходный collider, сохраняют query-only сценарий. Регрессии проверяют формы, отрицательные/нулевые масштабы, rotated offset, layer/mask, triggers.
 
-**Фактический статус:** [feature/phys-01-query-consistency](https://github.com/Kostosik/VibeEngine2/tree/feature/phys-01-query-consistency), коммит [7ab2b3775ac27e54d245e0fb8ba7ab7ea2d24683](https://github.com/Kostosik/VibeEngine2/commit/7ab2b3775ac27e54d245e0fb8ba7ab7ea2d24683). Реализовано 20.12.2026 от исходной master, дерево опубликованного коммита совпадает с протестированным локально. 130/130 целевых тестов успешны в Debian 13/.NET SDK 8.0.428, включая 12 новых регрессионных сценариев; 10 до исправления падали. Engine.Physics собран в Release. Изменено пять файлов Physics 2D, один тестовый файл и раздел Physics API. Проверены существующие physics-queries и physics-system benchmarks: для 5000 colliders Raycast 0,045 → 0,043 мс, пересборка индекса 0,139 → 0,155 мс; один контрольный замер, не гарантия производительности. Master ещё не содержит изменения задачи, интеграция не выполнена.
+**Фактический статус: интегрировано и проверено 20.12.2026.** [PR #16](https://github.com/Kostosik/VibeEngine2/pull/16), ветка [feature/phys-01-query-consistency](https://github.com/Kostosik/VibeEngine2/tree/feature/phys-01-query-consistency).
+
+- Первоначальная реализация: [7ab2b37](https://github.com/Kostosik/VibeEngine2/commit/7ab2b3775ac27e54d245e0fb8ba7ab7ea2d24683); 130/130 целевых тестов, 12 новых регрессий.
+- Исправление по ревью: [7cef095](https://github.com/Kostosik/VibeEngine2/commit/7cef09569a33c9bc9a5e079e373738f2fb162022); AABB/Circle/Polygon, вырожденные при малом ненулевом масштабе, исключаются из запросов и симуляции до восстановления корректной геометрии. Добавлены три регрессионных сценария, все три воспроизвели ошибку до исправления.
+- База интеграции: `be81823638e874b7c0921adf47327928428e8f9d` (master с NET-01). Проверенный HEAD PR: [4b8e3ec7898c1129f220ef32c92d680fcc58eb64](https://github.com/Kostosik/VibeEngine2/commit/4b8e3ec7898c1129f220ef32c92d680fcc58eb64). Merge в master: [00fec60548edc3b82fbdd8fdee1e7063f149ef3b](https://github.com/Kostosik/VibeEngine2/commit/00fec60548edc3b82fbdd8fdee1e7063f149ef3b). Дерево обоих коммитов `42d39d739196aeb21f819c3f30b8115bb0753fda` идентично локально протестированной интеграционной ревизии.
+- Debian 13 Linux x64, .NET SDK 8.0.428, Release: сборка Engine.Physics успешна (0 ошибок, 2 предупреждения CS8602 в неизменённых ECS-файлах); целевые тесты Physics, TransformRuntimeIntegrationTests, DedicatedServerGameIntegrationTests и PhysicsValidatorTests — **133/133 успешно**, 0 failed, 0 skipped, включая 15 новых сценариев. После merge повторный запуск того же фильтра на неизменном дереве master с `--no-build --no-restore`: **133/133 успешно**. Имеющиеся предупреждения CS0618 по Networking и VSTest не блокируют выполнение. Полный набор тестов и браузерный/визуальный запуск не проверялись.
+- В PR изменено 8 файлов (6 Physics 2D, 1 тестовый файл и Physics API). Конфликтов с master и пересечений файлов NET-01 не обнаружено. Публичный API и зависимости сохранены.
+- Исторический предварительный замер на первоначальной реализации: для 5000 colliders Raycast 0,045 → 0,043 мс, пересборка индекса 0,139 → 0,155 мс; один контрольный замер, не гарантия производительности. На объединённой ревизии бенчмарки повторно не запускались.
 
 ### PHYS-02 — Physics 2D Contact & Lifecycle Reliability
 
@@ -208,7 +216,7 @@ dotnet run --project Engine.Benchmarks/Engine.Benchmarks.csproj -c Release -- --
 
 ## 8. Параллельная разработка
 
-На 20.12.2026 активны `feature/net-01-peer-protocol-admission`, `feature/web-ui-01-browser-text-input`, `feature/web-ui-02-font-manager`, `feature/web-content-01-asset-source` и `feature/phys-01-query-consistency`. Для PHYS-01 на момент публикации не обнаружено пересечений изменённых файлов с NET-01 и WEB-задачами; повторить проверку перед merge.
+При старте PHYS-01 параллельно велись NET-01, WEB-UI-01, WEB-UI-02 и WEB-CONTENT-01. Пересечения файлов PHYS-01 с этими задачами при подготовке не обнаружены. NET-01 и PHYS-01 интегрированы в master; совместимость их изменений проверена на объединённой ревизии PHYS-01. Перед началом следующих задач заново проверить актуальные ветки.
 
 | Направление | Граница |
 |---|---|
@@ -222,10 +230,9 @@ dotnet run --project Engine.Benchmarks/Engine.Benchmarks.csproj -c Release -- --
 
 ## 9. Ближайшее действие
 
-1. Провести ревью PHYS-01 на опубликованном SHA и сверить с актуальной master.
-2. После отдельного разрешения интегрировать PHYS-01 и выполнить целевые регрессионные проверки.
-3. Спроектировать PHYS-02: конкретные воспроизводимые lifecycle сценарии, границы изменений, тесты и совместимость ECS/Simulation. Реализовывать после согласования.
-4. При наличии отдельного исполнителя рассмотреть независимый PHYS-07 (только 3D geometry/detector), не меняя общие контракты параллельно.
+1. PHYS-01: ревью, исправление, интеграция и регрессионные проверки завершены (PR #16).
+2. После отдельного согласования спроектировать PHYS-02: конкретные воспроизводимые lifecycle сценарии, границы изменений, тесты и совместимость ECS/Simulation. PHYS-02 пока не начата; не приступать к реализации без согласования.
+3. При наличии отдельного исполнителя рассмотреть независимый PHYS-07 (только 3D geometry/detector), не меняя общие контракты параллельно.
 
 ## 10. Вне текущего плана
 

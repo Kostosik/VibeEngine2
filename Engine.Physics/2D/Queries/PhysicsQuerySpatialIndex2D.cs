@@ -125,24 +125,14 @@ internal sealed class PhysicsQuerySpatialIndex2D
             ref readonly var transform =
                 ref _world.GetReadOnly<WorldTransform2D>(entity);
 
-            var position = collider.GetWorldPosition(
-                transform.Position,
-                transform.Rotation);
-
-            var bounds = collider.GetWorldBounds(
-                transform.Position,
-                transform.Rotation);
-
-            var proxy = new PhysicsColliderProxy(
-                entity,
-                bounds,
-                collider)
+            if (PhysicsColliderProxy.TryCreate(
+                    entity,
+                    collider,
+                    transform,
+                    out var proxy))
             {
-                WorldPosition = position,
-                WorldRotation = transform.Rotation
-            };
-
-            Insert(proxy);
+                Insert(proxy);
+            }
         }
     }
 

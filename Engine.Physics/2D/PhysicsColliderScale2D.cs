@@ -10,6 +10,9 @@ namespace Engine.Physics;
 /// </summary>
 public static class PhysicsColliderScale2D
 {
+    /// <summary>
+    /// Returns false when the scaled shape cannot remain valid at fixed-point precision.
+    /// </summary>
     public static bool TryApplyWorldScale(
         ref Collider2D collider,
         FixedVector2 scale)
@@ -38,12 +41,19 @@ public static class PhysicsColliderScale2D
                 {
                     var shape = collider.Shape.Aabb;
 
+                    var size = new FixedVector2(
+                        shape.Size.X * scaleX,
+                        shape.Size.Y * scaleY);
+
+                    if (size.X <= Fixed32.Zero ||
+                        size.Y <= Fixed32.Zero)
+                    {
+                        return false;
+                    }
+
                     collider.Shape =
                         PhysicsShape2D.FromAabb(
-                            new AabbShape2D(
-                                new FixedVector2(
-                                    shape.Size.X * scaleX,
-                                    shape.Size.Y * scaleY)));
+                            new AabbShape2D(size));
 
                     break;
                 }
@@ -55,10 +65,16 @@ public static class PhysicsColliderScale2D
                     var radiusScale =
                         Fixed32.Max(scaleX, scaleY);
 
+                    var radius = shape.Radius * radiusScale;
+
+                    if (radius <= Fixed32.Zero)
+                    {
+                        return false;
+                    }
+
                     collider.Shape =
                         PhysicsShape2D.FromCircle(
-                            new CircleShape2D(
-                                shape.Radius * radiusScale));
+                            new CircleShape2D(radius));
 
                     break;
                 }
@@ -86,9 +102,20 @@ public static class PhysicsColliderScale2D
                         Array.Reverse(vertices);
                     }
 
+                    PolygonShape2D scaledPolygon;
+                    try
+                    {
+                        scaledPolygon = new PolygonShape2D(vertices);
+                    }
+                    catch (ArgumentException)
+                    {
+                        // Quantization can collapse vertices or invalidate convexity.
+                        // Reuse the shape's validation instead of duplicating it.
+                        return false;
+                    }
+
                     collider.Shape =
-                        PhysicsShape2D.FromPolygon(
-                            new PolygonShape2D(vertices));
+                        PhysicsShape2D.FromPolygon(scaledPolygon);
 
                     break;
                 }

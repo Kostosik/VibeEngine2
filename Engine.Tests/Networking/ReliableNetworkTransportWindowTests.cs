@@ -154,6 +154,94 @@ public sealed class ReliableNetworkTransportWindowTests
             new ReliableNetworkTransport(inner, new ReliableNetworkTransportOptions { ReceiveQueueCapacity = 0 }));
     }
 
+    [Fact]
+    public void SendByteBudgets_ArePerPeerAndGlobal_AndReleasedByAckOrDisconnect()
+    {
+        using var sender = new Peer(new ReliableNetworkTransportOptions
+        {
+            MaximumConnections = 3,
+            MaximumPendingSendBytes = 22,
+            MaximumTotalPendingSendBytes = 44
+        });
+        using var receiver = new Peer();
+        var endpoint = new NetworkEndpoint("peer", 3100);
+        var second = sender.Transport.Connect(endpoint);
+        var third = sender.Transport.Connect(endpoint);
+        Assert.Throws<InvalidOperationException>(() => sender.Transport.Connect(endpoint));
+
+        var packet = new NetworkPacket(new PacketId(42), NetworkChannel.Reliable, new byte[] { 1 });
+        Assert.True(sender.Send(1));
+        Assert.False(sender.Send(2));
+        Assert.True(sender.Transport.Send(second, packet));
+        Assert.False(sender.Transport.Send(third, packet));
+
+        receiver.Inject(sender.Inner.Sent[0]);
+        Assert.Equal(1, receiver.Receive());
+        sender.Inject(receiver.Inner.Sent[0]);
+        Assert.False(sender.Transport.TryReceive(out _, out _));
+        Assert.True(sender.Transport.Send(third, packet));
+        Assert.False(sender.Send(2));
+
+        sender.Transport.Disconnect(second);
+        Assert.True(sender.Send(2));
+    }
+
+    [Fact]
+    public void ReceiveByteBudgets_RejectWithoutAck_AndPromotionReleasesReorderBudget()
+    {
+        using var sender = new Peer();
+        using var receiver = new Peer(new ReliableNetworkTransportOptions
+        {
+            MaximumPayloadSizeBytes = 1,
+            MaximumReceiveQueueBytes = 1,
+            MaximumReorderBufferBytes = 1,
+            MaximumTotalReorderBufferBytes = 1
+        });
+        var frames = SendFrames(sender, 4);
+        var second = receiver.Transport.Connect(new NetworkEndpoint("peer", 3100));
+        receiver.Inject(frames[1], frames[2]); // Second future packet exceeds per-peer bytes.
+        receiver.Inner.Incoming.Enqueue((second, frames[1])); // Exceeds global bytes.
+        Assert.False(receiver.Transport.TryReceive(out _, out _));
+        Assert.Equal(new ulong[] { 2 }, receiver.Acknowledgements());
+
+        receiver.Inject(frames[0], frames[2]);
+        Assert.Equal(1, receiver.Receive());
+        Assert.Equal(2, receiver.Receive());
+        Assert.False(receiver.Transport.TryReceive(out _, out _));
+        Assert.Equal(new ulong[] { 2, 1 }, receiver.Acknowledgements());
+
+        receiver.Inner.Incoming.Enqueue((second, frames[1]));
+        Assert.False(receiver.Transport.TryReceive(out _, out _));
+        Assert.Equal(new ulong[] { 2, 1, 2 }, receiver.Acknowledgements());
+
+        // Disconnect must release the acknowledged-but-not-yet-deliverable bytes.
+        receiver.Transport.Disconnect(second);
+        receiver.Inject(frames[3]);
+        Assert.False(receiver.Transport.TryReceive(out _, out _));
+        receiver.Inject(frames[2]);
+        Assert.Equal(3, receiver.Receive());
+        Assert.Equal(4, receiver.Receive());
+        Assert.Equal(new ulong[] { 2, 1, 2, 4, 3 }, receiver.Acknowledgements());
+    }
+
+    [Fact]
+    public void MaximumPayload_IsEnforcedOnBothChannelsAndBeforeAcknowledgement()
+    {
+        using var sender = new Peer();
+        using var receiver = new Peer(new ReliableNetworkTransportOptions
+        {
+            MaximumPayloadSizeBytes = 1
+        });
+        var oversized = new NetworkPacket(new PacketId(42), NetworkChannel.Reliable, new byte[] { 1, 2 });
+        var raw = new NetworkPacket(oversized.Id, NetworkChannel.Unreliable, oversized.Payload);
+        Assert.False(receiver.Transport.Send(receiver.Connection, oversized));
+        Assert.False(receiver.Transport.Send(receiver.Connection, raw));
+        Assert.True(sender.Transport.Send(sender.Connection, oversized));
+        receiver.Inject(sender.Inner.Sent[0], raw);
+        Assert.False(receiver.Transport.TryReceive(out _, out _));
+        Assert.Empty(receiver.Inner.Sent);
+    }
+
     private static NetworkPacket[] SendFrames(Peer sender, int count)
     {
         for (var i = 1; i <= count; i++)

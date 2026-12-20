@@ -27,8 +27,6 @@ public sealed class UdpTransport :
 
     private const int MaxDatagramSize = 65507;
 
-    private const int MaxPendingConnections = 128;
-
     private static readonly TimeSpan ConnectTimeout =
         TimeSpan.FromSeconds(5);
 
@@ -53,9 +51,8 @@ public sealed class UdpTransport :
         ConnectionId> _disconnects =
         new();
 
-    private readonly Queue<
-        PendingPacket> _packets =
-        new();
+    private readonly BoundedPacketQueue _packets;
+    private readonly UdpTransportOptions _options;
 
     private readonly Dictionary<
     ConnectionId,
@@ -89,6 +86,23 @@ public sealed class UdpTransport :
     private bool _running;
 
     private bool _disposed;
+
+    public UdpTransport() : this(new UdpTransportOptions())
+    {
+    }
+
+    public UdpTransport(UdpTransportOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        options.Validate();
+        _options = options;
+        _packets = new BoundedPacketQueue(options.ReceiveQueueCapacity,
+            options.MaximumReceiveQueueBytes, options.MaximumTotalReceiveQueueBytes);
+    }
+
+    private bool HasConnectionCapacity() =>
+        (long)_connections.Count + _pendingOutbound.Count + _pendingInbound.Count +
+        _disconnects.Count < _options.MaximumConnections;
 
     public NetworkTransportCapabilities Capabilities =>
         NetworkTransportCapabilities.Unreliable;
@@ -231,10 +245,11 @@ public sealed class UdpTransport :
                 $"A connection to '{endpoint.Host}:{endpoint.Port}' already exists.");
         }
 
-        if (_pendingOutbound.Count >= MaxPendingConnections)
+        if (!HasConnectionCapacity() ||
+            (long)_pendingOutbound.Count + _connectResults.Count >= _options.MaximumConnections)
         {
             throw new InvalidOperationException(
-                "Maximum pending outbound connections reached.");
+                "UDP transport connection limit reached.");
         }
 
         var connection =
@@ -389,7 +404,7 @@ public sealed class UdpTransport :
         }
 
         if (packet.Channel !=
-            NetworkChannel.Unreliable)
+            NetworkChannel.Unreliable || !packet.Id.IsValid)
         {
             return false;
         }
@@ -397,13 +412,9 @@ public sealed class UdpTransport :
         var payloadLength =
             packet.Payload.Length;
 
-        if (payloadLength >
-            MaxDatagramSize -
-            PacketHeaderSize)
+        if (payloadLength > _options.MaximumDatagramSizeBytes - PacketHeaderSize)
         {
-            throw new ArgumentException(
-                "Network packet payload is too large for UDP transport.",
-                nameof(packet));
+            return false;
         }
 
         var data =
@@ -455,25 +466,7 @@ public sealed class UdpTransport :
 
         PumpIncoming();
 
-        if (_packets.TryDequeue(
-                out var pending))
-        {
-            connection =
-                pending.Connection;
-
-            packet =
-                pending.Packet;
-
-            return true;
-        }
-
-        connection =
-            ConnectionId.Invalid;
-
-        packet =
-            default;
-
-        return false;
+        return _packets.TryDequeue(out connection, out packet);
     }
 
     public void Dispose()
@@ -591,7 +584,7 @@ public sealed class UdpTransport :
     int length,
     IPEndPoint remoteEndpoint)
     {
-        if (length < HeaderSize)
+        if (length < HeaderSize || length > _options.MaximumDatagramSizeBytes)
         {
             return;
         }
@@ -707,7 +700,7 @@ public sealed class UdpTransport :
             return;
         }
 
-        if (_connections.Count + _pendingInbound.Count >= MaxPendingConnections)
+        if (!HasConnectionCapacity())
         {
             return;
         }
@@ -941,9 +934,7 @@ public sealed class UdpTransport :
         var channel =
             (NetworkChannel)span[14];
 
-        if (channel is not
-            NetworkChannel.Reliable and
-            not NetworkChannel.Unreliable)
+        if (channel != NetworkChannel.Unreliable)
         {
             return;
         }
@@ -954,45 +945,14 @@ public sealed class UdpTransport :
                     15,
                     4));
 
-        if (payloadLength < 0 ||
-            span.Length <
-            PacketHeaderSize +
-            payloadLength)
+        if (payloadLength < 0 || payloadLength != span.Length - PacketHeaderSize)
         {
             return;
         }
 
-        var payload =
-            span.Slice(
-                    PacketHeaderSize,
-                    payloadLength)
-                .ToArray();
-
-        _packets.Enqueue(
-            new PendingPacket(
-                connection,
-                new NetworkPacket(
-                    packetId,
-                    channel,
-                    payload)));
-    }
-
-    private ConnectionId CreateConnection(
-        IPEndPoint endpoint)
-    {
-        var connection =
-            new ConnectionId(
-                _nextConnectionId++);
-
-        _connections.Add(
-            connection,
-            endpoint);
-
-        _connectionsByEndpoint.Add(
-            endpoint,
-            connection);
-
-        return connection;
+        // UDP has no receive backpressure; drop without allocating when full.
+        _packets.TryEnqueue(connection, packetId, channel,
+            span.Slice(PacketHeaderSize, payloadLength));
     }
 
     private void RemoveConnection(
@@ -1008,6 +968,18 @@ public sealed class UdpTransport :
         }
 
         _connectionsByEndpoint.Remove(endpoint);
+        _packets.Remove(connection);
+
+        var count = _accepts.Count;
+        for (var i = 0; i < count; i++)
+        {
+            var pending = _accepts.Dequeue();
+            if (pending.Connection != connection)
+            {
+                _accepts.Enqueue(pending);
+            }
+        }
+
     }
 
     private void SendControl(
@@ -1184,7 +1156,4 @@ public sealed class UdpTransport :
         ConnectionId Connection,
         NetworkEndpoint RemoteEndpoint);
 
-    private readonly record struct PendingPacket(
-        ConnectionId Connection,
-        NetworkPacket Packet);
 }

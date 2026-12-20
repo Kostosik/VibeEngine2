@@ -20,10 +20,8 @@ public sealed class LoopbackTransport :
         LoopbackTransport> Transports =
         new();
 
-    private readonly Dictionary<
-        ConnectionId,
-        Queue<NetworkPacket>> _incoming =
-        new();
+    private readonly BoundedPacketQueue _incoming;
+    private readonly LoopbackTransportOptions _options;
 
     private readonly Dictionary<
         ConnectionId,
@@ -44,6 +42,22 @@ public sealed class LoopbackTransport :
 
     private bool _running;
     private bool _disposed;
+
+    public LoopbackTransport() : this(new LoopbackTransportOptions())
+    {
+    }
+
+    public LoopbackTransport(LoopbackTransportOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        options.Validate();
+        _options = options;
+        _incoming = new BoundedPacketQueue(options.ReceiveQueueCapacity,
+            options.MaximumReceiveQueueBytes, options.MaximumTotalReceiveQueueBytes);
+    }
+
+    private bool HasConnectionCapacity() =>
+        (long)_peers.Count + _disconnects.Count < _options.MaximumConnections;
 
     public bool IsRunning =>
         _running;
@@ -201,6 +215,12 @@ out NetworkTransportConnectResult result)
                     "Remote loopback transport is not running.");
             }
 
+            if (!HasConnectionCapacity() || !remoteTransport.HasConnectionCapacity() ||
+                _connectResults.Count >= _options.MaximumConnections)
+            {
+                throw new InvalidOperationException("Loopback transport connection limit reached.");
+            }
+
             var localConnection =
                 new ConnectionId(
                     _nextConnectionId++);
@@ -213,14 +233,6 @@ out NetworkTransportConnectResult result)
                 new NetworkTransportConnectResult(
                     localConnection,
                     NetworkTransportConnectStatus.Connected));
-
-            _incoming.Add(
-                localConnection,
-                new Queue<NetworkPacket>());
-
-            remoteTransport._incoming.Add(
-                remoteConnection,
-                new Queue<NetworkPacket>());
 
             _peers.Add(
                 localConnection,
@@ -287,6 +299,7 @@ out NetworkTransportConnectResult result)
         {
             _incoming.Remove(
                 connection);
+            RemovePendingAccept(connection);
 
             if (!_peers.Remove(
                     connection,
@@ -337,30 +350,17 @@ out NetworkTransportConnectResult result)
 
         lock (Sync)
         {
-            if (!_incoming.ContainsKey(
-                    connection))
+            if (!packet.Id.IsValid ||
+                packet.Channel is not (NetworkChannel.Reliable or NetworkChannel.Unreliable) ||
+                packet.Payload.Length > _options.MaximumPayloadSizeBytes ||
+                !_peers.TryGetValue(connection, out var peer) ||
+                packet.Payload.Length > peer.Transport._options.MaximumPayloadSizeBytes)
             {
                 return false;
             }
 
-            if (!_peers.TryGetValue(
-                    connection,
-                    out var peer))
-            {
-                return false;
-            }
-
-            if (!peer.Transport._incoming.TryGetValue(
-                    peer.Connection,
-                    out var queue))
-            {
-                return false;
-            }
-
-            queue.Enqueue(
-                packet);
-
-            return true;
+            return peer.Transport._incoming.TryEnqueue(peer.Connection, packet.Id,
+                packet.Channel, packet.Payload.Span);
         }
     }
 
@@ -372,27 +372,8 @@ out NetworkTransportConnectResult result)
 
         lock (Sync)
         {
-            foreach (var pair in
-                     _incoming)
-            {
-                if (pair.Value.TryDequeue(
-                        out packet))
-                {
-                    connection =
-                        pair.Key;
-
-                    return true;
-                }
-            }
+            return _incoming.TryDequeue(out connection, out packet);
         }
-
-        connection =
-            ConnectionId.Invalid;
-
-        packet =
-            default;
-
-        return false;
     }
 
     public void Dispose()

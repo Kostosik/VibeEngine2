@@ -47,6 +47,8 @@ public sealed class ReliableNetworkTransport :
         PendingPacket> _incoming =
         new();
 
+    private int _pendingSendBytes;
+    private int _reorderBufferBytes;
     private bool _disposed;
 
     public ReliableNetworkTransport(INetworkTransport inner)
@@ -102,6 +104,8 @@ public sealed class ReliableNetworkTransport :
 
         _connections.Clear();
         _incoming.Clear();
+        _pendingSendBytes = 0;
+        _reorderBufferBytes = 0;
 
         _inner.Stop();
     }
@@ -129,6 +133,11 @@ public sealed class ReliableNetworkTransport :
     {
         EnsureRunning();
 
+        if (_connections.Count >= _options.MaximumConnections)
+        {
+            throw new InvalidOperationException("Reliable transport connection limit reached.");
+        }
+
         var connection =
             _inner.Connect(
                 endpoint);
@@ -149,6 +158,15 @@ public sealed class ReliableNetworkTransport :
                 out connection,
                 out remoteEndpoint))
         {
+            if (!_connections.ContainsKey(connection) &&
+                _connections.Count >= _options.MaximumConnections)
+            {
+                _inner.Disconnect(connection);
+                connection = ConnectionId.Invalid;
+                remoteEndpoint = default;
+                return false;
+            }
+
             _connections.TryAdd(
                 connection,
                 new ConnectionState());
@@ -195,7 +213,8 @@ public sealed class ReliableNetworkTransport :
         if (!_connections.TryGetValue(
                 connection,
                 out var state) ||
-            !packet.Id.IsValid || IsReserved(packet.Id))
+            !packet.Id.IsValid || IsReserved(packet.Id) ||
+            packet.Payload.Length > _options.MaximumPayloadSizeBytes)
         {
             return false;
         }
@@ -218,7 +237,8 @@ public sealed class ReliableNetworkTransport :
         // unacknowledged earlier packet, even if Pending.Count is small.
         if (state.NextSendSequence == ulong.MaxValue ||
             state.NextSendSequence - state.SendWindowStart >= (ulong)_options.SendWindowSize ||
-            packet.Payload.Length > int.MaxValue - DataHeaderSize)
+            packet.Payload.Length + DataHeaderSize > _options.MaximumPendingSendBytes - state.PendingSendBytes ||
+            packet.Payload.Length + DataHeaderSize > _options.MaximumTotalPendingSendBytes - _pendingSendBytes)
         {
             return false;
         }
@@ -250,6 +270,8 @@ public sealed class ReliableNetworkTransport :
                 frame,
                 Stopwatch.GetTimestamp()));
 
+        state.PendingSendBytes += frame.Length;
+        _pendingSendBytes += frame.Length;
         state.NextSendSequence++;
 
         return true;
@@ -318,9 +340,11 @@ public sealed class ReliableNetworkTransport :
             // Only framed packets can acquire Reliable semantics here.
             if (packet.Id.IsValid &&
                 packet.Channel == NetworkChannel.Unreliable &&
-                state.ReadyCount < _options.ReceiveQueueCapacity)
+                packet.Payload.Length <= _options.MaximumPayloadSizeBytes &&
+                CanEnqueueReady(state, packet.Payload.Length))
             {
-                EnqueueIncoming(connection, state, packet);
+                EnqueueIncoming(connection, state,
+                    new NetworkPacket(packet.Id, packet.Channel, packet.Payload.ToArray()));
             }
         }
     }
@@ -352,7 +376,8 @@ public sealed class ReliableNetworkTransport :
         if (!IsValidSequence(sequence) ||
             !packetId.IsValid || IsReserved(packetId) ||
             channel != NetworkChannel.Reliable ||
-            payloadLength < 0 || payloadLength != span.Length - DataHeaderSize)
+            payloadLength < 0 || payloadLength > _options.MaximumPayloadSizeBytes ||
+            payloadLength != span.Length - DataHeaderSize)
         {
             return;
         }
@@ -382,20 +407,24 @@ public sealed class ReliableNetworkTransport :
             // Bound both storage and the distance from the missing head.
             // A refused packet is not acknowledged.
             if (sequence - state.NextReceiveSequence > (ulong)_options.ReorderWindowSize ||
-                state.Buffered.Count >= _options.ReorderWindowSize)
+                state.Buffered.Count >= _options.ReorderWindowSize ||
+                payloadLength > _options.MaximumReorderBufferBytes - state.ReorderBytes ||
+                payloadLength > _options.MaximumTotalReorderBufferBytes - _reorderBufferBytes)
             {
                 return;
             }
 
             state.Buffered.Add(sequence,
                 new NetworkPacket(packetId, channel, payload.ToArray()));
+            state.ReorderBytes += payloadLength;
+            _reorderBufferBytes += payloadLength;
             SendAck(connection, sequence);
             return;
         }
 
         // The expected packet has its own ready queue. Future packets cannot
         // consume its reorder slot and deadlock the stream.
-        if (state.ReadyCount >= _options.ReceiveQueueCapacity)
+        if (!CanEnqueueReady(state, payloadLength))
         {
             return;
         }
@@ -411,13 +440,20 @@ public sealed class ReliableNetworkTransport :
     {
         // Acknowledged future packets remain stored until there is room in
         // the ready queue. Promotion does not need to send another ACK.
-        while (state.ReadyCount < _options.ReceiveQueueCapacity &&
-            state.Buffered.Remove(state.NextReceiveSequence, out var packet))
+        while (state.Buffered.TryGetValue(state.NextReceiveSequence, out var packet) &&
+            CanEnqueueReady(state, packet.Payload.Length))
         {
+            state.Buffered.Remove(state.NextReceiveSequence);
+            state.ReorderBytes -= packet.Payload.Length;
+            _reorderBufferBytes -= packet.Payload.Length;
             EnqueueIncoming(connection, state, packet);
             state.NextReceiveSequence++;
         }
     }
+
+    private bool CanEnqueueReady(ConnectionState state, int payloadLength) =>
+        state.ReadyCount < _options.ReceiveQueueCapacity &&
+        payloadLength <= _options.MaximumReceiveQueueBytes - state.ReadyBytes;
 
     private void EnqueueIncoming(
         ConnectionId connection,
@@ -426,6 +462,7 @@ public sealed class ReliableNetworkTransport :
     {
         _incoming.Enqueue(new PendingPacket(connection, packet));
         state.ReadyCount++;
+        state.ReadyBytes += packet.Payload.Length;
     }
 
     private bool TryDequeueIncoming(
@@ -440,6 +477,7 @@ public sealed class ReliableNetworkTransport :
             }
 
             state.ReadyCount--;
+            state.ReadyBytes -= pending.Packet.Payload.Length;
             PromoteBuffered(pending.Connection, state);
             connection = pending.Connection;
             packet = pending.Packet;
@@ -465,10 +503,13 @@ public sealed class ReliableNetworkTransport :
         }
 
         var sequence = BinaryPrimitives.ReadUInt64LittleEndian(span.Slice(6, 8));
-        if (!IsValidSequence(sequence) || !state.Pending.Remove(sequence))
+        if (!IsValidSequence(sequence) || !state.Pending.Remove(sequence, out var pending))
         {
             return;
         }
+
+        state.PendingSendBytes -= pending.Frame.Length;
+        _pendingSendBytes -= pending.Frame.Length;
 
         while (state.SendWindowStart < state.NextSendSequence &&
             !state.Pending.ContainsKey(state.SendWindowStart))
@@ -479,7 +520,13 @@ public sealed class ReliableNetworkTransport :
 
     private void RemoveConnection(ConnectionId connection)
     {
-        _connections.Remove(connection);
+        if (!_connections.Remove(connection, out var state))
+        {
+            return;
+        }
+
+        _pendingSendBytes -= state.PendingSendBytes;
+        _reorderBufferBytes -= state.ReorderBytes;
 
         // Drop owned payloads immediately while preserving the order of
         // ready packets belonging to other connections.
@@ -666,6 +713,9 @@ public sealed class ReliableNetworkTransport :
             1;
 
         public int ReadyCount;
+        public int ReadyBytes;
+        public int PendingSendBytes;
+        public int ReorderBytes;
 
         public Dictionary<
             ulong,

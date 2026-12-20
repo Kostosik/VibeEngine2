@@ -4,6 +4,7 @@ using Engine.Core.Systems;
 using Engine.Core.Time;
 using Engine.ECS;
 using Engine.ECS.Components;
+using Engine.ECS.Entities;
 using Engine.Physics;
 using Engine.Physics.Collision;
 using Engine.Physics.Components;
@@ -14,6 +15,267 @@ namespace Engine.Tests.Physics;
 
 public sealed class PhysicsSystem2DTests
 {
+    [Theory]
+    [InlineData("transform")]
+    [InlineData("body")]
+    [InlineData("collider")]
+    public void ContactComponentRemoval_ExitsAndReadditionEnters(string component)
+    {
+        using var world = new World();
+        using var events = new EventBus();
+        AddLifecycleBody(world, LifecycleVector(0, 0), PhysicsBody2D.Static());
+        var entity = AddLifecycleBody(world, LifecycleVector(1, 0), PhysicsBody2D.Dynamic(Fixed32.One));
+        var physics = new PhysicsSystem2D(world, new PhysicsSettings2D(), events);
+
+        LifecycleStep(physics);
+        Assert.Equal(PhysicsContactPhase.Enter, Assert.Single(physics.ContactEvents).Phase);
+        world.Get<WorldTransform2D>(entity).Position = LifecycleVector(1, 0);
+
+        switch (component)
+        {
+            case "transform": world.Remove<WorldTransform2D>(entity); break;
+            case "body": world.Remove<PhysicsBody2D>(entity); break;
+            case "collider": world.Remove<Collider2D>(entity); break;
+        }
+
+        LifecycleStep(physics, 1);
+        Assert.Equal(PhysicsContactPhase.Exit, Assert.Single(physics.ContactEvents).Phase);
+        Assert.Empty(physics.Contacts);
+
+        switch (component)
+        {
+            case "transform": world.Add(entity, new WorldTransform2D(LifecycleVector(1, 0))); break;
+            case "body": world.Add(entity, PhysicsBody2D.Dynamic(Fixed32.One)); break;
+            case "collider": world.Add(entity, new Collider2D(new CircleShape2D(Fixed32.One))); break;
+        }
+
+        LifecycleStep(physics, 2);
+        Assert.Equal(PhysicsContactPhase.Enter, Assert.Single(physics.ContactEvents).Phase);
+    }
+
+    [Theory]
+    [InlineData("destroy")]
+    [InlineData("remove transform")]
+    [InlineData("disable")]
+    [InlineData("mask")]
+    [InlineData("trigger")]
+    [InlineData("move away")]
+    [InlineData("move into")]
+    [InlineData("resize")]
+    public void SleepingBody_WakesWhenSolidSupportChanges(string change)
+    {
+        using var world = new World();
+        using var events = new EventBus();
+        var floor = AddLifecycleBody(world, LifecycleVector(0, 4), PhysicsBody2D.Static());
+        world.Get<Collider2D>(floor) = new Collider2D(new AabbShape2D(LifecycleVector(32, 1)));
+        var body = AddLifecycleBody(world, LifecycleVector(0, 18), PhysicsBody2D.Dynamic(Fixed32.One));
+        var settings = new PhysicsSettings2D { Gravity = LifecycleVector(0, -9.8f) };
+        var physics = new PhysicsSystem2D(world, settings, events);
+
+        for (ulong tick = 0; tick < 240; tick++)
+            LifecycleStep(physics, tick);
+
+        Assert.True(world.GetReadOnly<PhysicsBody2D>(body).IsSleeping);
+        Assert.Single(physics.Contacts);
+        var trigger = AddLifecycleBody(world, world.GetReadOnly<WorldTransform2D>(body).Position,
+            PhysicsBody2D.Static());
+        world.Get<Collider2D>(trigger).IsTrigger = true;
+        LifecycleStep(physics, 240);
+        Assert.True(world.GetReadOnly<PhysicsBody2D>(body).IsSleeping);
+        var before = world.GetReadOnly<WorldTransform2D>(body).Position.Y;
+        switch (change)
+        {
+            case "destroy": world.DestroyEntity(floor); break;
+            case "remove transform": world.Remove<WorldTransform2D>(floor); break;
+            case "disable": world.Get<Collider2D>(floor).Enabled = false; break;
+            case "mask": world.Get<Collider2D>(floor).CollisionMask = 0; break;
+            case "trigger": world.Get<Collider2D>(floor).IsTrigger = true; break;
+            case "move away": world.Get<WorldTransform2D>(floor).Position = LifecycleVector(0, 0); break;
+            case "move into": world.Get<WorldTransform2D>(floor).Position = LifecycleVector(0, 4.2f); break;
+            case "resize": world.Get<WorldTransform2D>(floor).Scale = LifecycleVector(1, 2); break;
+        }
+
+        // Even a sleep timeout shorter than a fixed tick must not cancel a contact wake.
+        settings.SleepTime = Fixed32.FromRatio(1, 100);
+        LifecycleStep(physics, 241);
+        Assert.False(world.GetReadOnly<PhysicsBody2D>(body).IsSleeping);
+        if (change != "move into" && change != "resize")
+        {
+            LifecycleStep(physics, 242);
+            Assert.True(world.GetReadOnly<WorldTransform2D>(body).Position.Y < before);
+        }
+    }
+
+    [Fact]
+    public void SleepingBody_WakesWhenNewStaticColliderPenetratesIt()
+    {
+        using var world = new World();
+        using var events = new EventBus();
+        var body = AddLifecycleBody(world, FixedVector2.Zero, PhysicsBody2D.Dynamic(Fixed32.One));
+        world.Get<PhysicsBody2D>(body).Sleep();
+        var physics = new PhysicsSystem2D(world, new PhysicsSettings2D(), events);
+        LifecycleStep(physics);
+
+        AddLifecycleBody(world, LifecycleVector(1, 0), PhysicsBody2D.Static());
+        LifecycleStep(physics, 1);
+        Assert.False(world.GetReadOnly<PhysicsBody2D>(body).IsSleeping);
+    }
+
+    [Fact]
+    public void ResetContactState_ClearsPublishedContactsWithoutClearingEventBus()
+    {
+        using var world = new World();
+        using var events = new EventBus();
+        using var subscription = events.Subscribe<PhysicsContactEvent>(_ => { });
+        AddLifecycleBody(world, FixedVector2.Zero, PhysicsBody2D.Static());
+        AddLifecycleBody(world, LifecycleVector(1, 0), PhysicsBody2D.Static());
+        var physics = new PhysicsSystem2D(world, new PhysicsSettings2D(), events);
+
+        LifecycleStep(physics);
+        Assert.Single(physics.Contacts);
+        physics.ResetContactState();
+        Assert.Empty(physics.Contacts);
+        Assert.Empty(physics.ContactEvents);
+        Assert.Equal(1, events.PendingCount);
+
+        LifecycleStep(physics, 1);
+        Assert.Equal(PhysicsContactPhase.Enter, Assert.Single(physics.ContactEvents).Phase);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void RestoreWorld_ClearsContactHistory(bool persistent, bool inspectBeforeStep)
+    {
+        using var world = new World();
+        using var events = new EventBus();
+        AddLifecycleBody(world, FixedVector2.Zero, PhysicsBody2D.Static());
+        AddLifecycleBody(world, LifecycleVector(1, 0), PhysicsBody2D.Static());
+        var physics = new PhysicsSystem2D(world, new PhysicsSettings2D(), events);
+        var snapshot = world.CreateSnapshot();
+        var state = world.CaptureState();
+        LifecycleStep(physics);
+        Assert.Single(physics.Contacts);
+
+        if (persistent)
+            world.RestoreState(state);
+        else
+            world.RestoreSnapshot(snapshot);
+
+        if (inspectBeforeStep)
+        {
+            Assert.Empty(physics.Contacts);
+            Assert.Empty(physics.ContactEvents);
+        }
+
+        LifecycleStep(physics, 1);
+        Assert.Equal(PhysicsContactPhase.Enter, Assert.Single(physics.ContactEvents).Phase);
+    }
+
+    [Fact]
+    public void RestoreSnapshot_RestingBodyRemainsAsleep()
+    {
+        using var world = new World();
+        using var events = new EventBus();
+        var floor = AddLifecycleBody(world, LifecycleVector(0, 4), PhysicsBody2D.Static());
+        world.Get<Collider2D>(floor) = new Collider2D(new AabbShape2D(LifecycleVector(32, 1)));
+        var body = AddLifecycleBody(world, LifecycleVector(0, 5.5f), PhysicsBody2D.Dynamic(Fixed32.One));
+        world.Get<PhysicsBody2D>(body).Sleep();
+        var physics = new PhysicsSystem2D(world,
+            new PhysicsSettings2D { Gravity = LifecycleVector(0, -9.8f) }, events);
+        LifecycleStep(physics);
+        Assert.True(world.GetReadOnly<PhysicsBody2D>(body).IsSleeping);
+        var snapshot = world.CreateSnapshot();
+
+        world.DestroyEntity(floor);
+        LifecycleStep(physics, 1);
+        world.RestoreSnapshot(snapshot);
+        LifecycleStep(physics, 2);
+
+        Assert.True(world.GetReadOnly<PhysicsBody2D>(body).IsSleeping);
+        Assert.Equal(PhysicsContactPhase.Enter, Assert.Single(physics.ContactEvents).Phase);
+        Assert.Equal(LifecycleVector(0, 5.5f), world.GetReadOnly<WorldTransform2D>(body).Position);
+    }
+
+    [Fact]
+    public void ContactEntityIndexReuse_ExitsOldGenerationAndEntersNewGeneration()
+    {
+        using var world = new World();
+        using var events = new EventBus();
+        var first = AddLifecycleBody(world, FixedVector2.Zero, PhysicsBody2D.Static());
+        var old = AddLifecycleBody(world, LifecycleVector(1, 0), PhysicsBody2D.Static());
+        var physics = new PhysicsSystem2D(world, new PhysicsSettings2D(), events);
+        LifecycleStep(physics);
+
+        world.DestroyEntity(old);
+        var replacement = AddLifecycleBody(world, LifecycleVector(1, 0), PhysicsBody2D.Static());
+        Assert.Equal(old.Index, replacement.Index);
+        Assert.NotEqual(old, replacement);
+        LifecycleStep(physics, 1);
+
+        Assert.Equal(2, physics.ContactEvents.Count);
+        Assert.Contains(physics.ContactEvents, e => e.Phase == PhysicsContactPhase.Exit &&
+            e.Manifold.Pair == new CollisionPair(first, old));
+        Assert.Contains(physics.ContactEvents, e => e.Phase == PhysicsContactPhase.Enter &&
+            e.Manifold.Pair == new CollisionPair(first, replacement));
+        Assert.Equal(new CollisionPair(first, replacement), Assert.Single(physics.Contacts).Pair);
+    }
+
+    [Fact]
+    public void ContactTypeChange_ExitsCollisionAndEntersTrigger()
+    {
+        using var world = new World();
+        using var events = new EventBus();
+        AddLifecycleBody(world, FixedVector2.Zero, PhysicsBody2D.Static());
+        var entity = AddLifecycleBody(world, LifecycleVector(1, 0), PhysicsBody2D.Static());
+        var physics = new PhysicsSystem2D(world, new PhysicsSettings2D(), events);
+        LifecycleStep(physics);
+
+        world.Get<Collider2D>(entity).IsTrigger = true;
+        LifecycleStep(physics, 1);
+
+        Assert.Collection(physics.ContactEvents,
+            e => { Assert.Equal(PhysicsContactPhase.Exit, e.Phase); Assert.Equal(PhysicsContactType.Collision, e.Type); },
+            e => { Assert.Equal(PhysicsContactPhase.Enter, e.Phase); Assert.Equal(PhysicsContactType.Trigger, e.Type); });
+        Assert.Empty(physics.Contacts);
+    }
+
+    [Fact]
+    public void ContactOnlyWithinSubsteps_DoesNotPublishTriggerEvents()
+    {
+        using var world = new World();
+        using var events = new EventBus();
+        var mover = PhysicsBody2D.Kinematic();
+        mover.Velocity = LifecycleVector(4, 0);
+        var entity = AddLifecycleBody(world, LifecycleVector(-2, 0), mover);
+        var trigger = AddLifecycleBody(world, FixedVector2.Zero, PhysicsBody2D.Static());
+        world.Get<Collider2D>(entity) = new Collider2D(new CircleShape2D(Fixed32.FromFloat(0.3f)));
+        world.Get<Collider2D>(trigger) = new Collider2D(new CircleShape2D(Fixed32.FromFloat(0.3f))) { IsTrigger = true };
+        var physics = new PhysicsSystem2D(world, new PhysicsSettings2D { Substeps = 4 }, events);
+
+        physics.FixedUpdate(new FixedSystemContext(new SimulationTime(Fixed32.One, new Tick(0))));
+        Assert.Equal(LifecycleVector(2, 0), world.GetReadOnly<WorldTransform2D>(entity).Position);
+        Assert.Empty(physics.ContactEvents);
+    }
+
+    private static EntityId AddLifecycleBody(World world, FixedVector2 position, PhysicsBody2D body)
+    {
+        var entity = world.CreateEntity();
+        world.Add(entity, new WorldTransform2D(position));
+        world.Add(entity, new Collider2D(new CircleShape2D(Fixed32.One)));
+        world.Add(entity, body);
+        return entity;
+    }
+
+    private static FixedVector2 LifecycleVector(float x, float y) =>
+        new(Fixed32.FromFloat(x), Fixed32.FromFloat(y));
+
+    private static void LifecycleStep(PhysicsSystem2D physics, ulong tick = 0) =>
+        physics.FixedUpdate(new FixedSystemContext(
+            new SimulationTime(Fixed32.FromFloat(0.05f), new Tick(tick))));
+
     [Fact]
     public void AabbCollider_UsesWorldTransformScale()
     {

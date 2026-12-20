@@ -9,6 +9,7 @@ using Engine.Physics.BroadPhase;
 using Engine.Physics.Collision;
 using Engine.Physics.Components;
 using Engine.Physics.Joints;
+using Engine.Physics.Shapes;
 
 namespace Engine.Physics;
 
@@ -38,6 +39,10 @@ public sealed class PhysicsSystem2D :
     private readonly List<PhysicsContactEvent> _contactEvents = new();
     private readonly List<CollisionPair> _currentContactPairs = new();
     private readonly List<CollisionPair> _exitedContactPairs = new();
+    private readonly HashSet<EntityId> _wokenThisStep = new();
+    private ulong _restoreVersion;
+    private bool _hasContactHistory;
+
     public PhysicsSystem2D(
         World world,
         PhysicsSettings2D settings,
@@ -49,6 +54,7 @@ public sealed class PhysicsSystem2D :
         ArgumentNullException.ThrowIfNull(events);
 
         _world = world;
+        _restoreVersion = world.StateRestoreVersion;
         _settings = settings;
         _events = events;
 
@@ -65,15 +71,28 @@ public sealed class PhysicsSystem2D :
     new DistanceJointSolver2D();
     }
 
-    public IReadOnlyList<CollisionManifold> Contacts =>
-        _manifolds;
+    public IReadOnlyList<CollisionManifold> Contacts
+    {
+        get
+        {
+            EnsureContactStateCurrent();
+            return _manifolds;
+        }
+    }
 
-    public IReadOnlyList<PhysicsContactEvent> ContactEvents =>
-        _contactEvents;
+    public IReadOnlyList<PhysicsContactEvent> ContactEvents
+    {
+        get
+        {
+            EnsureContactStateCurrent();
+            return _contactEvents;
+        }
+    }
 
     public void FixedUpdate(
     FixedSystemContext context)
     {
+        EnsureContactStateCurrent();
         ClearTransientState();
 
         var substeps =
@@ -198,7 +217,9 @@ public sealed class PhysicsSystem2D :
                 continue;
             }
 
-            if (body.IsSleeping)
+            if (body.IsSleeping ||
+                _wokenThisStep.Contains(item.Entity) ||
+                !_world.Has<WorldTransform2D>(item.Entity))
             {
                 continue;
             }
@@ -260,7 +281,9 @@ public sealed class PhysicsSystem2D :
             var joint =
                 item.Component;
 
-            if (!joint.Enabled)
+            if (!joint.Enabled ||
+                !_world.Has<WorldTransform2D>(joint.First) ||
+                !_world.Has<WorldTransform2D>(joint.Second))
             {
                 continue;
             }
@@ -308,15 +331,44 @@ public sealed class PhysicsSystem2D :
              PhysicsBodyType.Dynamic &&
              !other.IsSleeping))
         {
+            WakeForContact(entity, ref body);
+        }
+    }
+
+    private void WakeForContact(EntityId entity, ref PhysicsBody2D body)
+    {
+        if (body.BodyType == PhysicsBodyType.Dynamic && body.IsSleeping)
+        {
             body.WakeUp();
+            _wokenThisStep.Add(entity);
+        }
+    }
+
+    private void WakeLostContactBody(EntityId entity)
+    {
+        if (!_world.Has<PhysicsBody2D>(entity) ||
+            !_world.Has<WorldTransform2D>(entity))
+        {
+            return;
+        }
+
+        WakeForContact(entity, ref _world.Get<PhysicsBody2D>(entity));
+    }
+
+    private void EnsureContactStateCurrent()
+    {
+        if (_restoreVersion != _world.StateRestoreVersion)
+        {
+            ResetContactState();
         }
     }
 
     public void ResetContactState()
     {
         _previousContacts.Clear();
-        _currentContacts.Clear();
-        _contactEvents.Clear();
+        ClearTransientState();
+        _hasContactHistory = false;
+        _restoreVersion = _world.StateRestoreVersion;
     }
 
     private bool Integrate(
@@ -334,8 +386,8 @@ public sealed class PhysicsSystem2D :
                 continue;
             }
 
-            if (body.BodyType == PhysicsBodyType.Dynamic &&
-                body.IsSleeping)
+            if ((body.BodyType == PhysicsBodyType.Dynamic && body.IsSleeping) ||
+                !_world.Has<WorldTransform2D>(item.Entity))
             {
                 continue;
             }
@@ -388,7 +440,7 @@ public sealed class PhysicsSystem2D :
                 continue;
             }
 
-            if (body.IsSleeping)
+            if (body.IsSleeping || !_world.Has<WorldTransform2D>(item.Entity))
             {
                 continue;
             }
@@ -466,13 +518,9 @@ public sealed class PhysicsSystem2D :
                     ? PhysicsContactType.Trigger
                     : PhysicsContactType.Collision;
 
-            _currentContacts[pair] =
-                new ContactState(
-                    type,
-                    manifold);
-
             if (type == PhysicsContactType.Trigger)
             {
+                _currentContacts[pair] = new ContactState(type, manifold, null);
                 continue;
             }
 
@@ -486,10 +534,55 @@ public sealed class PhysicsSystem2D :
                 ref _world.Get<PhysicsBody2D>(
                     pair.Second);
 
+            StaticContactGeometry? staticGeometry = null;
+
+            if (firstBody.BodyType == PhysicsBodyType.Dynamic &&
+                secondBody.BodyType == PhysicsBodyType.Static)
+            {
+                staticGeometry = StaticContactGeometry.FromProxy(second.Value);
+            }
+            else if (secondBody.BodyType == PhysicsBodyType.Dynamic &&
+                     firstBody.BodyType == PhysicsBodyType.Static)
+            {
+                staticGeometry = StaticContactGeometry.FromProxy(first.Value);
+            }
+
+            _currentContacts[pair] = new ContactState(type, manifold, staticGeometry);
+
             if (firstBody.InverseMass > Fixed32.Zero ||
                 secondBody.InverseMass > Fixed32.Zero)
             {
                 _solverManifolds.Add(manifold);
+
+                if (firstBody.IsSleeping || secondBody.IsSleeping)
+                {
+                    // Initial/restored resting contacts establish a baseline without
+                    // waking valid sleepers. New penetration still requires response.
+                    var changed = _previousContacts.TryGetValue(pair, out var previous) &&
+                                  previous.Type == PhysicsContactType.Collision
+                        ? previous.StaticGeometry != staticGeometry
+                        : _hasContactHistory ||
+                          manifold.Contact.Penetration > _settings.PenetrationSlop;
+
+                    if (changed)
+                    {
+                        WakeForContact(pair.First, ref firstBody);
+                        WakeForContact(pair.Second, ref secondBody);
+                    }
+                }
+            }
+        }
+
+        // Loss of a previous solid contact must wake surviving sleeping bodies even
+        // when the other entity/component no longer exists or is now a trigger.
+        foreach (var (pair, previous) in _previousContacts)
+        {
+            if (previous.Type == PhysicsContactType.Collision &&
+                (!_currentContacts.TryGetValue(pair, out var current) ||
+                 current.Type != PhysicsContactType.Collision))
+            {
+                WakeLostContactBody(pair.First);
+                WakeLostContactBody(pair.Second);
             }
         }
     }
@@ -635,6 +728,8 @@ public sealed class PhysicsSystem2D :
                 pair.Key,
                 pair.Value);
         }
+
+        _hasContactHistory = true;
     }
 
     private void Publish(
@@ -656,7 +751,8 @@ public sealed class PhysicsSystem2D :
         {
             var entity = item.Entity;
 
-            if (!_world.Has<Collider2D>(entity))
+            if (!_world.Has<Collider2D>(entity) ||
+                !_world.Has<WorldTransform2D>(entity))
             {
                 continue;
             }
@@ -733,6 +829,10 @@ public sealed class PhysicsSystem2D :
         _manifolds.Clear();
         _currentContacts.Clear();
         _contactEvents.Clear();
+        _solverManifolds.Clear();
+        _currentContactPairs.Clear();
+        _exitedContactPairs.Clear();
+        _wokenThisStep.Clear();
     }
 
     private void ClearForces()
@@ -764,5 +864,22 @@ public sealed class PhysicsSystem2D :
 
     private readonly record struct ContactState(
         PhysicsContactType Type,
-        CollisionManifold Manifold);
+        CollisionManifold Manifold,
+        StaticContactGeometry? StaticGeometry);
+
+    private readonly record struct StaticContactGeometry(
+        EntityId Entity,
+        FixedVector2 Position,
+        Fixed32 Rotation,
+        PhysicsShape2D Shape)
+    {
+        public static StaticContactGeometry FromProxy(PhysicsColliderProxy proxy) =>
+            new(
+                proxy.Entity,
+                proxy.WorldPosition,
+                proxy.Collider.Shape.Type == PhysicsShapeType.Polygon
+                    ? proxy.WorldRotation
+                    : Fixed32.Zero,
+                proxy.Collider.Shape);
+    }
 }

@@ -766,6 +766,7 @@ Services.Graphics;
         TryCleanup(StopProfilingCore);
         TryCleanup(DisposeTilemapRenderSystem);
         TryCleanup(Simulation.Shutdown);
+        TryCleanup(Physics.ResetContactState);
         TryCleanup(DisposeAudioEcsSystem);
         TryCleanup(DisposeSpriteRenderSystem);
         TryCleanup(DisposeParticleRuntime);
@@ -832,6 +833,7 @@ Services.Graphics;
         }
 
         // Каждая подсистема очищается независимо от остальных.
+        TryCleanup(Physics.ResetContactState);
         TryCleanup(DisposeAudioEcsSystem);
         TryCleanup(DisposeSpriteRenderSystem);
         TryCleanup(DisposeParticleRuntime);

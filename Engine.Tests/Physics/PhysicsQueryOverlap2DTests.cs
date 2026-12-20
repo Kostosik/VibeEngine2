@@ -14,6 +14,54 @@ namespace Engine.Tests.Physics;
 
 public sealed class PhysicsQueryOverlap2DTests
 {
+    [Fact]
+    public void OverlapPoint_RefreshesIndexAfterRestoreSnapshot()
+    {
+        using var world = new World();
+        var entity = world.CreateEntity();
+        world.Add(entity, new WorldTransform2D(FixedVector2.Zero));
+        world.Add(entity, new Collider2D(new CircleShape2D(Fixed32.One)));
+        var snapshot = world.CreateSnapshot();
+        var newPosition = new FixedVector2(Fixed32.FromInt(10), Fixed32.Zero);
+        world.Get<WorldTransform2D>(entity).Position = newPosition;
+        var query = new PhysicsQuery2D(world);
+        var results = new List<EntityId>();
+        query.OverlapPoint(newPosition, results);
+        Assert.Equal(new[] { entity }, results);
+
+        world.RestoreSnapshot(snapshot);
+        query.OverlapPoint(newPosition, results);
+        Assert.Empty(results);
+        query.OverlapPoint(FixedVector2.Zero, results);
+        Assert.Equal(new[] { entity }, results);
+    }
+
+    [Fact]
+    public void OverlapPoint_RefreshesIndexAfterRestoreStateWithEqualStorageVersions()
+    {
+        using var world = new World();
+        using var source = new World();
+        var entity = world.CreateEntity();
+        var replacement = source.CreateEntity();
+        var newPosition = new FixedVector2(Fixed32.FromInt(10), Fixed32.Zero);
+        world.Add(entity, new WorldTransform2D(FixedVector2.Zero));
+        world.Add(entity, new Collider2D(new CircleShape2D(Fixed32.One)));
+        source.Add(replacement, new WorldTransform2D(newPosition));
+        source.Add(replacement, new Collider2D(new CircleShape2D(Fixed32.One)));
+
+        var query = new PhysicsQuery2D(world);
+        var results = new List<EntityId>();
+        query.OverlapPoint(FixedVector2.Zero, results);
+        Assert.Equal(new[] { entity }, results);
+
+        world.RestoreState(source.CaptureState());
+
+        query.OverlapPoint(FixedVector2.Zero, results);
+        Assert.Empty(results);
+        query.OverlapPoint(newPosition, results);
+        Assert.Equal(new[] { replacement }, results);
+    }
+
 
     [Fact]
     public void OverlapPoint_RefreshesIndexAfterTransformChange()

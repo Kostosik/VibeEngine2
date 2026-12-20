@@ -6,7 +6,7 @@ using Engine.Core.Time;
 namespace Engine.Networking.Transport;
 
 public sealed class ReliableNetworkTransport :
-    INetworkTransport
+    INetworkTransport, ITransportPollScope
 {
     private const uint Magic =
         0x31544E52;
@@ -51,6 +51,10 @@ public sealed class ReliableNetworkTransport :
 
     // Avoid scanning all pending frames for every delivered application packet.
     private TimeSpan _nextDeliveryCheckAt = TimeSpan.MaxValue;
+    private bool _polling;
+    private int _remainingFrames;
+    private int _remainingConnectResults;
+    private int _remainingDisconnects;
     private int _pendingSendBytes;
     private int _reorderBufferBytes;
     private bool _disposed;
@@ -122,6 +126,7 @@ public sealed class ReliableNetworkTransport :
         _connections.Clear();
         _incoming.Clear();
         _timedOutConnections.Clear();
+        _polling = false;
         _nextDeliveryCheckAt = TimeSpan.MaxValue;
         _pendingSendBytes = 0;
         _reorderBufferBytes = 0;
@@ -134,8 +139,14 @@ public sealed class ReliableNetworkTransport :
     {
         EnsureRunning();
 
-        while (_inner.TryReceiveConnectResult(out result))
+        var budget = _polling ? _remainingConnectResults : _options.MaximumFramesPerPoll;
+        for (var i = 0; i < budget && _inner.TryReceiveConnectResult(out result); i++)
         {
+            if (_polling)
+            {
+                _remainingConnectResults--;
+            }
+
             // An already closed connection cannot become connected again
             // because of a stale result from the underlying transport.
             if (!_connections.ContainsKey(result.Connection))
@@ -228,8 +239,14 @@ public sealed class ReliableNetworkTransport :
             return true;
         }
 
-        while (_inner.TryReceiveDisconnect(out connection))
+        var budget = _polling ? _remainingDisconnects : _options.MaximumFramesPerPoll;
+        for (var i = 0; i < budget && _inner.TryReceiveDisconnect(out connection); i++)
         {
+            if (_polling)
+            {
+                _remainingDisconnects--;
+            }
+
             // Ignore duplicate notifications and connections already closed
             // by the wrapper or rejected at its capacity boundary.
             if (RemoveConnection(connection))
@@ -347,10 +364,40 @@ public sealed class ReliableNetworkTransport :
     private static bool IsValidSequence(ulong sequence) =>
         sequence != 0 && sequence != ulong.MaxValue;
 
+    bool ITransportPollScope.HasDeferredEstablishmentEvents =>
+        _polling && (_remainingConnectResults == 0 ||
+            (_inner as ITransportPollScope)?.HasDeferredEstablishmentEvents == true);
+
+    bool ITransportPollScope.HasDeferredDisconnectEvents =>
+        _polling && (_remainingDisconnects == 0 ||
+            (_inner as ITransportPollScope)?.HasDeferredDisconnectEvents == true);
+
+    void ITransportPollScope.BeginPoll()
+    {
+        EnsureRunning();
+        (_inner as ITransportPollScope)?.BeginPoll();
+        _polling = true;
+        _remainingFrames = _options.MaximumFramesPerPoll;
+        _remainingConnectResults = _options.MaximumFramesPerPoll;
+        _remainingDisconnects = _options.MaximumFramesPerPoll;
+    }
+
+    void ITransportPollScope.EndPoll()
+    {
+        _polling = false;
+        (_inner as ITransportPollScope)?.EndPoll();
+    }
+
     private void PumpIncoming()
     {
-        while (_inner.TryReceive(out var connection, out var packet))
+        var budget = _polling ? _remainingFrames : _options.MaximumFramesPerPoll;
+        for (var i = 0; i < budget && _inner.TryReceive(out var connection, out var packet); i++)
         {
+            if (_polling)
+            {
+                _remainingFrames--;
+            }
+
             if (!_connections.TryGetValue(connection, out var state))
             {
                 continue;

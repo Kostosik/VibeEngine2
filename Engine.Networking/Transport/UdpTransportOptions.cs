@@ -8,6 +8,9 @@ public sealed class UdpTransportOptions
     // Includes pending handshakes and connections awaiting disconnect notification.
     public int MaximumConnections { get; init; } = 128;
 
+    // Maximum raw datagrams examined per session update or standalone poll.
+    public int MaximumDatagramsPerPoll { get; init; } = 256;
+
     public int ReceiveQueueCapacity { get; init; } = 64;
 
     public int MaximumReceiveQueueBytes { get; init; } = 128 * 1024;
@@ -20,6 +23,8 @@ public sealed class UdpTransportOptions
             throw new ArgumentOutOfRangeException(nameof(MaximumDatagramSizeBytes));
         if (MaximumConnections <= 0)
             throw new ArgumentOutOfRangeException(nameof(MaximumConnections));
+        if (MaximumDatagramsPerPoll <= 0)
+            throw new ArgumentOutOfRangeException(nameof(MaximumDatagramsPerPoll));
         if (ReceiveQueueCapacity <= 0)
             throw new ArgumentOutOfRangeException(nameof(ReceiveQueueCapacity));
         if (MaximumReceiveQueueBytes <= 0)

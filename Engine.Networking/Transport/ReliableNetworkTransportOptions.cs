@@ -11,6 +11,9 @@ public sealed class ReliableNetworkTransportOptions
     // Maximum packets ready for delivery per connection (both channels).
     public int ReceiveQueueCapacity { get; init; } = 64;
 
+    // Frames examined per session update or standalone receive, including invalid frames and ACKs.
+    public int MaximumFramesPerPoll { get; init; } = 256;
+
     public int MaximumConnections { get; init; } = 64;
 
     // Application payload; the inner transport can impose a smaller limit.
@@ -51,6 +54,8 @@ public sealed class ReliableNetworkTransportOptions
         if (ReliableDeliveryTimeout <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(ReliableDeliveryTimeout));
 
+        if (MaximumFramesPerPoll <= 0)
+            throw new ArgumentOutOfRangeException(nameof(MaximumFramesPerPoll));
         if (MaximumConnections <= 0)
             throw new ArgumentOutOfRangeException(nameof(MaximumConnections));
         if (MaximumPayloadSizeBytes <= 0 || MaximumPayloadSizeBytes > int.MaxValue - 21)

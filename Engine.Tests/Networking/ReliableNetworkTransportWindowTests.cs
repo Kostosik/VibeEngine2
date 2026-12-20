@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using Engine.Networking.Connections;
 using Engine.Networking.Packets;
+using Engine.Networking.Sessions;
 using Engine.Networking.Transport;
 using Engine.Tests.Application;
 
@@ -406,6 +407,81 @@ public sealed class ReliableNetworkTransportWindowTests
         peer.Reconnect();
         Assert.True(peer.Send(1));
         Assert.False(peer.Transport.TryReceiveDisconnect(out _));
+    }
+
+    [Fact]
+    public void SessionPoll_UsesOneFrameBudgetAcrossReceives_AndCountsMalformedFrames()
+    {
+        using var inner = new ManualTransport();
+        using var session = new NetworkSession(new ReliableNetworkTransport(inner,
+            new ReliableNetworkTransportOptions { MaximumFramesPerPoll = 2 }, new TestClock()));
+        session.Start();
+        var connection = session.Connect(new NetworkEndpoint("poll-peer", 3100));
+        inner.ConnectResults.Enqueue(new NetworkTransportConnectResult(
+            connection.Id, NetworkTransportConnectStatus.Connected));
+        var received = new List<byte>();
+        session.PacketReceived += (_, packet) => received.Add(packet.Payload.Span[0]);
+        inner.Incoming.Enqueue((connection.Id, new NetworkPacket(
+            new PacketId(ushort.MaxValue), NetworkChannel.Unreliable, new byte[] { 0 })));
+        for (byte i = 1; i <= 5; i++)
+        {
+            inner.Incoming.Enqueue((connection.Id, new NetworkPacket(
+                new PacketId(42), NetworkChannel.Unreliable, new[] { i })));
+        }
+
+        session.Update();
+        Assert.Equal(new byte[] { 1 }, received);
+        Assert.Equal(4, inner.Incoming.Count);
+        session.Update();
+        Assert.Equal(new byte[] { 1, 2, 3 }, received);
+        session.Update();
+        Assert.Equal(new byte[] { 1, 2, 3, 4, 5 }, received);
+    }
+
+    [Fact]
+    public void DeferredConnectResults_DoNotConsumeApplicationFramesBeforeEstablishment()
+    {
+        using var inner = new ManualTransport();
+        using var session = new NetworkSession(new ReliableNetworkTransport(inner,
+            new ReliableNetworkTransportOptions { MaximumFramesPerPoll = 1 }, new TestClock()));
+        session.Start();
+        var a = session.Connect(new NetworkEndpoint("peer-a", 3100));
+        var b = session.Connect(new NetworkEndpoint("peer-b", 3100));
+        inner.ConnectResults.Enqueue(new NetworkTransportConnectResult(a.Id, NetworkTransportConnectStatus.Connected));
+        inner.ConnectResults.Enqueue(new NetworkTransportConnectResult(b.Id, NetworkTransportConnectStatus.Connected));
+        inner.Incoming.Enqueue((b.Id,
+            new NetworkPacket(new PacketId(42), NetworkChannel.Unreliable, new byte[] { 1 })));
+        var delivered = new List<ConnectionId>();
+        session.PacketReceived += (id, _) => delivered.Add(id);
+
+        session.Update();
+        Assert.Equal(NetworkConnectionState.Connecting, b.State);
+        Assert.Empty(delivered);
+        Assert.Single(inner.Incoming);
+        session.Update();
+        Assert.Equal(NetworkConnectionState.Connected, b.State);
+        Assert.Empty(delivered);
+        session.Update();
+        Assert.Equal(new[] { b.Id }, delivered);
+    }
+
+    [Fact]
+    public void BoundedStandalonePoll_StillExpiresPendingDeliveryUnderInvalidTraffic()
+    {
+        using var peer = new Peer(new ReliableNetworkTransportOptions
+        {
+            MaximumFramesPerPoll = 2,
+            ReliableDeliveryTimeout = TimeSpan.FromMilliseconds(50)
+        });
+        Assert.True(peer.Send(1));
+        var malformed = new NetworkPacket(new PacketId(ushort.MaxValue),
+            NetworkChannel.Unreliable, new byte[] { 0 });
+        peer.Inject(malformed, malformed, malformed, malformed, malformed);
+        peer.Clock.Advance(TimeSpan.FromMilliseconds(50));
+        Assert.False(peer.Transport.TryReceive(out _, out _));
+        Assert.Equal(3, peer.Inner.Incoming.Count);
+        Assert.True(peer.Transport.TryReceiveDisconnect(out var disconnected));
+        Assert.Equal(peer.Connection, disconnected);
     }
 
     private static NetworkPacket[] SendFrames(Peer sender, int count)

@@ -1,5 +1,6 @@
 ﻿using Engine.Networking.Connections;
 using Engine.Networking.Packets;
+using Engine.Networking.Sessions;
 using Engine.Networking.Transport;
 using System.Net;
 using System.Net.Sockets;
@@ -185,6 +186,42 @@ public sealed class UdpTransportTests
         client.Disconnect(connection);
         AssertEventually(() => server.TryReceiveDisconnect(out _));
         Assert.False(server.TryReceive(out _, out _));
+    }
+
+    [Fact]
+    public void SessionUpdate_ProcessesOnlyOneDatagramBatch_WithRemainingDataNextUpdate()
+    {
+        using var server = new NetworkSession(new UdpTransport(new UdpTransportOptions
+        {
+            MaximumDatagramsPerPoll = 2
+        }));
+        using var client = new NetworkSession(new UdpTransport());
+        var endpoint = new NetworkEndpoint("127.0.0.1", 29100);
+        server.Start(new NetworkListenEndpoint(endpoint.Host, endpoint.Port));
+        client.Start(new NetworkListenEndpoint("127.0.0.1", 29101));
+        var connection = client.Connect(endpoint);
+        AssertEventually(() =>
+        {
+            server.Update();
+            client.Update();
+            return server.Connections.Count == 1 &&
+                connection.State == NetworkConnectionState.Connected;
+        });
+
+        var received = new List<byte>();
+        server.PacketReceived += (_, packet) => received.Add(packet.Payload.Span[0]);
+        for (byte i = 1; i <= 5; i++)
+        {
+            Assert.True(client.Send(connection.Id,
+                new NetworkPacket(new PacketId(1), NetworkChannel.Unreliable, new[] { i })));
+        }
+
+        server.Update();
+        Assert.Equal(new byte[] { 1, 2 }, received);
+        server.Update();
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, received);
+        server.Update();
+        Assert.Equal(new byte[] { 1, 2, 3, 4, 5 }, received);
     }
 
     [Fact]

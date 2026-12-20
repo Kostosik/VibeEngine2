@@ -2,6 +2,7 @@ namespace Engine.Networking.Transport;
 
 public sealed class WebSocketTransportOptions
 {
+    // Includes closing sockets and completed connections with unconsumed lifecycle events.
     public int MaximumConnections { get; init; } = 64;
 
     public int SendQueueCapacity { get; init; } = 8;
@@ -10,6 +11,9 @@ public sealed class WebSocketTransportOptions
 
     // Includes the two-byte PacketId header.
     public int MaximumMessageSizeBytes { get; init; } = 64 * 1024;
+
+    // Includes partial reads and empty fragments, not just payload bytes.
+    public int MaximumReceiveSegmentsPerMessage { get; init; } = 256;
 
     public TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(15);
 
@@ -40,6 +44,11 @@ public sealed class WebSocketTransportOptions
             throw new ArgumentOutOfRangeException(
                 nameof(MaximumMessageSizeBytes),
                 "Maximum message size must include at least the PacketId header.");
+        }
+
+        if (MaximumReceiveSegmentsPerMessage <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(MaximumReceiveSegmentsPerMessage));
         }
 
         if (ConnectTimeout <= TimeSpan.Zero)

@@ -1,7 +1,11 @@
-﻿using Engine.Core.Math;
+﻿using Engine.Core.Events;
+using Engine.Core.Math;
+using Engine.Core.Systems;
+using Engine.Core.Time;
 using Engine.ECS;
 using Engine.ECS.Components;
 using Engine.ECS.Entities;
+using Engine.Physics;
 using Engine.Physics.Components;
 using Engine.Physics.Queries;
 using Engine.Physics.Shapes;
@@ -575,6 +579,60 @@ public sealed class PhysicsQueryOverlap2DTests
         query.OverlapBounds(new FixedBounds2(Vector(-1, -1), Vector(1, 1)),
             results, layerMask, includeTriggers);
         Assert.Equal(expected, results.Contains(entity));
+    }
+
+    [Theory]
+    [InlineData(PhysicsShapeType.Aabb)]
+    [InlineData(PhysicsShapeType.Circle)]
+    [InlineData(PhysicsShapeType.Polygon)]
+    public void DegenerateScaledCollider_IsExcludedUntilScaleRecovers(PhysicsShapeType shapeType)
+    {
+        using var world = new World();
+        using var events = new EventBus();
+        var normal = world.CreateEntity();
+        world.Add(normal, new WorldTransform2D(FixedVector2.Zero));
+        world.Add(normal, PhysicsBody2D.Static());
+        world.Add(normal, new Collider2D(new AabbShape2D(Vector(4, 4))));
+
+        var scaled = world.CreateEntity();
+        var collider = shapeType switch
+        {
+            PhysicsShapeType.Aabb => new Collider2D(new AabbShape2D(Vector(0.005f, 1))),
+            PhysicsShapeType.Circle => new Collider2D(new CircleShape2D(Fixed32.FromFloat(0.005f))),
+            PhysicsShapeType.Polygon => new Collider2D(new PolygonShape2D(new[]
+            {
+                Vector(-1, -1), Vector(1, -1), Vector(1, 1), Vector(-1, 1)
+            })),
+            _ => throw new ArgumentOutOfRangeException(nameof(shapeType))
+        };
+        world.Add(scaled, collider);
+        world.Add(scaled, PhysicsBody2D.Static());
+        world.Add(scaled, new WorldTransform2D(FixedVector2.Zero)
+        {
+            Scale = Vector(0.001f, 0.001f)
+        });
+
+        var query = new PhysicsQuery2D(world);
+        var results = new List<EntityId>();
+        var physics = new PhysicsSystem2D(world, new PhysicsSettings2D(), events);
+
+        // A valid but tiny nonzero scale can collapse a size or an edge cross product.
+        Assert.True(query.Raycast(Vector(-3, 0), Vector(1, 0), Fixed32.FromInt(6), out var hit));
+        Assert.Equal(normal, hit.Entity);
+        query.OverlapPoint(FixedVector2.Zero, results);
+        Assert.Equal(new[] { normal }, results);
+        query.OverlapBounds(new FixedBounds2(Vector(-0.5f, -0.5f), Vector(0.5f, 0.5f)), results);
+        Assert.Equal(new[] { normal }, results);
+        physics.FixedUpdate(new FixedSystemContext(new SimulationTime(Fixed32.Zero, Tick.Zero)));
+        Assert.Empty(physics.Contacts);
+
+        // The original geometry remains intact and becomes usable again after rescaling.
+        Assert.Equal(collider.Shape, world.GetReadOnly<Collider2D>(scaled).Shape);
+        world.Get<WorldTransform2D>(scaled).Scale = FixedVector2.One;
+        query.OverlapPoint(FixedVector2.Zero, results);
+        Assert.Equal(new[] { normal, scaled }, results);
+        physics.FixedUpdate(new FixedSystemContext(new SimulationTime(Fixed32.Zero, new Tick(1))));
+        Assert.Single(physics.Contacts);
     }
 
     private static FixedVector2 Vector(float x, float y) =>

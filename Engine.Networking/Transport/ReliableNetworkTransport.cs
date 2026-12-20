@@ -32,13 +32,11 @@ public sealed class ReliableNetworkTransport :
     private const int DataHeaderSize =
         21;
 
-    private const int MaxBufferedPacketsPerConnection =
-        1024;
-
     private static readonly TimeSpan RetransmitInterval =
         TimeSpan.FromMilliseconds(100);
 
     private readonly INetworkTransport _inner;
+    private readonly ReliableNetworkTransportOptions _options;
 
     private readonly Dictionary<
         ConnectionId,
@@ -51,8 +49,14 @@ public sealed class ReliableNetworkTransport :
 
     private bool _disposed;
 
+    public ReliableNetworkTransport(INetworkTransport inner)
+        : this(inner, new ReliableNetworkTransportOptions())
+    {
+    }
+
     public ReliableNetworkTransport(
-        INetworkTransport inner)
+        INetworkTransport inner,
+        ReliableNetworkTransportOptions options)
     {
         ArgumentNullException.ThrowIfNull(
             inner);
@@ -65,8 +69,12 @@ public sealed class ReliableNetworkTransport :
                 nameof(inner));
         }
 
+        ArgumentNullException.ThrowIfNull(options);
+        options.Validate();
+
         _inner =
             inner;
+        _options = options;
     }
 
     public NetworkTransportCapabilities Capabilities =>
@@ -103,8 +111,17 @@ public sealed class ReliableNetworkTransport :
     {
         EnsureRunning();
 
-        return _inner.TryReceiveConnectResult(
-            out result);
+        if (!_inner.TryReceiveConnectResult(out result))
+        {
+            return false;
+        }
+
+        if (result.Status != NetworkTransportConnectStatus.Connected)
+        {
+            RemoveConnection(result.Connection);
+        }
+
+        return true;
     }
 
     public ConnectionId Connect(
@@ -147,11 +164,8 @@ public sealed class ReliableNetworkTransport :
     {
         EnsureRunning();
 
-        _connections.Remove(
-            connection);
-
-        _inner.Disconnect(
-            connection);
+        RemoveConnection(connection);
+        _inner.Disconnect(connection);
     }
 
     public bool TryReceiveDisconnect(
@@ -162,9 +176,7 @@ public sealed class ReliableNetworkTransport :
         if (_inner.TryReceiveDisconnect(
                 out connection))
         {
-            _connections.Remove(
-                connection);
-
+            RemoveConnection(connection);
             return true;
         }
 
@@ -182,7 +194,8 @@ public sealed class ReliableNetworkTransport :
 
         if (!_connections.TryGetValue(
                 connection,
-                out var state))
+                out var state) ||
+            !packet.Id.IsValid || IsReserved(packet.Id))
         {
             return false;
         }
@@ -197,6 +210,15 @@ public sealed class ReliableNetworkTransport :
 
         if (packet.Channel !=
             NetworkChannel.Reliable)
+        {
+            return false;
+        }
+
+        // ACKs for newer packets must not slide the window past an
+        // unacknowledged earlier packet, even if Pending.Count is small.
+        if (state.NextSendSequence == ulong.MaxValue ||
+            state.NextSendSequence - state.SendWindowStart >= (ulong)_options.SendWindowSize ||
+            packet.Payload.Length > int.MaxValue - DataHeaderSize)
         {
             return false;
         }
@@ -239,41 +261,14 @@ public sealed class ReliableNetworkTransport :
     {
         EnsureRunning();
 
-        if (_incoming.TryDequeue(
-                out var pending))
+        if (TryDequeueIncoming(out connection, out packet))
         {
-            connection =
-                pending.Connection;
-
-            packet =
-                pending.Packet;
-
             return true;
         }
 
         RetransmitExpired();
-
         PumpIncoming();
-
-        if (_incoming.TryDequeue(
-                out pending))
-        {
-            connection =
-                pending.Connection;
-
-            packet =
-                pending.Packet;
-
-            return true;
-        }
-
-        connection =
-            ConnectionId.Invalid;
-
-        packet =
-            default;
-
-        return false;
+        return TryDequeueIncoming(out connection, out packet);
     }
 
     public void Dispose()
@@ -291,202 +286,212 @@ public sealed class ReliableNetworkTransport :
             true;
     }
 
+    private static bool IsReserved(PacketId id) =>
+        id.Value is DataPacketId or AckPacketId;
+
+    private static bool IsValidSequence(ulong sequence) =>
+        sequence != 0 && sequence != ulong.MaxValue;
+
     private void PumpIncoming()
     {
-        while (
-            _inner.TryReceive(
-                out var connection,
-                out var packet))
+        while (_inner.TryReceive(out var connection, out var packet))
         {
-            if (!_connections.ContainsKey(
-                    connection))
+            if (!_connections.TryGetValue(connection, out var state))
             {
                 continue;
             }
 
-            if (packet.Id ==
-                new PacketId(DataPacketId) &&
-                TryProcessData(
-                    connection,
-                    packet))
+            // Outer control IDs are always consumed, including malformed
+            // frames. They must never reach application packet handlers.
+            if (packet.Id.Value == DataPacketId)
             {
+                ProcessData(connection, state, packet);
                 continue;
             }
 
-            if (packet.Id ==
-                new PacketId(AckPacketId) &&
-                TryProcessAck(
-                    connection,
-                    packet))
+            if (packet.Id.Value == AckPacketId)
             {
+                ProcessAck(state, packet);
                 continue;
             }
 
-            _incoming.Enqueue(
-                new PendingPacket(
-                    connection,
-                    packet));
+            // Only framed packets can acquire Reliable semantics here.
+            if (packet.Id.IsValid &&
+                packet.Channel == NetworkChannel.Unreliable &&
+                state.ReadyCount < _options.ReceiveQueueCapacity)
+            {
+                EnqueueIncoming(connection, state, packet);
+            }
         }
     }
 
-    private bool TryProcessData(
+    private void ProcessData(
         ConnectionId connection,
+        ConnectionState state,
         NetworkPacket packet)
     {
-        if (packet.Channel !=
-            NetworkChannel.Unreliable)
+        if (packet.Channel != NetworkChannel.Unreliable)
         {
-            return false;
+            return;
         }
 
-        var span =
-            packet.Payload.Span;
-
-        if (span.Length <
-            DataHeaderSize)
+        var span = packet.Payload.Span;
+        if (span.Length < DataHeaderSize || !ValidateHeader(span, DataMessage))
         {
-            return false;
+            return;
         }
 
-        if (!ValidateHeader(
-                span,
-                DataMessage))
+        var sequence = BinaryPrimitives.ReadUInt64LittleEndian(span.Slice(6, 8));
+        var packetId = new PacketId(
+            BinaryPrimitives.ReadUInt16LittleEndian(span.Slice(14, 2)));
+        var channel = (NetworkChannel)span[16];
+        var payloadLength = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(17, 4));
+
+        // Compare against the remaining span instead of adding an
+        // untrusted length to the header size.
+        if (!IsValidSequence(sequence) ||
+            !packetId.IsValid || IsReserved(packetId) ||
+            channel != NetworkChannel.Reliable ||
+            payloadLength < 0 || payloadLength != span.Length - DataHeaderSize)
         {
-            return false;
+            return;
         }
 
-        var sequence =
-            BinaryPrimitives.ReadUInt64LittleEndian(
-                span.Slice(6, 8));
-
-        var packetId =
-            new PacketId(
-                BinaryPrimitives.ReadUInt16LittleEndian(
-                    span.Slice(14, 2)));
-
-        if (!packetId.IsValid)
+        if (sequence < state.NextReceiveSequence)
         {
-            return true;
+            // The sequence was already accepted into the ordered queue.
+            SendAck(connection, sequence);
+            return;
         }
 
-        var channel =
-            (NetworkChannel)span[16];
-
-        if (channel !=
-            NetworkChannel.Reliable)
+        var payload = span.Slice(DataHeaderSize, payloadLength);
+        if (state.Buffered.TryGetValue(sequence, out var previous))
         {
-            return true;
-        }
-
-        var payloadLength =
-            BinaryPrimitives.ReadInt32LittleEndian(
-                span.Slice(17, 4));
-
-        if (payloadLength < 0 ||
-            span.Length !=
-            DataHeaderSize +
-            payloadLength)
-        {
-            return true;
-        }
-
-        SendAck(
-            connection,
-            sequence);
-
-        var state =
-            _connections[connection];
-
-        if (sequence <
-            state.NextReceiveSequence)
-        {
-            return true;
-        }
-
-        if (sequence >
-            state.NextReceiveSequence)
-        {
-            if (state.Buffered.Count <
-                MaxBufferedPacketsPerConnection)
+            // Do not replace already acknowledged content with a
+            // different payload claiming the same buffered sequence.
+            if (previous.Id == packetId &&
+                previous.Payload.Span.SequenceEqual(payload))
             {
-                state.Buffered.TryAdd(
-                    sequence,
-                    new NetworkPacket(
-                        packetId,
-                        channel,
-                        span.Slice(
-                                DataHeaderSize,
-                                payloadLength)
-                            .ToArray()));
+                SendAck(connection, sequence);
+            }
+            return;
+        }
+
+        if (sequence > state.NextReceiveSequence)
+        {
+            // Bound both storage and the distance from the missing head.
+            // A refused packet is not acknowledged.
+            if (sequence - state.NextReceiveSequence > (ulong)_options.ReorderWindowSize ||
+                state.Buffered.Count >= _options.ReorderWindowSize)
+            {
+                return;
             }
 
-            return true;
+            state.Buffered.Add(sequence,
+                new NetworkPacket(packetId, channel, payload.ToArray()));
+            SendAck(connection, sequence);
+            return;
         }
 
-        _incoming.Enqueue(
-            new PendingPacket(
-                connection,
-                new NetworkPacket(
-                    packetId,
-                    channel,
-                    span.Slice(
-                            DataHeaderSize,
-                            payloadLength)
-                        .ToArray())));
-
-        state.NextReceiveSequence++;
-
-        while (
-            state.Buffered.Remove(
-                state.NextReceiveSequence,
-                out var bufferedPacket))
+        // The expected packet has its own ready queue. Future packets cannot
+        // consume its reorder slot and deadlock the stream.
+        if (state.ReadyCount >= _options.ReceiveQueueCapacity)
         {
-            _incoming.Enqueue(
-                new PendingPacket(
-                    connection,
-                    bufferedPacket));
+            return;
+        }
 
+        EnqueueIncoming(connection, state,
+            new NetworkPacket(packetId, channel, payload.ToArray()));
+        state.NextReceiveSequence++;
+        PromoteBuffered(connection, state);
+        SendAck(connection, sequence);
+    }
+
+    private void PromoteBuffered(ConnectionId connection, ConnectionState state)
+    {
+        // Acknowledged future packets remain stored until there is room in
+        // the ready queue. Promotion does not need to send another ACK.
+        while (state.ReadyCount < _options.ReceiveQueueCapacity &&
+            state.Buffered.Remove(state.NextReceiveSequence, out var packet))
+        {
+            EnqueueIncoming(connection, state, packet);
             state.NextReceiveSequence++;
         }
-
-        return true;
     }
 
-    private bool TryProcessAck(
+    private void EnqueueIncoming(
         ConnectionId connection,
+        ConnectionState state,
         NetworkPacket packet)
     {
-        if (packet.Channel !=
-            NetworkChannel.Unreliable)
+        _incoming.Enqueue(new PendingPacket(connection, packet));
+        state.ReadyCount++;
+    }
+
+    private bool TryDequeueIncoming(
+        out ConnectionId connection,
+        out NetworkPacket packet)
+    {
+        while (_incoming.TryDequeue(out var pending))
         {
-            return false;
+            if (!_connections.TryGetValue(pending.Connection, out var state))
+            {
+                continue;
+            }
+
+            state.ReadyCount--;
+            PromoteBuffered(pending.Connection, state);
+            connection = pending.Connection;
+            packet = pending.Packet;
+            return true;
         }
 
-        var span =
-            packet.Payload.Span;
+        connection = ConnectionId.Invalid;
+        packet = default;
+        return false;
+    }
 
-        if (span.Length !=
-            HeaderSize)
+    private void ProcessAck(ConnectionState state, NetworkPacket packet)
+    {
+        if (packet.Channel != NetworkChannel.Unreliable)
         {
-            return false;
+            return;
         }
 
-        if (!ValidateHeader(
-                span,
-                AckMessage))
+        var span = packet.Payload.Span;
+        if (span.Length != HeaderSize || !ValidateHeader(span, AckMessage))
         {
-            return false;
+            return;
         }
 
-        var sequence =
-            BinaryPrimitives.ReadUInt64LittleEndian(
-                span.Slice(6, 8));
+        var sequence = BinaryPrimitives.ReadUInt64LittleEndian(span.Slice(6, 8));
+        if (!IsValidSequence(sequence) || !state.Pending.Remove(sequence))
+        {
+            return;
+        }
 
-        _connections[connection]
-            .Pending
-            .Remove(sequence);
+        while (state.SendWindowStart < state.NextSendSequence &&
+            !state.Pending.ContainsKey(state.SendWindowStart))
+        {
+            state.SendWindowStart++;
+        }
+    }
 
-        return true;
+    private void RemoveConnection(ConnectionId connection)
+    {
+        _connections.Remove(connection);
+
+        // Drop owned payloads immediately while preserving the order of
+        // ready packets belonging to other connections.
+        var count = _incoming.Count;
+        for (var i = 0; i < count; i++)
+        {
+            var packet = _incoming.Dequeue();
+            if (packet.Connection != connection)
+            {
+                _incoming.Enqueue(packet);
+            }
+        }
     }
 
     private void SendAck(
@@ -567,14 +572,6 @@ public sealed class ReliableNetworkTransport :
         ulong sequence,
         NetworkPacket packet)
     {
-        if (packet.Payload.Length >
-            int.MaxValue)
-        {
-            throw new ArgumentException(
-                "Network packet payload is too large.",
-                nameof(packet));
-        }
-
         var payloadLength =
             packet.Payload.Length;
 
@@ -663,8 +660,12 @@ public sealed class ReliableNetworkTransport :
         public ulong NextSendSequence =
             1;
 
+        public ulong SendWindowStart = 1;
+
         public ulong NextReceiveSequence =
             1;
+
+        public int ReadyCount;
 
         public Dictionary<
             ulong,

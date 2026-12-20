@@ -101,7 +101,7 @@ BomberMan подтверждает, что текущие сетевые transpo
 - `NetworkLockstep` ожидает batch каждого участника и не подходит как обязательный серверный цикл для обычной client-server игры.
 - `RollbackBuffer` сохраняет ECS World, а не полное состояние Simulation.
 - `ReplicationChannel` не предоставляет полноценный per-client lifecycle, автоматическое отслеживание изменений и interest management.
-- В `ReliableNetworkTransport` остаются вопросы ACK/reorder buffers, pending sends, retransmit limits и congestion/flow control.
+- В NET-02 добавлены bounded ACK/reorder/ready buffers, pending sends и retransmit limits; adaptive congestion control для UDP, per-peer rate limiting и production security остаются открытыми.
 - Существует транзитивная зависимость `Engine.Runtime -> Engine.Simulations -> Engine.Networking` из-за размещения `NetworkLockstep` в `Engine.Simulations`; её архитектурное решение остаётся отдельной задачей.
 
 Подробное описание существующих контрактов находится в [NETWORKING.md](architecture/NETWORKING.md) и API-документах Networking, Replication и Simulation.
@@ -227,6 +227,30 @@ Reconnect tokens, lobby, PlayerId, match snapshot DTO и правила disconne
 3.9. Провести целевые проверки потери, дублирования, переупорядочивания, заполнения буферов, timeout и disconnect.
 
 **Критерий завершения:** очереди и память ограничены, доставка имеет документированные гарантии, peer корректно отключается при нарушении лимитов или потере связи. Для публичного multiplayer обязательно применён выбранный защищённый transport/security stack.
+
+### NET-02: Transport Reliability — реализация завершена в feature-ветке, ожидает согласования интеграции
+
+Ветка: `feature/net-02-transport-reliability`. Проверенный код: [`6891359b9b0f2328a388da79ba95b0dfa9abc823`](https://github.com/Kostosik/VibeEngine2/commit/6891359b9b0f2328a388da79ba95b0dfa9abc823). Изменения не интегрированы в master.
+
+| Пункт | Результат NET-02 |
+|---|---|
+| 3.1 | ACK только после сохранения или для ранее принятого sequence; ordered delivery и bounded windows. |
+| 3.2 | Ограничения pending, reorder, ready queues, размеров, connection slots, per-peer/global payload budgets. |
+| 3.3 | Ограниченные retries/backoff/absolute deadline; закрытие соединения при необратимом разрыве ordered stream, освобождение ресурсов и локальный disconnect. |
+| 3.4 | NET-01 heartbeat сохранён; один отложенный Pong при временном backpressure, без продления deadline; отзыв admission/ClientId и новый ID при reconnect подтверждены. |
+| 3.5 | Bounded send window, отказ Send при перегрузке, WebSocket/TCP backpressure; полноценный adaptive congestion control собственного UDP не реализован. |
+| 3.6 | UDP payload budget 1200 байт с engine framing по умолчанию (1181 Unreliable / 1160 Reliable прикладных байт); WebSocket 64 KiB вместе с header. Без engine fragmentation/reassembly. |
+| 3.7 | Проверка transport/control envelope, размеров, типов и sequences до сохранения данных. Полный аудит прикладных сериализаторов не проведён. |
+| 3.8 | Bounded polling, per-peer queues, connection capacity и WebSocket segment limit/fair reads; полноценной per-peer rate limiting и host-level DoS protection нет. |
+| 3.9 | Автоматические unit/integration проверки потерь, дубликатов, reorder, backpressure, timeout, disconnect, admission/reconnect и initial replication. |
+
+**Проверка 20.12.2026:** Debian 13, .NET SDK 8.0.428, Release; 185/185 тестов: Networking/Replication 169, NetworkLockstep 7, Dedicated Server 9. Включены реальные localhost UDP/reliable и WebSocket/Kestrel, а также детерминированные loss/reorder/timeout проверки. Dedicated Server тесты подтверждают отсутствие регрессий host, не сквозной игровой сценарий. Ревью 21.12.2026 подтвердило неизменность проверенного кода; до интеграции требуется повторный прогон на объединённом дереве актуальной master. Документирование не является повторным запуском тестов.
+
+**Архитектурное решение:** сохранить INetworkTransport и существующее разделение transport/protocol/replication; новые Runtime/Hosting dependencies не требуются. Полный initial sync пока отправляется одним burst; при отклонённом Spawn соединение прекращается, а не остаётся допущенным с заведомо неполной репликой.
+
+**Граница готовности:** NET-02 завершает согласованный localhost/trusted-network baseline, но не закрывает весь production security gate этапа 3. Перед публичным deployment отдельно требуется защищённый transport stack/authentication, per-peer rate limits, проверка прикладного deserialization/command ingress, host resource limits и проверка в условиях внешней сети. Browser WASM с новой реализацией, WSS, длительная нагрузка и полномасштабный multiplayer не проверены. `ReplicationChannel` streaming/atomic initial sync и очистка replica World при disconnect остаются задачами этапа 7.
+
+Контракты: [Networking API](API/Networking.md), [Networking Replication API](API/Networking-Replication.md), [NETWORKING.md](architecture/NETWORKING.md).
 
 ## Этап 4. Общая Server Composition для разных Host
 
@@ -438,7 +462,9 @@ Reconnect tokens, lobby, PlayerId, match snapshot DTO и правила disconne
 
 Peer Protocol Lifecycle и Admission (этап 2) реализован, прошёл необходимые регрессионные проверки и интегрирован в master через согласованный PR #14. Состав объединённого дерева совпадает с проверенным до merge.
 
-Следующее направление по существующей ROADMAP — этап 3 (надёжность, ограничения и безопасность транспорта). Конкретная задача, приоритет и порядок её начала согласуются отдельно в управляющем контуре проекта. Game Session membership, ownership и восстановление участника после reconnect остаются следующими архитектурными слоями.
+### NET-02: готов к согласованию интеграции
+
+Реализация bounded transport baseline этапа 3 завершена в отдельной ветке, проверенный SHA и результаты приведены выше. Слияние с master требует согласования управляющим контуром и повторной регрессии после обновления относительно master. После интеграции следующее направление — этап 4 (Server Composition); конкретная задача согласуется отдельно. Game Session membership, ownership и восстановление участника после reconnect остаются следующими архитектурными слоями.
 
 ### Что отложено
 
@@ -447,5 +473,5 @@ Peer Protocol Lifecycle и Admission (этап 2) реализован, прош
 - **Listen Server:** остаётся обязательным end-to-end критерием архитектуры, но сначала нужно завершить общий Server Composition и Command Ingress.
 - **Delta replication, compression и interest management:** после полного snapshot lifecycle и измерений.
 
-**Критерии следующего этапа:** приведены в разделе этапа 3; NET-01 сам по себе не закрывает ограничений транспорта. Реализация следующей задачи не начата.
+**Критерии следующего этапа:** приведены в разделе этапа 4. NET-02 не отменяет незакрытые production gates этапа 3. Реализация следующей задачи не начата.
 

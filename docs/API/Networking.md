@@ -12,6 +12,7 @@
 | Connections | NetworkEndpoint, NetworkListenEndpoint, ConnectionId, NetworkConnection | Удалённый адрес, локальный адрес прослушивания, идентификатор, направление и состояние соединения |
 | Packets | NetworkPacket, PacketId, NetworkChannel | Низкоуровневый контейнер данных |
 | Sessions | NetworkSession | Запуск транспорта, подключение, принятие соединений и события пакетов |
+| Protocol (optional) | NetworkPeerProtocol, NetworkProtocolOptions, NetworkPeer, NetworkClientId | Handshake, admission, временная идентичность, фильтр игрового обмена и peer lifecycle |
 | Messaging | NetworkMessage<T>, NetworkMessageChannel | Типизированная сериализация сообщений и обработчики |
 | Topology | INetworkTopology, NetworkTopologyPlan, NetworkTopologyConnector | Предписанный граф соединений между заранее известными узлами |
 | Architecture / Authority | NetworkArchitecture, ClientServerNetwork, P2PNetwork, INetworkAuthority | Композиция сессии, топологии и выбранного узла authority |
@@ -266,6 +267,7 @@ session.Update();
 - Start(NetworkListenEndpoint? listenEndpoint = null), Stop() и Dispose();
 - Для обратной совместимости временно сохранён obsolete overload Start(NetworkEndpoint): он трактует host/port как локальный listen endpoint и отклоняет URI; новый код должен использовать NetworkListenEndpoint.
 - Connect(NetworkEndpoint endpoint) — создать исходящий NetworkConnection в состоянии Connecting;
+- Protocol — опциональный контроллер Peer Protocol; null в raw-режиме;
 - Disconnect(connectionId);
 - Send(connectionId, packet);
 - TryReceive(out connectionId, out packet);
@@ -278,7 +280,8 @@ session.Update();
 - ConnectionFailed — исходящая попытка завершилась неуспешно, с типизированной `NetworkConnectionFailureReason`;
 - ConnectionAccepted — входящее соединение принято после transport-level establishment;
 - ConnectionDisconnected — ранее установленное соединение отключено локально или удалённо;
-- PacketReceived — получен пакет для известного соединения.
+- ApplicationConnectionReady — соединение готово к обмену прикладными пакетами (после admission в protocol mode, после transport establishment в raw mode);
+- PacketReceived — получен разрешённый прикладной пакет для известного соединения.
 
 ### Polling и состояние соединения
 
@@ -289,13 +292,129 @@ Update выполняет последовательность:
 1. Забирает результаты исходящих попыток через `TryReceiveConnectResult()`: переводит connection в `Connected` или `Failed` и вызывает соответствующее событие.
 2. Забирает входящие соединения через `TryAccept()` и добавляет их в `Connections` в состоянии `Connected`.
 3. Обрабатывает удалённые отключения через `TryReceiveDisconnect()` и удаляет завершённые соединения.
-4. Забирает доступные пакеты и вызывает `PacketReceived` только для зарегистрированных соединений в состоянии `Connected`.
+4. Проверяет deadlines опционального Peer Protocol.
+5. Забирает доступные пакеты для зарегистрированных Connected connections. В protocol mode обрабатывает control packets и фильтрует прикладные сообщения до admission; разрешённые пакеты передаёт в `PacketReceived`.
 
 `Connect(endpoint)` регистрирует исходящее соединение в состоянии `Connecting`. Сам возврат `ConnectionId` не означает, что peer уже подключён. Переход в `Connected` или `Failed` происходит при последующем `NetworkSession.Update()` после получения транспортного результата.
 
-`Disconnect()` отменяет pending попытку либо завершает установленное соединение. `Stop()` завершает и очищает известные соединения, останавливает transport и публикует `ConnectionDisconnected` для соединений, которые к моменту остановки были установлены.
+`Disconnect()` отменяет pending попытку либо завершает установленное raw-соединение. Для установленного protocol peer он инициирует graceful close; его допуск отзывается немедленно, а transport закрывается после CloseAck или тайм-аута. `Stop()` принудительно завершает и очищает известные соединения, останавливает transport и публикует `ConnectionDisconnected` для соединений, которые к моменту остановки были установлены.
 
 NetworkSession.Dispose() вызывает Stop() и Dispose() переданного INetworkTransport. Сессия тем самым владеет переданным объектом транспорта; не освобождай тот же транспорт отдельно до завершения сессии.
+
+### Опциональный режим Peer Protocol (NET-01)
+
+Существующий конструктор `NetworkSession(INetworkTransport)` сохраняет raw-режим: `Protocol == null`, дополнительного handshake нет. Для server-authoritative client/server используй `NetworkSession(INetworkTransport, NetworkProtocolOptions)`. Обе стороны соединения должны включить этот режим и иметь совместимые identity. Включение только с одной стороны не предоставляет совместимость со старым raw-протоколом.
+
+Протокол требует capability `Reliable` с упорядоченной доставкой. Подходят `LoopbackTransport`, `ReliableNetworkTransport(new UdpTransport())` и `WebSocketTransport`. Прямой `UdpTransport` не подходит. Серверная роль принимает входящие соединения, клиентская открывает не более одного соединения с сервером. P2P и произвольные topology/lockstep сценарии остаются в raw-режиме, если приложение не выбирает эту client/server-модель явно.
+
+Пример настройки server/client поверх Reliable UDP (один процесс только для иллюстрации):
+
+~~~csharp
+using Engine.Networking.Connections;
+using Engine.Networking.Protocol;
+using Engine.Networking.Sessions;
+using Engine.Networking.Transport;
+
+var identity = new NetworkProtocolIdentity(
+    NetworkProtocolIdentity.CurrentProtocolVersion,
+    new Guid("12345678-1234-5678-9abc-123456789abc"), // Заменить стабильным ID игры.
+    1); // Версия прикладного сетевого протокола.
+
+using var server = new NetworkSession(
+    new ReliableNetworkTransport(new UdpTransport()),
+    new NetworkProtocolOptions(NetworkProtocolRole.Server, identity)
+    {
+        // Только пример локального допуска; не аутентификация.
+        AdmissionPolicy = request => NetworkAdmissionResult.Accept()
+    });
+
+using var client = new NetworkSession(
+    new ReliableNetworkTransport(new UdpTransport()),
+    new NetworkProtocolOptions(NetworkProtocolRole.Client, identity));
+
+server.Protocol!.PeerAdmitted += peer =>
+{
+    // Зарегистрировать допущенного клиента для будущей Game Session.
+    Console.WriteLine($"Admitted: {peer.ClientId.Value}");
+};
+
+server.Protocol.PeerLeft += (peer, formerId) =>
+{
+    // Удалить привязки игрока/ownership по formerId.
+};
+
+client.Protocol!.PeerRejected += (peer, reason) =>
+    Console.WriteLine($"Rejected: {reason}");
+
+server.Start(new NetworkListenEndpoint("127.0.0.1", 7777));
+client.Start(new NetworkListenEndpoint("127.0.0.1", 7778));
+var connection = client.Connect(new NetworkEndpoint("127.0.0.1", 7777));
+
+// Регулярно вызывать на каждой стороне её собственный Update:
+// server.Update();
+// client.Update();
+// Игровой обмен начинается после ApplicationConnectionReady.
+~~~
+
+Для WebSocket передаются те же options, но на стороне сервера используется уже существующий hosting adapter, а обе сессии стартуют без listen endpoint. Dedicated и Listen Server используют один серверный протокол; Host и Runtime его не создают автоматически.
+
+#### Handshake и идентичность
+
+`NetworkProtocolIdentity` содержит ненулевые `ProtocolVersion`, `ApplicationProtocolVersion` и непустой стабильный `ApplicationId` (Guid). В текущем протоколе все три значения должны совпасть точно; negotiation диапазона версий не реализована. При изменении несовместимой игровой схемы приложение должно обновлять свою protocol version.
+
+Состояния `NetworkPeerState` независимы от `NetworkConnectionState`:
+
+| Состояние peer | Значение |
+|---|---|
+| Negotiating | Transport уже Connected, handshake ещё не завершён |
+| AwaitingConfirmation | ID зарезервирован, ожидается подтверждение/отправка подтверждения |
+| Admitted | Локальный протокол принял peer, игровой обмен разрешён |
+| Closing | Допуск отозван, может продолжаться обмен управляющими сообщениями завершения |
+| Closed | Peer удалён из активных отображений |
+
+1. Клиент отправляет `ClientHello` с identity и необязательным `AdmissionData`.
+2. Сервер проверяет совместимость, capacity и синхронную `AdmissionPolicy`. При успехе резервирует ID и отправляет `AdmissionAccepted`.
+3. Клиент проверяет ответ, отправляет `AdmissionAck` с полученным ID и локально становится Admitted, если отправка Ack принята транспортом.
+4. Сервер становится Admitted только после получения соответствующего Ack. Повторные корректные Hello/Ack не выдают второй ID и не вызывают новый допуск. Первые reliable игровые сообщения клиента доставляются после Ack; unreliable пакет, пришедший раньше server-side admission, будет отброшен.
+
+`NetworkClientId` — отдельный readonly record struct с ненулевым `ulong Value`; 0 — Invalid. Сервер выдаёт ID из монотонного счётчика своего экземпляра `NetworkSession` / `NetworkPeerProtocol`, включая повторные Start/Stop; пропуски возможны из-за незавершённых резервирований. ID не является глобальным между серверами, постоянным аккаунтом, PlayerId, NetworkNodeId или локальным ConnectionId. При reconnect создаётся новый ID; восстановление игрового участника — отдельная политика Game Session.
+
+`NetworkPeer.ClientId` и методы `TryGetClientId(ConnectionId, out NetworkClientId)` / `TryGetConnectionId(NetworkClientId, out ConnectionId)` предоставляют только действующие admitted ID. Резервированный ID до admission не доступен через эти отображения. `TryGetPeer` и `Peers` позволяют наблюдать также negotiating и closing peers.
+
+#### Admission и ограничения
+
+`NetworkAdmissionRequest` предоставляет локальное соединение, identity и непрозрачные данные клиента (максимум 256 байт). `NetworkAdmissionResult.Accept()` разрешает допуск; `Reject(reason)` или default result отклоняет. Если policy не задана, совместимый клиент в пределах capacity принимается. Callback выполняется синхронно в session pump: не блокируй его длительным I/O. Исключение policy преобразуется в `InternalError` без передачи текста исключения клиенту.
+
+`NetworkAdmissionReason`: `None` (успех), `ProtocolVersionMismatch`, `ApplicationMismatch`, `ApplicationVersionMismatch`, `ServerFull`, `AdmissionDenied`, `InvalidHandshake`, `ProtocolViolation`, `InternalError`. При отказе сервер отправляет `AdmissionRejected`, клиент подтверждает его `CloseAck`; причина доступна в `PeerRejected` и `NetworkPeer.AdmissionReason`. При переполнении pending limit, неверном направлении либо обрыве транспорта структурированная причина на удалённой стороне не гарантируется.
+
+| Свойство NetworkProtocolOptions | По умолчанию | Смысл |
+|---|---:|---|
+| HandshakeTimeout | 10 с | От установления transport до завершения локального admission |
+| HeartbeatInterval | 2 с | Интервал попытки Ping при отсутствии ожидающего Pong |
+| HeartbeatTimeout | 10 с | От admission или последнего соответствующего Pong до принудительного закрытия |
+| GracefulCloseTimeout | 2 с | Максимальное ожидание завершения protocol close |
+| MaxPendingPeers | 128 | Лимит серверных не-admitted peers, включая closing |
+| MaxAdmittedPeers | 64 | Лимит admitted peers и незавершённых резервирований ID |
+
+Все интервалы и лимиты положительные; HeartbeatTimeout должен быть больше HeartbeatInterval. Данные admission копируются при создании контроллера. Размер управляющего payload ограничен 512 байтами; управление использует зарезервированный `PacketId(65533)` на Reliable. Не используй этот ID в игровых сообщениях protocol session.
+
+#### Граница игрового обмена и события
+
+- `ConnectionConnected` / `ConnectionAccepted` описывают только transport; не регистрируй по ним игрока в protocol mode.
+- `PeerAdmitted(NetworkPeer)` публикует допущенный peer. `ApplicationConnectionReady(NetworkConnection)` вызывается после него, если соединение всё ещё допущено. В raw-режиме Ready следует за transport establishment.
+- `NetworkSession.Send` возвращает false до admission и после отзыва допуска, а также для зарезервированного control ID. Входящие игровые пакеты до admission отбрасываются; control packets обрабатываются внутри Engine и не вызывают `PacketReceived`. Typed messaging, command/hash channels и replication используют этот же фильтр.
+- В protocol mode `TryReceive` недоступен (InvalidOperationException); используй Update + PacketReceived. Не обходи фильтр через прямую работу с переданным transport.
+- `PeerLeft(NetworkPeer, NetworkClientId)` публикуется при отзыве допуска (до физического закрытия при orderly close; при неожиданном transport disconnect — во время его обработки) и передаёт прежний ID явно: `peer.ClientId` уже Invalid. `PeerClosed(NetworkPeer, NetworkPeerCloseReason)` сообщает об окончательной очистке. `PeerRejected` не заменяет `PeerClosed`.
+- `PeerClosed` — также уведомление о закрытии незавершённого handshake. Сбой исходящего transport connect до создания peer по-прежнему сообщается через `ConnectionFailed`.
+- Все session/protocol операции и callbacks выполняются в контексте владельца сессии: сетевые события приходят при Update, локальные Disconnect/Stop могут вызвать callbacks синхронно. Не вызывай Update реентрантно и не меняй сессию из нескольких потоков.
+
+#### Heartbeat и завершение
+
+Сессия проверяет monotonic deadlines в Update до обработки входящих пакетов. Heartbeat обновляется только по соответствующему текущему Ping ответу Pong; обычный игровой трафик, дубликаты и неподходящие Pong не продлевают срок. Если приложение перестало вызывать Update, протокол не обслуживает handshake/heartbeat/deadlines. Для нормальной работы нужен регулярный polling на обеих сторонах.
+
+`Disconnect` для существующего protocol peer инициирует асинхронный обмен Close/CloseAck, сразу отзывая допуск. Инициатор закрывает transport после подтверждения либо по deadline. Причины закрытия: `LocalDisconnect`, `RemoteDisconnect`, `TransportDisconnected`, `AdmissionRejected`, `HandshakeTimeout`, `HeartbeatTimeout`, `ProtocolViolation`, `SessionStopped`, `InternalError`. `RemoteCloseReason` — сообщённая другой стороной причина, но она информационная и не является доказательством события. Timeout и неожиданный disconnect приводят к локальной очистке; удалённая сторона может получить только транспортное отключение или собственный timeout. `Stop` / `Dispose` закрывают соединения принудительно, без ожидания CloseAck.
+
+Protocol admission не создаёт Game Session, игрока или права ownership; он только разрешает обмен прикладными сообщениями. Game Session должна использовать PeerAdmitted/PeerLeft и ID mapping, а серверный command ingress дополнительно проверять принадлежность участника, ownership и игровые правила. Для надёжного начального обмена используй Reliable. AdmissionData и heartbeat не обеспечивают криптографическую аутентификацию, шифрование, защиту от replay или DoS.
 
 ## 5. Топологии и NetworkArchitecture
 
@@ -490,10 +609,10 @@ NetworkCommandChannel.Update() и NetworkStateHashChannel.Update() делеги�
 
 Текущая подсистема предоставляет транспорт, адресацию, простые топологии, фиксированную authority и сериализацию сообщений. В ней не следует предполагать наличие функций, которые кодом не реализованы:
 
-1. Встроенного authentication handshake, шифрования, защиты от подмены peer или управления ключами нет.
+1. Опциональный protocol handshake проверяет совместимость и admission, но встроенной криптографической аутентификации, шифрования уровня Engine, защиты от подмены peer или управления ключами нет.
 2. Встроенного discovery, matchmaking, relay, NAT traversal и автоматического восстановления session после разрыва нет.
 3. UdpTransport работает только с IPv4 и не реализует надёжность самостоятельно.
-4. UDP connect control message не подтверждается отдельным ответом; NetworkSession немедленно считает локальное outbound соединение Connected.
+4. Transport connect и protocol admission — отдельные процедуры; в raw-режиме admission не выполняется. Handshake сам по себе не означает вступления в Game Session.
 5. ReliableNetworkTransport использует ограниченный буфер переупорядочивания (1024 пакета на соединение); переполнение буфера ограничивает гарантию доставки.
 6. Встроенный FixedNetworkAuthority не выполняет выбор нового authority или migration.
 7. Топологии строятся по переданному приложением списку узлов, а не по автоматически найденному составу сети.
@@ -511,6 +630,7 @@ NetworkCommandChannel.Update() и NetworkStateHashChannel.Update() делеги�
 - WebSocketTransport — lifecycle, reliable-only capability и обмен с ASP.NET Core/Kestrel hosting adapter через реальное WebSocket-соединение;
 - ReliableNetworkTransport — доставка Reliable-пакета через wrapper;
 - NetworkSession — соединения, события PacketReceived и обнаружение disconnect;
+- Protocol — сериализация bounded control messages, compatibility/admission, ёмкость, дубликаты, отзыв ID, фильтрация игрового обмена, тайм-ауты, heartbeat и close; `NetworkPeerRealTransportTests` проверяет допуск, отказ, reconnect и heartbeat через реальные Reliable UDP и WebSocket/Kestrel в локальном Linux-окружении;
 - Messaging — типизированный NetworkMessageChannel;
 - Architecture — NetworkArchitecture, ClientServerNetwork и P2PNetwork;
 - Authority — FixedNetworkAuthority;

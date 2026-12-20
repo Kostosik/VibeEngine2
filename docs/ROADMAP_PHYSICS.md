@@ -1,0 +1,232 @@
+# ROADMAP PHYSICS — физическая подсистема VibeEngine2
+
+**Дата формирования:** 20.12.2026.  
+**Исходная ревизия master:** `242b7bace8f3301992c440a8971c8699f03d670e`.  
+**Статус:** Physics 2D интегрирована в Runtime; Physics 3D представляет низкоуровневую основу без полноценной симуляции. PHYS-01 реализована в отдельной ветке, ожидает ревью и интеграции.
+
+Связанные документы: [ROADMAP](ROADMAP.md), [ROADMAP SYSTEMS](ROADMAP_SYSTEMS.md) (этап 2 — Tilemap Collision), [ROADMAP NET](ROADMAP_NET.md), [Physics API](API/Physics.md), [Runtime API](API/Runtime.md), [Simulations API](API/Simulations.md), [ECS Transforms](API/ECS/Transforms.md), [Hosting Server](API/Hosting-Server.md), [Support Matrix](SUPPORT_MATRIX.md).
+
+## 1. Цель
+
+Развивать универсальную физическую подсистему для 2D- и 3D-игр: достоверные пространственные запросы, устойчивые тела и контакты, удобное управление персонажами, пригодность для серверной симуляции и предсказуемая стоимость физических шагов.
+
+Godot — ориентир по функциональности (тела, collision shapes, области/триггеры, запросы, кинематическое движение, joints, diagnostics), а не требование воспроизвести архитектуру Node/PhysicsServer. VibeEngine2 сохраняет ECS-композицию и существующий scheduler.
+
+Приоритет получают законченные этапы, проверяемые в headless Linux без Editor, GPU, GUI и ручного участия. Наличие отдельного типа или успешная компиляция не означает готовность физического workflow.
+
+## 2. Границы ответственности
+
+| Подсистема | Ответственность |
+|---|---|
+| Engine.Physics | Формы, физические компоненты, геометрия и фильтрация, broad/narrow phase, интеграция тел, solver, constraints, запросы и события контактов; механизм кинематического перемещения |
+| Engine.ECS | Хранение компонентов, identity и lifecycle сущностей, версии состояния, Transform hierarchy, snapshots |
+| Engine.Runtime | Композиция систем, настройки, порядок fixed-систем и синхронизация физических и локальных/world transforms |
+| Engine.Simulations | Исполнение последовательных fixed ticks, команд и событий, deterministic state; координация snapshot/restore через существующие механизмы |
+| Hosting | Источник времени, запуск/остановка и платформенный lifecycle; сервер не обязан создавать графические сервисы |
+| Networking | Доставка команд, admission, identity/authority и репликация; не выполняет физический solver |
+| Game | Игровые намерения и правила: урон, прыжки, скорость, stamina, AI, обработка событий, выбор модели движения и правила валидации команд |
+
+Сохранить зависимость Physics от Core/ECS; не вводить зависимость Physics от Networking, Graphics или конкретного Host. Не переписывать работающий solver или объединять 2D/3D в универсальную абстракцию без подтверждённой необходимости. Предпочитать существующие компоненты и внутренние helpers, а новые публичные контракты согласовывать до реализации.
+
+Для текущего 2D Runtime порядок остаётся: TransformHierarchySystem → PhysicsSystem2D → PhysicsTransformSyncSystem → SpatialSyncSystem (с учётом явно заданных зависимостей других систем). Игровые силы/команды применяются перед физикой; обработчики результатов читают согласованные данные после шага. Не менять этот порядок без проверки интеграции.
+
+## 3. Исходное состояние на master
+
+### 3.1. Physics 2D
+
+Реализованы:
+
+- Fixed-point симуляция в `PhysicsSystem2D` (FixedUpdate), static/dynamic/kinematic bodies, линейная и угловая скорость, силы, torque, gravity, damping и sleeping.
+- AABB (осевой прямоугольник), Circle, выпуклый Polygon, offset, материалы; collision layers/masks и trigger-фильтрация.
+- Broad phase (`SpatialHashBroadPhase`, `BruteForceBroadPhase`), narrow phase, разрешение проникновения и импульсов, трение и упругость, substeps/iterations.
+- Collision/Trigger Enter/Stay/Exit, `DistanceJoint2D`, связь с EventBus.
+- `PhysicsQuery2D`: Raycast (ближайший hit), OverlapPoint, OverlapBounds, отдельный spatial index с инвалидированием по версиям ECS.
+- Регистрация 2D physics компонентов в сериализации, validation, debug visualization, автоматические тесты и CLI-бенчмарки.
+
+Ограничения и риски:
+
+- На исходной master геометрия запросов не полностью согласована с симуляцией по scale, rotated offset и фильтрации OverlapBounds. Это граница PHYS-01.
+- Для collision/trigger simulation необходимы PhysicsBody2D + Collider2D + WorldTransform2D; для запросов тело не требуется. Это разные контракты, а не дефект сам по себе.
+- Динамические/кинематические тела в стандартной Transform integration должны оставаться корневыми. AABB не превращается в повёрнутый box.
+- Нет общего sweep/shape cast и контроллера движения персонажа; дискретная симуляция с подшагами не даёт общей гарантии от tunneling.
+- Есть единственный встроенный тип joint (distance без локальных anchors); готового общего compound collider/shape authoring нет.
+- Query index существует отдельно от simulation broad phase. Записи Transform/Collider могут инициировать полную пересборку; общая структура данных не обязательна, её целесообразность надо измерять.
+- Fixed-point, стабильная сортировка пар и хеши настроек — основа предсказуемости, но сами по себе не доказывают детерминизм всех сценариев, платформ и restore/rollback. История контактов хранится внутренне, доступен `ResetContactState()`; необходимо определить семантику восстановления.
+- Долгие контактные сценарии, большие/плотные сцены, многократное создание и удаление сущностей, быстрое движение и память требуют целевых проверок; не считать эти риски выявленными регрессиями без воспроизведения.
+
+### 3.2. Physics 3D
+
+Есть `PhysicsBody3D`, `Collider3D`, настройки и материалы, fixed-point vectors/quaternions, Sphere/Box/Capsule/Plane shapes, bounds, proxy и `CollisionDetector3D`. Detector поддерживает Sphere–Sphere, Sphere–Box, Sphere–Plane, Box–Plane, Capsule–Plane; остальные сочетания не образуют полноценный набор столкновений.
+
+Отсутствуют интегрированный PhysicsSystem3D, полный 3D broad phase/solver/response, 3D contact pipeline, queries, joints, стандартная Runtime/Transform integration и встроенная сериализация 3D physics компонентов. 3D-код не является готовой игровой физикой. В существующем наборе тестов есть bodies/shapes, но нет полноценного покрытия detector и 3D step.
+
+## 4. Приоритеты и последовательность
+
+- **P0:** корректность существующей физики и воспроизводимые регрессии.
+- **P1:** базовые игровые и серверные механизмы, развитие минимальной 3D-симуляции.
+- **P2:** расширение форм, constraints, authoring, оптимизация по измерениям.
+- **По потребности:** сценарии, требующие конкретного проекта или дополнительных архитектурных решений.
+
+Статусы: `Не начато`, `В работе`, `Реализовано в ветке`, `Интегрировано и проверено`, `Отложено`. «Реализовано в ветке» не означает готовность на master.
+
+Ниже PHYS-02 и последующие — предлагаемые границы независимых задач для отдельного согласования; не разрешение на их реализацию.
+
+| ID | Задача | Приоритет | Зависимости | Статус |
+|---|---|---|---|---|
+| PHYS-01 | Physics 2D Query Consistency | P0 | Нет | Реализовано в ветке |
+| PHYS-02 | Physics 2D Contact & Lifecycle Reliability | P0 | PHYS-01 — последовательная интеграция | Не начато |
+| PHYS-03 | Physics 2D Spatial Query & Motion foundation | P1 | PHYS-01, PHYS-02 | Не начато |
+| PHYS-04 | Physics 2D Character Movement | P1 | PHYS-03 | Не начато |
+| PHYS-05 | Physics Simulation Stability & Performance | P1 | PHYS-01, PHYS-02 | Не начато |
+| PHYS-06 | Physics/Tilemap Collision Integration | P1 для tile-based игр | PHYS-01, PHYS-02; согласование ROADMAP_SYSTEMS §5 | Не начато |
+| PHYS-07 | Physics 3D Narrow Phase & Geometry | P1 | Нет; локальна 3D-коду | Не начато |
+| PHYS-08 | Physics 3D Simulation Foundation | P1 | PHYS-07 | Не начато |
+| PHYS-09 | Physics 3D Queries & Runtime Integration | P1 | PHYS-08; согласование общих Runtime/Transform контрактов | Не начато |
+| PHYS-10 | Physics 3D Character Movement | P2 | PHYS-09 | Не начато |
+| PHYS-11 | Physics API, Shapes, Constraints & Authoring extensions | P2/по потребности | Проверенная 2D/3D основа | Не начато |
+
+Рекомендуемый ближайший порядок: ревью/интеграция PHYS-01 → проектирование PHYS-02 → PHYS-03 → PHYS-04. PHYS-05 и PHYS-06 вести после соответствующих зависимостей; PHYS-07 можно проектировать независимо от 2D и NET. При конфликте общих файлов/контрактов задачи выполняются последовательно.
+
+## 5. Содержание и критерии готовности задач
+
+### PHYS-01 — Physics 2D Query Consistency
+
+Согласовать Collider proxy construction для симуляции и запросов: форма, scale, rotated offset, position/bounds, enabled; одинаковый one-sided query layer filter для всех трёх запросов (без изменения взаимной collision mask симуляции). Не менять публичное API, наличие обязательного тела для симуляции, устройство ECS или стратегию broad phase.
+
+**Критерий:** Raycast/OverlapPoint/OverlapBounds используют согласованную геометрию и фильтрацию, исключают нулевой scale, не модифицируют исходный collider, сохраняют query-only сценарий. Регрессии проверяют формы, отрицательные/нулевые масштабы, rotated offset, layer/mask, triggers.
+
+**Фактический статус:** [feature/phys-01-query-consistency](https://github.com/Kostosik/VibeEngine2/tree/feature/phys-01-query-consistency), коммит [7ab2b3775ac27e54d245e0fb8ba7ab7ea2d24683](https://github.com/Kostosik/VibeEngine2/commit/7ab2b3775ac27e54d245e0fb8ba7ab7ea2d24683). Реализовано 20.12.2026 от исходной master, дерево опубликованного коммита совпадает с протестированным локально. 130/130 целевых тестов успешны в Debian 13/.NET SDK 8.0.428, включая 12 новых регрессионных сценариев; 10 до исправления падали. Engine.Physics собран в Release. Изменено пять файлов Physics 2D, один тестовый файл и раздел Physics API. Проверены существующие physics-queries и physics-system benchmarks: для 5000 colliders Raycast 0,045 → 0,043 мс, пересборка индекса 0,139 → 0,155 мс; один контрольный замер, не гарантия производительности. Master ещё не содержит изменения задачи, интеграция не выполнена.
+
+### PHYS-02 — Physics 2D Contact & Lifecycle Reliability
+
+- Проверить появление/сохранение/завершение контактов при создании/удалении сущностей, смене shape/layer/mask/trigger/enabled и повторном использовании EntityId с новой generation; уточнить семантику контакта в пределах substeps.
+- Проверить пробуждение sleeping bodies при движении/удалении опоры и изменении окружения, а также корректность временных списков и ECS query invalidation.
+- Уточнить контракт сброса/восстановления физического состояния при world restore, смене сцены и остановке симуляции. Не добавлять полноценный rollback framework; согласовать изменения общих механизмов с ответственными за ECS/Simulation.
+- Сохранить существующие EventBus и phase semantics, исправлять воспроизводимые проблемы.
+
+**Критерий:** нет stale contacts, ссылок на уничтоженные сущности и ошибочных query results после lifecycle transitions; документирован контракт contact events при reset/restore; тесты проверяют выбранную семантику событий и ресурсы в headless режиме.
+
+### PHYS-03 — Physics 2D Spatial Query & Motion foundation
+
+- Определить минимальный sweep/shape cast или иной проверяемый механизм непрерывного кинематического перемещения на существующих формах и фильтрах, включая начальное пересечение, ближайшее препятствие, нормаль и допустимую долю перемещения.
+- Рассмотреть исключение self entity, повторяемый выбор hit при равенстве дистанций и безопасные пределы запросов. Не дублировать геометрию/фильтрацию PHYS-01.
+- Не объявлять этим решённой continuous collision detection для всех динамических тел; CCD для динамики — отдельная задача при наличии воспроизводимых сценариев.
+
+**Критерий:** проверяемое перемещение к тонкой стене, касание, старт внутри препятствия, фильтрация триггеров/слоёв и отсутствие ошибки при нулевом движении; задокументированы пары форм и ограничения.
+
+### PHYS-04 — Physics 2D Character Movement
+
+- Предоставить общий механизм управляемого кинематического движения с остановкой/скольжением по препятствиям и результатом контакта, используя PHYS-03.
+- Проверить свободное top-down движение, диагональ, углы, последовательные столкновения и исключение собственного collider; grounded/floor logic — по отдельно согласованному платформенному сценарию.
+- Скорость, input, управление игровым персонажем, pathfinding, «умный поворот» по клеткам и правила игры остаются Game. Избегать обязательной Character ECS-системы, если достаточно composable motion API.
+
+**Критерий:** одинаковый fixed-step сценарий в headless и локальной игре, устойчивое движение вдоль стен/в углах без проникновения и зависания в проверенных случаях; не требуется Graphics/Input/Networking.
+
+### PHYS-05 — Physics Simulation Stability & Performance
+
+- Собрать reproducible Release workloads: sparse/dense bodies, опоры и stacks, sleep/wake, joints, быстрые тела, повторяемые ticks, несколько миров, массовый spawn/despawn.
+- Проверить порядок пар/событий, целевые state hashes и restore/replay; формализовать область доказанных гарантий, а не обещать общую cross-platform детерминированность.
+- Измерить step cost, allocations/GC, максимальные размеры временных коллекций; исследовать large bounds/spatial hash cells, rebuild query index и повторный narrow phase. Оптимизировать только на основании результатов, с тестами эквивалентности.
+- Согласовать измеримый бюджет по workload, fixed tick rate и headroom; не использовать случайный абсолютный timeout облачной машины как единственную проверку производительности.
+
+**Критерий:** зафиксированы параметры и baseline, нет необъяснённых утечек/неограниченного роста временного состояния при выбранных повторяемых нагрузках; существенные регрессии измерены и объяснены, критические воспроизводимые проблемы вынесены в отдельные задачи.
+
+### PHYS-06 — Physics/Tilemap Collision Integration
+
+Это конкретизация направления [ROADMAP_SYSTEMS, этап 2](ROADMAP_SYSTEMS.md#5-этап-2-2d-physics-и-tilemap-collision), не вторая независимая реализация.
+
+- Определить mapping collision layers/shape/material для tile data, генерацию static geometry, стратегию слияния соседних совместимых форм при доказанной пользе, локальное обновление изменившихся областей.
+- Зафиксировать связь между tile source и сгенерированными collider entities, ownership, unload/cleanup. Не вводить правила разрушаемости, взрывов и игрового мира в Physics.
+- Editor preview и chunk integration выполнять отдельно по согласованию с соответствующими направлениями.
+
+**Критерий:** статическая карта и локальные изменения корректно отражаются в симуляции/запросах, удаление карты освобождает коллайдеры. Проверки headless не требуют tilemap rendering.
+
+### PHYS-07 — Physics 3D Narrow Phase & Geometry
+
+- Проверить существующий CollisionDetector3D, tolerances fixed-point, нормали, penetration, contact points, offset/rotation/scale и bounds. Добавить целевые тесты существующих пар, перестановки аргументов и вырожденных/граничных случаев.
+- Определить матрицу поддержанных shape pairs для минимального игрового 3D, явно отличать unsupported pair от доказанного отсутствия контакта в документации. Приоритет дополнения — пары, необходимые для базовых тел и персонажей (например, Box–Box, Capsule–Box, Capsule–Capsule), после выбора алгоритмов и численных гарантий.
+- Не внедрять ECS runtime step или общий API 2D/3D в этой задаче.
+
+**Критерий:** заявленная матрица пар покрыта тестами геометрии, ориентаций, симметрии и контактных данных; неподдерживаемая геометрия задокументирована, новая 3D-система ещё не объявляется готовой.
+
+### PHYS-08 — Physics 3D Simulation Foundation
+
+- Реализовать минимальный самостоятельный fixed step над существующими 3D-компонентами; выбрать broad phase с отдельной обработкой бесконечных planes, narrow phase из PHYS-07, integrate/solve/response и contact events.
+- Согласовать обработку масс/инерции, линейных/угловых скоростей, нормалей, sleeping, restitution/friction и ограничения численного диапазона. Сначала простые устойчивые сценарии, затем усложнение по результатам.
+- Не требовать Render/Editor/Host, не добавлять joints и сложные concave/mesh colliders на первом шаге.
+
+**Критерий:** статические, динамические и кинематические тела, падение, устойчивый resting contact, столкновение/отскок и trigger behavior работают на согласованном наборе форм в headless тестах; порядок шага, ограничения и настройки задокументированы.
+
+### PHYS-09 — Physics 3D Queries & Runtime Integration
+
+- Реализовать raycast/overlap на согласованной геометрии, filters и пространственном индексе 3D; дополнительные motion queries добавлять по подтверждённой потребности.
+- Согласовать регистрацию и порядок 3D fixed systems, Transform hierarchy/world/local synchronization, настройку Runtime и opt-in/выбор используемой размерности, не ухудшая 2D workflow.
+- Предусмотреть сериализацию и validation 3D-компонентов через существующие механизмы, совместимость с общими задачами 3D Runtime/Serialization ROADMAP.
+- Проверить Dedicated Server и повторное создание/остановку Runtime; Editor/визуальная диагностика не блокируют headless основу.
+
+**Критерий:** без ручного запуска демонстрационных систем можно выполнить поддерживаемый 3D fixed-step и запрос в стандартном Runtime; корректны трансформации, lifecycle и serialization round-trip, нет регрессий 2D.
+
+### PHYS-10 — Physics 3D Character Movement
+
+После базовой 3D-симуляции и запросов спроектировать motion API для Capsule/других согласованных shapes: sweep, sliding по стенам, ground/slope, движение по опорам; step-up и другие расширения только по конкретным сценариям.
+
+**Критерий:** headless тесты пола, наклонной поверхности, стены, угла, потолка и фильтров; игровая камера/input/правила прыжка не входят в физический механизм.
+
+### PHYS-11 — Расширения
+
+Выбирать отдельные задачи по нуждам проектов: CCD конкретных типов тел, дополнительные joints/anchors, compound shapes, concave/static mesh, расширенная диагностика и authoring. GPU/Editor workflow — отдельно, после автоматического подтверждения соответствующего физического механизма.
+
+**Критерий:** заранее определены use case, API, ограничения и измеримые тесты; нет фиктивной parity 2D/3D или переписывания ради реализации всех возможностей Godot.
+
+## 6. Dedicated Server и Listen Server
+
+- Оба режима должны использовать одинаковые авторитетные physics components, settings, fixed step и игровые системы. Dedicated Server — отдельный headless Host; Listen Server совмещает тот же серверный контур с локальной презентацией.
+- Не связывать физику с FPS рендера, input devices или сетевыми callbacks. Входящие игровые намерения поступают через согласованный command ingress; изменения World выполняются в контролируемых фазах Simulation.
+- Реплицировать согласованное игровое состояние и необходимые идентификаторы/transform/velocity там, где это требуется выбранной моделью. Не сериализовать внутренние collider proxies, hash cells или временные solver buffers как сетевое API.
+- Авторитетная симуляция не требует обязательной битовой идентичности с каждым клиентом. Prediction/reconciliation, lockstep и rollback — отдельные модели; физика должна явно описывать поддержку сохранения/восстановления своего значимого состояния, не реализуя сетевую политику.
+- Проверять fixed tick step независимо от frame rate, изоляцию нескольких World, повторное создание/остановку headless Runtime и воспроизводимые результаты. Сквозной Listen Server сценарий согласовать с ROADMAP_NET, не считать графический запуск проверенным без выполнения.
+
+## 7. Автоматическое тестирование и диагностика
+
+Базовая среда: Linux x64, .NET 8 (предыдущие целевые проверки выполнены на Debian 13, SDK 8.0.428). Использовать существующие `Engine.Tests` и `Engine.Benchmarks`; не создавать новый проект тестов для каждой задачи.
+
+Минимальные команды (из корня репозитория, адаптировать фильтр под конкретную задачу):
+
+~~~bash
+dotnet build Engine.Physics/Engine.Physics.csproj -c Release
+dotnet test Engine.Tests/Engine.Tests.csproj -c Release --filter 'FullyQualifiedName~Engine.Tests.Physics'
+# Если изменены runtime/lifecycle/validation/restore:
+dotnet test Engine.Tests/Engine.Tests.csproj -c Release --filter 'FullyQualifiedName~Engine.Tests.Runtime.TransformRuntimeIntegrationTests|FullyQualifiedName~Engine.Tests.Runtime.DedicatedServerGameIntegrationTests|FullyQualifiedName~PhysicsValidatorTests|FullyQualifiedName~Engine.Tests.Simulations'
+# Для измерения изменений в запросах или симуляции:
+dotnet run --project Engine.Benchmarks/Engine.Benchmarks.csproj -c Release -- --benchmark physics-queries
+dotnet run --project Engine.Benchmarks/Engine.Benchmarks.csproj -c Release -- --benchmark physics-system
+~~~
+
+При необходимости использовать существующие physics-broadphase, physics-narrowphase и physics-solver benchmarks. Проверять изменённое поведение, а не дублировать покрытие всех форм в каждом тесте; измерять Release в одинаковых условиях. Фиксировать SHA, команды, результаты, ограничения окружения. Для Browser WASM отдельно проверять workload и фактическое выполнение, если изменилось платформенное поведение; успешный Linux тест не подтверждает Browser/Windows Editor.
+
+Общий критерий готовности: выполнены функциональные критерии задачи, API/архитектура согласованы, целевые тесты прошли, значимые performance-регрессии проверены, документация актуализирована с разрешения, есть ревью и подтверждение совместимости с актуальной master перед последовательной интеграцией.
+
+## 8. Параллельная разработка
+
+На 20.12.2026 активны `feature/net-01-peer-protocol-admission`, `feature/web-ui-01-browser-text-input`, `feature/web-ui-02-font-manager`, `feature/web-content-01-asset-source` и `feature/phys-01-query-consistency`. Для PHYS-01 на момент публикации не обнаружено пересечений изменённых файлов с NET-01 и WEB-задачами; повторить проверку перед merge.
+
+| Направление | Граница |
+|---|---|
+| NET-01 | Admission/peer lifecycle не требует изменения Physics. Будущие ingress/replication/snapshot/rollback задачи согласовывать по фазам и значимому состоянию |
+| WEB UI/Content | Чистые Physics задачи не требуют UI, WASM font/content или Browser Host изменений |
+| Core/ECS/Runtime | Любые изменения общего Scheduler, Transform, entity lifecycle, versioning, reset/restore и Runtime composition предварительно согласовывать |
+| ROADMAP SYSTEMS | Tilemap collision выполняется единым PHYS-06/связанным заданием, не дублировать |
+| 3D Runtime/Editor | Runtime integration, serialization, authoring — согласовать с общим 3D roadmap, не начинать GUI работу как часть headless задач |
+
+Каждая независимая задача — ветка `feature/phys-XX-description` от актуальной master, с заранее определённым набором файлов. Сначала проверить другие ветки и совместимость контрактов, затем получить соответствующее разрешение. Интеграцию выполнять последовательно; статус здесь обновлять только после проверки GitHub и тестов.
+
+## 9. Ближайшее действие
+
+1. Провести ревью PHYS-01 на опубликованном SHA и сверить с актуальной master.
+2. После отдельного разрешения интегрировать PHYS-01 и выполнить целевые регрессионные проверки.
+3. Спроектировать PHYS-02: конкретные воспроизводимые lifecycle сценарии, границы изменений, тесты и совместимость ECS/Simulation. Реализовывать после согласования.
+4. При наличии отдельного исполнителя рассмотреть независимый PHYS-07 (только 3D geometry/detector), не меняя общие контракты параллельно.
+
+## 10. Вне текущего плана
+
+Обязательная замена физического backend, универсальная 2D/3D иерархия типов, полная parity Godot, сетевой middleware, игровые контроллеры конкретных жанров, сложные soft bodies/fluids/destruction, полноценный визуальный редактор физики. Расширения инициируются реальными требованиями и отдельными задачами.

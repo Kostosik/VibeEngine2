@@ -196,9 +196,9 @@ Reconnect tokens, lobby, PlayerId, match snapshot DTO и правила disconne
 
 **Критерий завершения:** сервер может принять или отклонить peer, выдать уникальный временный NetworkClientId и гарантированно не пропускать игровые сообщения до admission.
 
-**NET-01 — реализация и проверка в ветке задачи (20.12.2026); ожидает последовательной интеграции в master.** Пункты 2.1–2.7 реализованы как опциональный protocol mode существующей NetworkSession, не как Game Session. Введены независимые состояния peer, точная проверка protocol/application identity, bounded admission data и политика допуска, временный server-issued ID (резервация до Ack, публичная выдача после локального admission), общий фильтр прикладного обмена, запуск initial replication после готовности, heartbeat, timeout и Close/CloseAck. Raw-режим сохранён.
+**NET-01 — завершён и интегрирован в master (20.12.2026, [PR #14](https://github.com/Kostosik/VibeEngine2/pull/14)).** Пункты 2.1–2.7 реализованы как опциональный protocol mode существующей NetworkSession, не как Game Session. Введены независимые состояния peer, точная проверка protocol/application identity, bounded admission data и политика допуска, временный server-issued ID (резервация до Ack, публичная выдача после локального admission), общий фильтр прикладного обмена, запуск initial replication после готовности, heartbeat, timeout и Close/CloseAck. Raw-режим сохранён.
 
-Проверено: Debian 13 / .NET 8.0.428; 155/155 тестов (Networking + NetworkLockstep — 146, включая 8 новых интеграционных проверок на UDP с reliable wrapper и WebSocket/Kestrel; Dedicated Server — 9). Код протокола проверен на SHA `52ed962550bf67de258e8999a4acc351a7ed70fd`. Тесты Dedicated Server подтверждают отсутствие регрессий headless host, но не сквозную игровую интеграцию NET-01 с ним.
+Проверено: Debian 13 / .NET 8.0.428; 155/155 тестов (Networking + NetworkLockstep — 146, включая 8 новых интеграционных проверок на UDP с reliable wrapper и WebSocket/Kestrel; Dedicated Server — 9). Регрессионные тесты перед интеграцией пройдены на обновлённой ветке `28b77abd4f685981bdc0289c9583968595a6fa26`; дерево merge-коммита `d50322bc79a7ff24b39c3235324f861827f37218` идентично протестированному. Тесты Dedicated Server подтверждают отсутствие регрессий headless host, но не сквозную игровую интеграцию NET-01 с ним.
 
 Контракты и способы использования зафиксированы в [Networking API](API/Networking.md) и [NETWORKING.md](architecture/NETWORKING.md). Не считать проверенными browser WASM в protocol mode, WSS/public security, потери/перегрузку внешней сети и Game Session membership/reconnect policy. Изменения не добавляют прямую зависимость Runtime от Networking; существующая транзитивная зависимость через Simulations остаётся отдельной задачей.
 
@@ -434,9 +434,9 @@ Reconnect tokens, lobby, PlayerId, match snapshot DTO и правила disconne
 
 **Закрыто для localhost baseline:** транспортный WebSocket connection lifecycle, Browser WASM → Kestrel packet exchange и использование транспорта в реальном BomberMan игровом проекте. Повторно проектировать WebSocket framing, transport ownership и remote/listen endpoint separation не требуется без конкретного дефекта.
 
-### NET-01: перед интеграцией
+### NET-01: завершён
 
-Peer Protocol Lifecycle и Admission (этап 2) реализован и проверен в feature-ветке. Перед объявлением этапа закрытым на master требуется согласованная интеграция и необходимые регрессионные проверки на интегрированном состоянии.
+Peer Protocol Lifecycle и Admission (этап 2) реализован, прошёл необходимые регрессионные проверки и интегрирован в master через согласованный PR #14. Состав объединённого дерева совпадает с проверенным до merge.
 
 Следующее направление по существующей ROADMAP — этап 3 (надёжность, ограничения и безопасность транспорта). Конкретная задача, приоритет и порядок её начала согласуются отдельно в управляющем контуре проекта. Game Session membership, ownership и восстановление участника после reconnect остаются следующими архитектурными слоями.
 
@@ -447,5 +447,5 @@ Peer Protocol Lifecycle и Admission (этап 2) реализован и про
 - **Listen Server:** остаётся обязательным end-to-end критерием архитектуры, но сначала нужно завершить общий Server Composition и Command Ingress.
 - **Delta replication, compression и interest management:** после полного snapshot lifecycle и измерений.
 
-**Критерий ближайшей интеграции:** сохранить подтверждённый в NET-01 peer lifecycle на актуальном master, совместимость raw-режима и независимость protocol mode от Host. Критерии этапа 3 приведены в соответствующем разделе; NET-01 сам по себе не закрывает ограничений транспорта.
+**Критерии следующего этапа:** приведены в разделе этапа 3; NET-01 сам по себе не закрывает ограничений транспорта. Реализация следующей задачи не начата.
 

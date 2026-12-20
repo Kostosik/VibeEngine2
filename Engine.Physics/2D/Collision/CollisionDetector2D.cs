@@ -27,6 +27,17 @@ public sealed class CollisionDetector2D
             return false;
         }
 
+        return TryDetectGeometry(first, second, out manifold);
+    }
+
+    // Spatial queries apply their own one-sided layer and trigger filters.
+    internal bool TryDetectGeometry(
+        PhysicsColliderProxy first,
+        PhysicsColliderProxy second,
+        out CollisionManifold manifold)
+    {
+        manifold = default;
+
         if (!first.Bounds.Intersects(
                 second.Bounds))
         {

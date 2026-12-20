@@ -9,7 +9,6 @@ using Engine.Physics.BroadPhase;
 using Engine.Physics.Collision;
 using Engine.Physics.Components;
 using Engine.Physics.Joints;
-using Engine.Physics.Shapes;
 
 namespace Engine.Physics;
 
@@ -670,55 +669,17 @@ public sealed class PhysicsSystem2D :
                 continue;
             }
 
-            sourceCollider.Validate();
-
             var transform =
                 _world.GetReadOnly<WorldTransform2D>(entity);
 
-            var collider = sourceCollider;
-
-            if (!PhysicsColliderScale2D.TryApplyWorldScale(
-                    ref collider,
-                    transform.Scale))
-            {
-                continue;
-            }
-
-            var worldPosition =
-                collider.GetWorldPosition(
-                    transform.Position,
-                    transform.Rotation);
-
-            var bounds =
-                collider.GetWorldBounds(
-                    transform.Position,
-                    transform.Rotation);
-
-            var worldRotation = transform.Rotation;
-
-            var hasPolygon =
-                collider.Shape.Type == PhysicsShapeType.Polygon;
-
-            var worldSine = hasPolygon
-                ? Fixed32.Sin(worldRotation)
-                : Fixed32.Zero;
-
-            var worldCosine = hasPolygon
-                ? Fixed32.Cos(worldRotation)
-                : Fixed32.Zero;
-
-            _colliders.Add(
-                new PhysicsColliderProxy(
+            if (PhysicsColliderProxy.TryCreate(
                     entity,
-                    bounds,
-                    collider)
-                {
-                    WorldPosition = worldPosition,
-                    WorldRotation = worldRotation,
-                    WorldSine = worldSine,
-                    WorldCosine = worldCosine,
-                    HasCachedRotation = hasPolygon
-                });
+                    sourceCollider,
+                    transform,
+                    out var proxy))
+            {
+                _colliders.Add(proxy);
+            }
         }
 
         _colliders.Sort(

@@ -52,6 +52,7 @@ public sealed class ReliableNetworkTransport :
     // Avoid scanning all pending frames for every delivered application packet.
     private TimeSpan _nextDeliveryCheckAt = TimeSpan.MaxValue;
     private bool _polling;
+    private bool _deliveryCheckedInPoll;
     private int _remainingFrames;
     private int _remainingConnectResults;
     private int _remainingDisconnects;
@@ -339,6 +340,7 @@ public sealed class ReliableNetworkTransport :
         // Process already queued ACKs before evaluating retry deadlines.
         // Maintenance also runs when the application ready queue is nonempty.
         PumpIncoming();
+        _deliveryCheckedInPoll = true;
         UpdateReliableDelivery();
         return TryDequeueIncoming(out connection, out packet);
     }
@@ -377,6 +379,7 @@ public sealed class ReliableNetworkTransport :
         EnsureRunning();
         (_inner as ITransportPollScope)?.BeginPoll();
         _polling = true;
+        _deliveryCheckedInPoll = false;
         _remainingFrames = _options.MaximumFramesPerPoll;
         _remainingConnectResults = _options.MaximumFramesPerPoll;
         _remainingDisconnects = _options.MaximumFramesPerPoll;
@@ -384,8 +387,21 @@ public sealed class ReliableNetworkTransport :
 
     void ITransportPollScope.EndPoll()
     {
-        _polling = false;
-        (_inner as ITransportPollScope)?.EndPoll();
+        try
+        {
+            // Session polling can defer all packets while draining lifecycle
+            // events. Absolute delivery deadlines must still make progress.
+            // Do not pump data here: some connections may not be published yet.
+            if (_polling && !_deliveryCheckedInPoll)
+            {
+                UpdateReliableDelivery();
+            }
+        }
+        finally
+        {
+            _polling = false;
+            (_inner as ITransportPollScope)?.EndPoll();
+        }
     }
 
     private void PumpIncoming()

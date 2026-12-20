@@ -466,6 +466,38 @@ public sealed class ReliableNetworkTransportWindowTests
     }
 
     [Fact]
+    public void DeferredLifecycleEvents_DoNotPostponeReliableDeliveryDeadline()
+    {
+        using var inner = new ManualTransport();
+        var clock = new TestClock();
+        using var session = new NetworkSession(new ReliableNetworkTransport(inner,
+            new ReliableNetworkTransportOptions
+            {
+                MaximumFramesPerPoll = 1,
+                ReliableDeliveryTimeout = TimeSpan.FromMilliseconds(50)
+            }, clock));
+        session.Start();
+        var a = session.Connect(new NetworkEndpoint("deadline-a", 3100));
+        inner.ConnectResults.Enqueue(new NetworkTransportConnectResult(
+            a.Id, NetworkTransportConnectStatus.Connected));
+        session.Update();
+        var packet = new NetworkPacket(new PacketId(42), NetworkChannel.Reliable, new byte[] { 1 });
+        Assert.True(session.Send(a.Id, packet));
+
+        var b = session.Connect(new NetworkEndpoint("deadline-b", 3100));
+        inner.ConnectResults.Enqueue(new NetworkTransportConnectResult(
+            b.Id, NetworkTransportConnectStatus.Connected));
+        clock.Advance(TimeSpan.FromMilliseconds(50));
+        session.Update(); // Establishment budget exhausted: no packet phase.
+        Assert.Equal(a.Id, Assert.Single(inner.Disconnected));
+        Assert.False(session.Send(a.Id, packet));
+
+        session.Update();
+        Assert.False(session.TryGetConnection(a.Id, out _));
+        Assert.True(session.TryGetConnection(b.Id, out _));
+    }
+
+    [Fact]
     public void BoundedStandalonePoll_StillExpiresPendingDeliveryUnderInvalidTraffic()
     {
         using var peer = new Peer(new ReliableNetworkTransportOptions

@@ -275,8 +275,10 @@ public sealed class NetworkPeerProtocol
 
             case ProtocolMessage.Ping ping
                 when peer.State == NetworkPeerState.Admitted:
-                // Failed response sends cannot refresh the remote heartbeat.
-                Send(peer, new ProtocolMessage.Pong(ping.Sequence));
+                // Keep at most one response across temporary backpressure.
+                // A rejected send does not refresh either heartbeat deadline.
+                peer.PendingPong = ping.Sequence;
+                TrySendPendingPong(peer);
                 break;
 
             case ProtocolMessage.Pong pong
@@ -510,7 +512,10 @@ public sealed class NetworkPeerProtocol
             return;
         }
 
-        if (peer.OutstandingPing != 0 ||
+        // Give a response priority over generating a new Ping, without
+        // extending our own liveness deadline while the transport is full.
+        if (!TrySendPendingPong(peer) ||
+            peer.OutstandingPing != 0 ||
             now - peer.LastPingAttemptAt < _options.HeartbeatInterval)
         {
             return;
@@ -528,6 +533,22 @@ public sealed class NetworkPeerProtocol
                 peer.NextPingSequence = 1;
             }
         }
+    }
+
+    private bool TrySendPendingPong(NetworkPeer peer)
+    {
+        if (peer.PendingPong == 0)
+        {
+            return true;
+        }
+
+        if (!Send(peer, new ProtocolMessage.Pong(peer.PendingPong)))
+        {
+            return false;
+        }
+
+        peer.PendingPong = 0;
+        return true;
     }
 
     private void BeginGracefulClose(
@@ -703,6 +724,7 @@ public sealed class NetworkPeerProtocol
         peer.ReservedClientId = NetworkClientId.Invalid;
         peer.PendingHello = null;
         peer.OutstandingPing = 0;
+        peer.PendingPong = 0;
         peer.AwaitingCloseAck = false;
         peer.CloseStartedAt = _clock.Elapsed;
         peer.CloseReason = reason;

@@ -114,9 +114,14 @@ public sealed class ReplicationChannel :
                     mapping.Entity,
                     _context);
 
-            SendSpawn(
-                connection.Id,
-                state);
+            // Initial sync is currently a one-shot burst. Never leave a
+            // live peer with an incomplete baseline after a rejected send.
+            // Incremental snapshot scheduling belongs to replication lifecycle.
+            if (!SendSpawn(connection.Id, state))
+            {
+                _session.Disconnect(connection.Id);
+                return;
+            }
         }
     }
 

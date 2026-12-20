@@ -1,11 +1,11 @@
 # ROADMAP WEB — браузерная платформа VibeEngine2
 
-**Дата актуализации:** 2026-12-18  
+**Дата актуализации:** 2026-12-20  
 **Ветка:** `master`  
-**Ревизия VibeEngine2:** `5e57dc106f9168447fa8e064c58c3854c924e9e2`  
+**Ревизия VibeEngine2:** `ba932ade75798069e5157b7ca9f3c90dc00405cb` (интеграция WEB-UI-01)  
 **Проверочный игровой проект:** [Kostosik/BomberMan](https://github.com/Kostosik/BomberMan), ревизия `97e2aba43e196ccc871d1e2423d205ef030ba7e1`.  
 **Связанные планы:** [ROADMAP](ROADMAP.md), [ROADMAP NET](ROADMAP_NET.md), [ROADMAP SYSTEMS](ROADMAP_SYSTEMS.md).  
-**Статус:** Browser Host, WebGL graphics backend и базовый keyboard/pointer input реализованы. BomberMan подтверждает запуск реальной 2D-игры в Browser Host и использование WebSocket. Универсальные Browser Content, Audio, UI workflow и сборка произвольного игрового проекта через BuildTools ещё не завершены.
+**Статус:** Browser Host, WebGL graphics backend, базовый keyboard/pointer input и Browser `ITextInput` для desktop-browser baseline реализованы; WEB-UI-01 интегрирован в `master`. BomberMan подтверждает запуск реальной 2D-игры в Browser Host и использование WebSocket. Универсальные Browser Content, Audio, UI workflow и сборка произвольного игрового проекта через BuildTools ещё не завершены.
 
 ---
 
@@ -52,15 +52,15 @@ Browser — это отдельная композиция Host и платфо�
 
 ### 2.3. Input
 
-`BrowserInputBackend` реализует `IInputBackend` и `IPointerInput`. Поддерживаются keyboard bindings и mouse pointer state/coordinates. При потере focus текущая JS-реализация сбрасывает удерживаемые клавиши.
+`BrowserInputBackend` реализует `IInputBackend`, `IPointerInput` и `ITextInput`. Поддерживаются keyboard bindings и mouse pointer state/coordinates. Текстовый ввод через DOM textarea и JS Interop предоставляется общим API `Characters`, `IsDown` и `IsPressed`. Проверены Unicode, все 11 `TextInputKey`, focus/blur, сброс удерживаемых клавиш и ожидающего текста, возвращение фокуса по клику и освобождение DOM-ресурсов при завершении/пересоздании сессии.
 
-Пока не подтверждены Gamepad, touch, Pointer Lock, IME, полноценный text input и все варианты DPI/viewport scaling. `BrowserInputBackend` не реализует `ITextInput`.
+WEB-UI-01 завершён для проверенного desktop-browser baseline. Полная матрица IME, clipboard, мобильная системная клавиатура, Gamepad, touch, Pointer Lock и DPI/viewport scaling не подтверждены этим этапом. Специальные клавиши опрашиваются покадрово: очень короткое нажатие между обновлениями может быть пропущено.
 
 ### 2.4. UI — обнаруженный интеграционный пробел
 
 `Engine.UI` — общая retained-mode подсистема и использует `IGraphicsDevice`; в ней нет обязательной зависимости от Desktop Host. Однако стандартный Browser Host не создаёт и не обслуживает `UiSystem` в lifecycle игры.
 
-Текущий `UiSystem` создаёт `UiInputRouter` только при наличии одновременно `IPointerInput` и `ITextInput`. Browser Host предоставляет pointer, но не предоставляет browser `ITextInput`. Поэтому наличие WebGL backend само по себе не делает интерактивный Engine.UI workflow доступным в браузере.
+Текущий `UiSystem` создаёт `UiInputRouter` только при наличии одновременно `IPointerInput` и `ITextInput`. После WEB-UI-01 Browser Host предоставляет оба контракта через `EngineRuntimeServices`; Desktop Host передаёт существующий `window.TextInput`, прежние сигнатуры конструкторов Runtime сохранены. Интеграция lifecycle `UiSystem` и поддержка рендеринга текста через WebGL остаются отдельными задачами, поэтому полный интерактивный Engine.UI workflow ещё не завершён.
 
 В BomberMan lobby, кнопки Start/Stop, список игроков, connection diagnostics и HUD вынесены в HTML/CSS/JavaScript. Это рабочая браузерная оболочка конкретной игры, но не общий UI workflow VibeEngine2.
 
@@ -92,7 +92,7 @@ BomberMan имеет собственный WASM project, script публика�
 
 ## 4. Этапы реализации
 
-Обозначения: **[x] Проверено**, **[~] Частично реализовано/подтверждено**, **[ ] Не начато**, **[—] Отложено**. Статусы ниже отражают просмотренный код и доступные ручные подтверждения; сборка и тесты в рамках этого обновления не запускались.
+Обозначения: **[x] Проверено**, **[~] Частично реализовано/подтверждено**, **[ ] Не начато**, **[—] Отложено**. Статусы ниже отражают просмотренный код, ручные подтверждения и зафиксированные результаты проверки WEB-UI-01. Документационное обновление не требует повторной сборки.
 
 ## Этап 0. Browser WASM и базовый Host
 
@@ -125,12 +125,24 @@ BomberMan имеет собственный WASM project, script публика�
 
 - [x] Подключить keyboard и mouse pointer к общим `IInputBackend` / `IPointerInput`.
 - [~] Завершить обработку focus/blur, отпускания клавиш, координат указателя, resize и DPI на согласованных браузерах.
-- [ ] Добавить Browser `ITextInput` и определить корректное взаимодействие с DOM input/textarea, IME, clipboard и системной клавиатурой.
+- [x] **WEB-UI-01 — Browser Text Input:** добавить Browser `ITextInput`, DOM textarea/JS Interop, Unicode и специальные клавиши, focus/blur, очистку и повторное создание сессии; сохранить совместимость Desktop Input.
+- [ ] Расширить подтверждение IME, clipboard и системной клавиатуры за пределами проверенного desktop-browser baseline.
 - [ ] Подключить `UiSystem` к опциональному Browser game lifecycle, не делая Engine.UI обязательным для всех игр.
 - [ ] Проверить UI rendering через WebGL Graphics, `UiAsset` loading, widget layout, pointer/key routing, focus и UiActionRuntime.
 - [ ] Определить стратегию для смешанного UI: Engine.UI для игровых экранов и DOM overlay для HTML оболочки/браузерных функций. Не дублировать игровую логику в C# UI и JS UI.
-- [ ] Добавить проверки на resize, device pixel ratio, focus loss, keyboard/text entry и повторное создание Browser session.
+- [~] Добавить проверки на resize, device pixel ratio, focus loss, keyboard/text entry и повторное создание Browser session. Focus loss, keyboard/text entry и повторное создание сессии проверены в WEB-UI-01; resize/DPI остаются открытыми.
 - [—] Gamepad, touch, Pointer Lock и расширенная IME поддержка — отдельные сценарии, не блокирующие первый desktop-browser UI baseline.
+
+### WEB-UI-01 — результат интеграции (2026-12-20)
+
+**Статус:** завершён, интегрирован в `master` ([PR #17](https://github.com/Kostosik/VibeEngine2/pull/17)). Этап 2 в целом остаётся открытым.
+
+- Проверенный head: `0c163d1d9454639b8e42b9e8966470201d5ffcb3` (с актуальным на момент проверки master `f951af38ef82a1967e7910c283b36fc04e93ad7c`).
+- Merge SHA в master: `ba932ade75798069e5157b7ca9f3c90dc00405cb`; дерево `029b7cc618bc4868c1f4d4733540069dc3056114` совпадает с проверенным кандидатом.
+- Debian 13, .NET SDK 8.0.428, `wasm-tools`, Release: Desktop Host — сборка успешна, 0 ошибок и 0 предупреждений; Browser Integration — опубликованный WASM-пакет проверен, 73 ресурса соответствуют SHA-256 манифеста.
+- Целевые xUnit Input, Runtime (`EngineRuntimeTests`) и UI Input Router: **61/61**, 0 ошибок, 0 пропусков.
+- Headless Chromium (C# WASM end-to-end): **49/49 проверок**, включая Unicode, 11 специальных клавиш, `IsDown`/`IsPressed`, focus/blur, повторный Start/Stop и очистку DOM; ошибок страницы нет.
+- GitHub Actions не предоставил результатов CI; интеграция выполнена по успешным локальным проверкам. Нативное окно Windows и сетевой сервер в браузерном smoke-тесте не запускались. Полный `UiSystem` lifecycle, WebGL Font Manager и широкая матрица браузеров этим этапом не закрыты.
 
 **Критерий:** обычная игра может построить интерактивный UI на Engine.UI в Browser без обязательной HTML/CSS реализации каждого игрового элемента.
 

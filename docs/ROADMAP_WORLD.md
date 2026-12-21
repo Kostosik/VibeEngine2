@@ -2,7 +2,7 @@
 
 **Дата:** 20.12.2026.  
 **Ревизия аудита master:** `a02787533c7e0bdab8bd0a8379152f236780f129`.  
-**Статус:** существующая Engine.Worlds частично реализует пространственный World; WORLD-01 согласована для отдельной реализации. Последующие задачи требуют согласования.
+**Статус на 21.12.2026:** WORLD-01 реализована и интегрирована в master. Последующие задачи требуют отдельного согласования.
 
 Связанные документы: [ROADMAP](ROADMAP.md), [ROADMAP SYSTEMS](ROADMAP_SYSTEMS.md), [ROADMAP NET](ROADMAP_NET.md), [ROADMAP PHYSICS](ROADMAP_PHYSICS.md), [ROADMAP WEB](ROADMAP_WEB.md), [World API](API/Worlds.md), [Chunk lifecycle](API/Chunk-Lifecycle-Streaming-Persistence.md), [Scene and World audit](audits/03-SCENE-AND-WORLD.md).
 
@@ -24,7 +24,7 @@
 
 Residency, Simulation, Presentation и Network Interest — независимые понятия. World предоставляет пространственный поиск, не сетевую политику. Чанк — существующая минимальная единица пространства; регион более высокого уровня вводится при необходимости, не дублируя хранилище сущностей.
 
-## 2. Исходное состояние
+## 2. Исходное состояние (аудит до WORLD-01)
 
 - SpatialIndex, SpatialEntityManager, SpatialQuery, SpatialSyncSystem и целочисленная сетка чанков реализованы. Прямые изменения ECS и restore могут рассогласовать производный индекс. Нет общих read-only запросов по области/радиусу; чтение GetPosition и неизменившийся SetPosition помечают компоненты dirty.
 - ChunkLifecycle разделяет residency, simulation и presentation. ChunkStreamingPolicy принимает один центр; budgets, hysteresis и multi-interest отсутствуют.
@@ -44,7 +44,7 @@ P0 — фундамент данного направления; P1 — базо
 
 | ID | Задача | Приоритет | Зависимости | Статус |
 |---|---|---|---|---|
-| WORLD-01 | Spatial Consistency & Queries | P0 | Нет | Согласована |
+| WORLD-01 | Spatial Consistency & Queries | P0 | Нет | Завершена (PR #21) |
 | WORLD-02 | Region & Interest Foundation | P0 | WORLD-01 | Не начата |
 | WORLD-03 | Simulation Activity | P1 | WORLD-02, PHYS-02 | Не начата |
 | WORLD-04 | Streaming Reliability | P1 | WORLD-02 | Не начата |
@@ -61,6 +61,13 @@ P0 — фундамент данного направления; P1 — базо
 Согласовать индекс с authoritative WorldPositionComponent: создание, перемещение, удаление, повторное использование generation и restore. Устранить лишние записи позиции, предоставить read-only запрос по чанку, точные point-based запросы по прямоугольнику и радиусу с корректными отрицательными координатами и границами. Не менять модель трансформаций или физические shapes, не вводить streaming и сетевые механизмы. Согласовать фазу актуализации, не очищать глобальный dirty tracking, не предполагать безопасность структурных изменений во время ECS query.
 
 Критерий: корректные запросы после lifecycle transitions, отсутствие лишнего dirty tracking, проверены граничные координаты, точность фильтра, restore и отсутствие регрессий существующего World API. Целевая сборка и тесты headless.
+
+**Итог (21.12.2026):** интегрирована [PR #21](https://github.com/Kostosik/VibeEngine2/pull/21). Проверенный SHA feature-ветки: `8939e8770c11eff48697fc461a02e60e13827a69`; merge SHA в master: `82969d4b61c05cd71732146eaf93e573feb6c82e`. Дерево исходников обоих коммитов совпадает (`a72cba79ae6af97acc17317ba491fa898dbdada4`).
+
+- Индекс синхронизируется с ECS по версиям записи позиции, восстановления состояния и мутаций индекса. Проверки выгрузки и удаления населённых чанков используют актуализированный индекс.
+- Добавлены read-only запрос по чанку, point-based запросы по прямоугольнику и радиусу; устранены лишние записи позиции. Покрыты отрицательные и предельные координаты, restore, прямые изменения индекса и защита lifecycle. Сохранены существующие публичные сигнатуры и dirty tracking других потребителей.
+- Linux x64, .NET SDK 8.0.428: `dotnet build Engine.World/Engine.Worlds.csproj -c Release --no-restore` — 0 ошибок, 2 существующих предупреждения ECS CS8602. `dotnet test Engine.Tests/Engine.Tests.csproj -c Release --no-restore` с фильтром World, ECS, Physics, Runtime, SaveLoad, SceneRenderingIntegrationTests и PrefabAssetLifecycleIntegrationTests — **304/304** (0 failed, 0 skipped). После merge на master с идентичным деревом повторён тот же набор тестов с `--no-build`: **304/304**, 0 failed, 0 skipped.
+- Общий `Engine.ECS/World.cs` совпадает с проверенной PHYS-02; PHYS-02 не интегрировалась в рамках WORLD-01. При прямых изменениях ECS или индекса возможна полная перестройка O(n); нагрузочные испытания, Windows Editor и Browser не проверялись. Готовность к масштабным MMO-сценариям не заявляется.
 
 ### WORLD-02 — Region & Interest Foundation
 
@@ -100,7 +107,7 @@ World предоставляет кандидатов; Replication реализ�
 - Перед началом каждой задачи проверить актуальную master, активные ветки и общие контракты. Ветви независимы, merge последователен и требует отдельного разрешения. Не изменять другие feature-ветки.
 - Использовать существующий Engine.Tests без нового постоянного тестового проекта. Целевой Release build Engine.World/Engine.Worlds.csproj и World-тесты; при изменении lifecycle дополнить ECS, restore/serialization, Runtime и dedicated server проверками по затронутому поведению.
 - Указывать проверенный SHA, команды, результаты, ограничения окружения и статус только после проверки. Не объявлять Browser/Editor или MMO readiness по результату Linux unit tests.
-- Ближайшая ветка: `feature/world-01-spatial-consistency`. WORLD-02 и дальнейшие задачи не реализовывать до отдельного согласования.
+- WORLD-01 интегрирована; WORLD-02 и дальнейшие задачи не реализовывать до отдельного согласования.
 
 ## 6. Вне текущего baseline
 

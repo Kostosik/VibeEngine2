@@ -346,8 +346,8 @@ public sealed class PhysicsSystem2D :
 
     private void WakeLostContactBody(EntityId entity)
     {
-        if (!_world.Has<PhysicsBody2D>(entity) ||
-            !_world.Has<WorldTransform2D>(entity))
+        // A surviving body must wake even while its transform is temporarily absent.
+        if (!_world.Has<PhysicsBody2D>(entity))
         {
             return;
         }

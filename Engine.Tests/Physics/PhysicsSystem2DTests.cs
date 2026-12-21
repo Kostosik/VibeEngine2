@@ -107,6 +107,37 @@ public sealed class PhysicsSystem2DTests
     }
 
     [Fact]
+    public void SleepingBody_ResumesFallingWhenTransformReturnsWithoutSupport()
+    {
+        using var world = new World();
+        using var events = new EventBus();
+        var floor = AddLifecycleBody(world, LifecycleVector(0, 4), PhysicsBody2D.Static());
+        world.Get<Collider2D>(floor) = new Collider2D(new AabbShape2D(LifecycleVector(32, 1)));
+        var body = AddLifecycleBody(world, LifecycleVector(0, 18), PhysicsBody2D.Dynamic(Fixed32.One));
+        var physics = new PhysicsSystem2D(world,
+            new PhysicsSettings2D { Gravity = LifecycleVector(0, -9.8f) }, events);
+
+        for (ulong tick = 0; tick < 240; tick++)
+            LifecycleStep(physics, tick);
+
+        Assert.True(world.GetReadOnly<PhysicsBody2D>(body).IsSleeping);
+        Assert.Single(physics.Contacts);
+        var position = world.GetReadOnly<WorldTransform2D>(body).Position;
+
+        world.Remove<WorldTransform2D>(body);
+        LifecycleStep(physics, 240);
+        Assert.Equal(PhysicsContactPhase.Exit, Assert.Single(physics.ContactEvents).Phase);
+
+        world.DestroyEntity(floor);
+        world.Add(body, new WorldTransform2D(position));
+        LifecycleStep(physics, 241);
+
+        Assert.False(world.GetReadOnly<PhysicsBody2D>(body).IsSleeping);
+        Assert.True(world.GetReadOnly<WorldTransform2D>(body).Position.Y < position.Y);
+        Assert.Empty(physics.Contacts);
+    }
+
+    [Fact]
     public void SleepingBody_WakesWhenNewStaticColliderPenetratesIt()
     {
         using var world = new World();

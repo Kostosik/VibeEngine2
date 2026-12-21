@@ -56,7 +56,7 @@ public sealed class UiButton : UiWidget
     public UiColor? Background { get; set; }
     private bool _rightPressed;
     public float FontSize { get; set; } = 16.0f;
-
+    public bool IconOnly { get; set; }
     public UiThickness Padding { get; set; } =
         new(
             12.0f,
@@ -157,38 +157,11 @@ public sealed class UiButton : UiWidget
             MathF.Max(0.0f, deflatedBounds.Width),
             MathF.Max(0.0f, deflatedBounds.Height));
 
-        var displayedText =
-            UiTextLayout.TruncateToFit(
-                Text,
-                contentBounds.Width,
-                candidate =>
-                    context.MeasureText(
-                        candidate,
-                        FontSize).X);
-
-        var textSize =
-            context.MeasureText(
-                displayedText,
-                FontSize);
-
-        var textPosition =
-            UiTextLayout.CalculatePosition(
-                contentBounds,
-                textSize,
-                HorizontalTextAlignment,
-                VerticalTextAlignment);
-
-        // Дополнительная защита от выхода текста
-        // за внутренние границы кнопки.
         context.PushClip(contentBounds);
 
         try
         {
-            context.DrawText(
-                displayedText,
-                textPosition,
-                FontSize,
-                context.Theme.Text);
+            RenderContent(context, contentBounds);
         }
         finally
         {
@@ -196,6 +169,109 @@ public sealed class UiButton : UiWidget
         }
     }
 
+    private void RenderContent(
+    UiRenderContext context,
+    UiRect bounds)
+    {
+        if (bounds.Width <= 0.0f ||
+            bounds.Height <= 0.0f)
+        {
+            return;
+        }
+
+        var hasIcon =
+            Icon.IsValid &&
+            float.IsFinite(IconSize.X) &&
+            float.IsFinite(IconSize.Y) &&
+            IconSize.X > 0.0f &&
+            IconSize.Y > 0.0f;
+
+        var text =
+    IconOnly && hasIcon
+        ? string.Empty
+        : Text;
+
+        var iconSize = Vector2.Zero;
+
+        if (hasIcon)
+        {
+            var scale = MathF.Min(
+                1.0f,
+                MathF.Min(
+                    bounds.Width / IconSize.X,
+                    bounds.Height / IconSize.Y));
+
+            iconSize = IconSize * scale;
+        }
+
+        var spacing =
+            hasIcon &&
+            !string.IsNullOrEmpty(Text) &&
+            float.IsFinite(IconSpacing)
+                ? MathF.Max(0.0f, IconSpacing)
+                : 0.0f;
+
+        var availableTextWidth = MathF.Max(
+            0.0f,
+            bounds.Width - iconSize.X - spacing);
+
+        var displayedText =
+            UiTextLayout.TruncateToFit(
+                Text,
+                availableTextWidth,
+                candidate =>
+                    context.MeasureText(
+                        candidate,
+                        FontSize).X);
+
+        if (string.IsNullOrEmpty(displayedText))
+        {
+            spacing = 0.0f;
+        }
+
+        var textSize =
+            context.MeasureText(
+                displayedText,
+                FontSize);
+
+        var contentSize = new Vector2(
+            iconSize.X + spacing + textSize.X,
+            MathF.Max(iconSize.Y, textSize.Y));
+
+        var position =
+            UiTextLayout.CalculatePosition(
+                bounds,
+                contentSize,
+                HorizontalTextAlignment,
+                VerticalTextAlignment);
+
+        if (hasIcon)
+        {
+            context.DrawTexture(
+                Icon,
+                new UiRect(
+                    position.X,
+                    position.Y +
+                        (contentSize.Y - iconSize.Y) * 0.5f,
+                    iconSize.X,
+                    iconSize.Y),
+                new Rectangle(
+                    0.0f,
+                    0.0f,
+                    1.0f,
+                    1.0f),
+                layer: 1);
+        }
+
+        context.DrawText(
+            displayedText,
+            new Vector2(
+                position.X + iconSize.X + spacing,
+                position.Y +
+                    (contentSize.Y - textSize.Y) * 0.5f),
+            FontSize,
+            context.Theme.Text);
+    }
 
     protected override void OnPointerDown(
     UiPointerEvent pointer)

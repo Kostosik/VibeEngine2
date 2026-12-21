@@ -21,6 +21,7 @@ using Engine.Editor.Persistence;
 using Engine.UI.Core;
 using Engine.Worlds;
 using System.Diagnostics;
+using Engine.Editor.UI.Styling;
 
 namespace Engine.Editor.UI;
 
@@ -69,7 +70,7 @@ public sealed class EditorApplication :
         ITextureManager? filePreviewTextureManager = null,
         IClipboardService? clipboard = null,
         EditorUiDocument? uiDocument = null,
-        string? uiAssetPath = null)
+        string? uiAssetPath = null, EditorIcons? icons = null)
     {
 
         ArgumentNullException.ThrowIfNull(editor);
@@ -176,7 +177,10 @@ public sealed class EditorApplication :
                 ui.Overlays,
                 debugConsole,
                 PropertyEditors,
-                filePreviewTextureManager, ui.Focus);
+                filePreviewTextureManager,
+                ui.Focus,
+                icons);
+
         RegisterPrefabHierarchyAction();
         _keyboardShortcutHandler =
     new EditorKeyboardShortcutHandler(

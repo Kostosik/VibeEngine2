@@ -12,5 +12,10 @@ public readonly record struct DrawUiTextureCommand(
     int Layer = RenderLayers.Ui,
     Rectangle? ClipRect = null,
     float RotationDegrees = 0.0f,
-    ClipRegion? ClipRegion = null)
-    : IRenderCommand;
+    ClipRegion? ClipRegion = null,
+    UiColor? Tint = null)
+    : IRenderCommand
+{
+    public UiColor EffectiveTint =>
+        Tint ?? UiColor.White;
+}

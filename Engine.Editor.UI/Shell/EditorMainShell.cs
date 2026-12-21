@@ -68,6 +68,9 @@ public sealed class EditorMainShell :
     IsUiMode && _uiElementClipboard is not null;
     public UiWidget ConsoleOutputWidget =>
     _workspaceView.Console.ConsoleOutputWidget;
+
+    private readonly EditorIcons? _icons;
+
     public HierarchyPanelView Hierarchy => _workspaceView.Hierarchy;
     public string ConsoleSelectedText =>
         _workspaceView.Console.SelectedText;
@@ -110,7 +113,7 @@ public sealed class EditorMainShell :
         UiOverlayLayer overlays, 
         DebugConsole? console = null, 
         InspectorPropertyEditorRegistry? propertyEditors = null, 
-        ITextureManager? filePreviewTextureManager = null, UiFocusManager? focus = null)
+        ITextureManager? filePreviewTextureManager = null, UiFocusManager? focus = null, EditorIcons? icons = null)
     {
         ArgumentNullException.ThrowIfNull(
             editor);
@@ -136,7 +139,7 @@ public sealed class EditorMainShell :
 
         _menuBar = menuBar.Panel;
         _toolsButton = menuBar.ToolsButton;
-
+        _icons = icons;
         var toolbar =
             CreateToolbar();
 
@@ -1230,16 +1233,19 @@ view,
         };
 
         UiButton AddButton(
-            string text,
-            float width,
-            Action action)
+    string text,
+    float width,
+    Action action,
+    TextureHandle icon = default)
         {
             var button = new UiButton(text)
             {
-                Width = width,
+                Width = icon.IsValid ? 32.0f : width,
                 Height = 28.0f,
                 FontSize = 14.0f,
-                Padding = new UiThickness(8, 4, 8, 4)
+                Padding = new UiThickness(8, 4, 8, 4),
+                Icon = icon,
+                IconOnly = true
             };
 
             button.Clicked += action;
@@ -1259,54 +1265,71 @@ view,
             });
         }
 
-        AddButton("New Project", 112.0f,
-        () => NewProjectRequested?.Invoke());
+        AddButton(
+            "New Project", 112.0f,
+            () => NewProjectRequested?.Invoke(),
+            _icons?.NewProject ?? default);
 
         AddButton(
-        "Open Project",
-        112.0f,
-        () => OpenProjectRequested?.Invoke());
+            "Open Project", 112.0f,
+            () => OpenProjectRequested?.Invoke(),
+            _icons?.OpenProject ?? default);
 
         AddButton(
-        "Open IDE",
-        88.0f,
-        () => OpenProjectInIdeRequested?.Invoke());
+            "Open IDE", 88.0f,
+            () => OpenProjectInIdeRequested?.Invoke(),
+            _icons?.OpenIde ?? default);
 
         AddSeparator();
 
         var playButton = AddButton(
-            "Play",
-            64.0f,
-            () => PlayRequested?.Invoke());
+            "Play", 64.0f,
+            () => PlayRequested?.Invoke(),
+            _icons?.Play ?? default);
+
         var hotReloadButton = AddButton(
-    "Hot Reload",
-    100.0f,
-    () => HotReloadRequested?.Invoke());
+            "Hot Reload", 100.0f,
+            () => HotReloadRequested?.Invoke(),
+            _icons?.HotReload ?? default);
+
         var stopButton = AddButton(
-            "Stop",
-            64.0f,
-            () => StopRequested?.Invoke());
+            "Stop", 64.0f,
+            () => StopRequested?.Invoke(),
+            _icons?.Stop ?? default);
 
         var restartButton = AddButton(
-            "Restart",
-            80.0f,
-            () => RestartRequested?.Invoke());
+            "Restart", 80.0f,
+            () => RestartRequested?.Invoke(),
+            _icons?.Restart ?? default);
+
         AddSeparator();
 
-        AddButton("Open", 64.0f,
-            () => OpenRequested?.Invoke());
+        AddButton(
+            "Open", 64.0f,
+            () => OpenRequested?.Invoke(),
+            _icons?.Open ?? default);
 
-        AddButton("Save", 64.0f, RequestSave);
+        AddButton(
+            "Save", 64.0f,
+            RequestSave,
+            _icons?.Save ?? default);
 
-        AddButton("Save All", 84.0f, RequestSaveAll);
+        AddButton(
+            "Save All", 84.0f,
+            RequestSaveAll,
+            _icons?.SaveAll ?? default);
 
-        AddButton("Save As", 78.0f,
-            () => SaveAsRequested?.Invoke());
+        AddButton(
+            "Save As", 78.0f,
+            () => SaveAsRequested?.Invoke(),
+            _icons?.SaveAs ?? default);
 
         var closeButton = AddButton(
-            "Close",
-            64.0f,
-            () => CloseRequested?.Invoke());
+            "Close", 64.0f,
+            () => CloseRequested?.Invoke(),
+            _icons?.Close ?? default);
+
+        AddSeparator();
 
         AddSeparator();
 
@@ -1379,7 +1402,7 @@ view,
                 }
 
                 Refresh();
-            });
+            }, _icons?.Validate ?? default);
 
         panel.AddChild(buttons);
 

@@ -284,6 +284,16 @@ using var assetPreviewTextures =
         content,
         window.GraphicsDevice.Textures);
 
+using var editorIconTextures =
+    new Engine.Graphics.Resources.TextureResourceManager(
+        content,
+        window.GraphicsDevice.Textures);
+
+var editorIcons =
+    new EditorIcons(
+        editorIconTextures,
+        debugConsole);
+
 var serializers =
     new EcsComponentSerializerRegistry();
 
@@ -324,7 +334,7 @@ var application =
         documentPersistence,
         documentFiles,
         debugConsole: debugConsole, filePreviewTextureManager:
-    window.GraphicsDevice.Textures, clipboard: new WindowsClipboardService());
+    window.GraphicsDevice.Textures, clipboard: new WindowsClipboardService(), icons: editorIcons);
 
 void SaveEditorState()
 {

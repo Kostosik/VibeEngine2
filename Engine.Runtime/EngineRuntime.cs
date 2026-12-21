@@ -79,7 +79,9 @@ public sealed class EngineRuntime :
         ArgumentNullException.ThrowIfNull(
             services);
 
-
+        GameLoopOptions = options.GameLoop
+            ?? throw new ArgumentNullException(
+                nameof(options.GameLoop));
 
         EcsWorld =
             new Engine.ECS.World();
@@ -342,7 +344,7 @@ Services.Graphics;
     public Simulation Simulation { get; }
 
     public SimulationRate SimulationRate { get; }
-
+    public GameLoopOptions GameLoopOptions { get; }
     public PhysicsSettings2D PhysicsSettings { get; }
 
     public PhysicsSystem2D Physics { get; }

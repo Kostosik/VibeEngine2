@@ -854,6 +854,378 @@ public sealed class GameLoopTests
     }
 
     [Fact]
+    public void ShutdownRequestPreventsPendingAndNewSteps()
+    {
+        var application = new TestApplication();
+
+        var loop = CreateLoop(
+            application,
+            new TestClock());
+
+        loop.Initialize();
+        loop.Pause();
+
+        Assert.True(loop.RequestStep());
+
+        loop.RequestShutdown();
+
+        Assert.False(loop.RequestStep());
+
+        loop.Update(
+            Duration.FromMilliseconds(250));
+
+        Assert.Equal(0, application.FixedUpdateCount);
+        Assert.Equal(Tick.Zero, loop.Tick);
+
+        loop.Shutdown();
+    }
+
+    [Fact]
+    public void MultipleStepRequestsExecuteOnlyOneFixedStep()
+    {
+        var application = new TestApplication();
+
+        var loop = CreateLoop(
+            application,
+            new TestClock());
+
+        loop.Initialize();
+        loop.Pause();
+
+        Assert.True(loop.RequestStep());
+        Assert.True(loop.RequestStep());
+
+        loop.Update(
+            Duration.FromMilliseconds(250));
+
+        Assert.Equal(1, application.FixedUpdateCount);
+        Assert.Equal(1UL, loop.Tick.Value);
+        Assert.True(loop.IsPaused);
+        Assert.Equal(Duration.Zero, loop.Accumulator);
+
+        loop.Update(
+            Duration.FromMilliseconds(250));
+
+        Assert.Equal(1, application.FixedUpdateCount);
+    }
+
+    [Fact]
+    public void PauseDuringFixedUpdateStopsRemainingFixedSteps()
+    {
+        var application = new CallbackApplication();
+
+        var loop = new GameLoop(
+            application,
+            new SimulationRate(20),
+            new TestClock(),
+            Duration.FromMilliseconds(250),
+            8,
+            SimulationOverloadPolicy.PreserveBacklog);
+
+        application.OnFixedUpdate = loop.Pause;
+
+        loop.Initialize();
+
+        loop.Update(
+            Duration.FromMilliseconds(225));
+
+        Assert.True(loop.IsPaused);
+        Assert.Equal(1UL, loop.Tick.Value);
+        Assert.Equal(Duration.Zero, loop.Accumulator);
+
+        loop.Resume();
+        loop.Update(Duration.Zero);
+
+        Assert.Equal(1UL, loop.Tick.Value);
+    }
+
+    [Theory]
+    [InlineData("Update")]
+    [InlineData("FixedUpdate")]
+    [InlineData("Render")]
+    public void ApplicationExceptionHasPriorityOverTimingException(
+    string phase)
+    {
+        var originalException =
+            new InvalidOperationException("Application failed.");
+
+        var timingException =
+            new InvalidOperationException("Timing recorder failed.");
+
+        var application = new CallbackApplication();
+
+        var recorder =
+            new ThrowingTimingRecorder(timingException);
+
+        var loop = new GameLoop(
+            application,
+            new SimulationRate(20),
+            new TestClock(),
+            Duration.FromMilliseconds(250),
+            8);
+
+        loop.Initialize();
+
+        Action execute;
+
+        switch (phase)
+        {
+            case "Update":
+                application.OnUpdate = () =>
+                    throw originalException;
+
+                execute = () => loop.Update(Duration.Zero);
+                break;
+
+            case "FixedUpdate":
+                application.OnFixedUpdate = () =>
+                    throw originalException;
+
+                loop.Pause();
+                Assert.True(loop.RequestStep());
+
+                execute = () => loop.Update(Duration.Zero);
+                break;
+
+            case "Render":
+                application.OnRender = () =>
+                    throw originalException;
+
+                execute = loop.Render;
+                break;
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(phase));
+        }
+
+        loop.FrameTimingRecorder =
+            phase == "FixedUpdate"
+                ? null
+                : recorder;
+
+        if (phase == "FixedUpdate")
+        {
+            application.OnUpdate = () =>
+                loop.FrameTimingRecorder = recorder;
+        }
+
+        var exception =
+            Assert.Throws<InvalidOperationException>(execute);
+
+        Assert.Same(originalException, exception);
+        Assert.Equal(1, recorder.RecordCount);
+
+        loop.Shutdown();
+
+        Assert.True(loop.IsShutdown);
+    }
+
+    [Theory]
+    [InlineData("Update")]
+    [InlineData("FixedUpdate")]
+    [InlineData("Render")]
+    public void TimingExceptionIsPropagatedWhenApplicationSucceeds(
+    string phase)
+    {
+        var timingException =
+            new InvalidOperationException("Timing recorder failed.");
+
+        var application = new CallbackApplication();
+
+        var recorder =
+            new ThrowingTimingRecorder(timingException);
+
+        var loop = new GameLoop(
+            application,
+            new SimulationRate(20),
+            new TestClock(),
+            Duration.FromMilliseconds(250),
+            8);
+
+        loop.Initialize();
+
+        Action execute;
+
+        switch (phase)
+        {
+            case "Update":
+                loop.FrameTimingRecorder = recorder;
+                execute = () => loop.Update(Duration.Zero);
+                break;
+
+            case "FixedUpdate":
+                application.OnUpdate = () =>
+                    loop.FrameTimingRecorder = recorder;
+
+                execute = () => loop.Update(
+                    Duration.FromMilliseconds(50));
+                break;
+
+            case "Render":
+                loop.FrameTimingRecorder = recorder;
+                execute = loop.Render;
+                break;
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(phase));
+        }
+
+        var exception =
+            Assert.Throws<InvalidOperationException>(execute);
+
+        Assert.Same(timingException, exception);
+        Assert.Equal(1, recorder.RecordCount);
+
+        loop.Shutdown();
+
+        Assert.True(loop.IsShutdown);
+    }
+
+    [Theory]
+    [InlineData(SimulationOverloadPolicy.DropBacklog, 125, 0)]
+    [InlineData(SimulationOverloadPolicy.DropExcessTicks, 100, 25)]
+    [InlineData(SimulationOverloadPolicy.PreserveBacklog, 0, 125)]
+    public void StatisticsReportSimulationOverload(
+    SimulationOverloadPolicy policy,
+    int expectedDroppedMilliseconds,
+    int expectedAccumulatorMilliseconds)
+    {
+        var loop = new GameLoop(
+            new TestApplication(),
+            new SimulationRate(20),
+            new TestClock(),
+            Duration.FromMilliseconds(225),
+            2,
+            policy);
+
+        loop.Initialize();
+        loop.Update(Duration.FromMilliseconds(325));
+
+        var statistics = loop.LastUpdateStatistics;
+
+        Assert.Equal(
+            Duration.FromMilliseconds(325),
+            statistics.InputDelta);
+
+        Assert.Equal(
+            Duration.FromMilliseconds(225),
+            statistics.AcceptedDelta);
+
+        Assert.Equal(
+            Duration.FromMilliseconds(100),
+            statistics.ClampedTime);
+
+        Assert.Equal(2, statistics.FixedSteps);
+        Assert.True(statistics.IsOverloaded);
+
+        Assert.Equal(
+            Duration.FromMilliseconds(expectedDroppedMilliseconds),
+            statistics.DroppedSimulationTime);
+
+        Assert.Equal(
+            Duration.FromMilliseconds(expectedAccumulatorMilliseconds),
+            statistics.Accumulator);
+    }
+
+    [Fact]
+    public void StatisticsAreReplacedAfterEachSuccessfulUpdate()
+    {
+        var loop = CreateLoop(
+            new TestApplication(),
+            new TestClock(),
+            maxFixedStepsPerFrame: 2);
+
+        loop.Initialize();
+
+        loop.Update(Duration.FromMilliseconds(250));
+
+        Assert.True(loop.LastUpdateStatistics.IsOverloaded);
+
+        loop.Update(Duration.FromMilliseconds(75));
+
+        var statistics = loop.LastUpdateStatistics;
+
+        Assert.Equal(
+            Duration.FromMilliseconds(75),
+            statistics.InputDelta);
+
+        Assert.Equal(
+            Duration.FromMilliseconds(75),
+            statistics.AcceptedDelta);
+
+        Assert.Equal(Duration.Zero, statistics.ClampedTime);
+        Assert.Equal(Duration.Zero, statistics.DroppedSimulationTime);
+        Assert.Equal(1, statistics.FixedSteps);
+        Assert.False(statistics.IsOverloaded);
+
+        Assert.Equal(
+            Duration.FromMilliseconds(25),
+            statistics.Accumulator);
+    }
+
+    [Fact]
+    public void StatisticsReportPausedAndSteppedUpdates()
+    {
+        var loop = CreateLoop(
+            new TestApplication(),
+            new TestClock());
+
+        loop.Initialize();
+        loop.Pause();
+
+        loop.Update(Duration.FromMilliseconds(150));
+
+        var pausedStatistics = loop.LastUpdateStatistics;
+
+        Assert.Equal(0, pausedStatistics.FixedSteps);
+        Assert.Equal(Duration.Zero, pausedStatistics.Accumulator);
+        Assert.Equal(Duration.Zero, pausedStatistics.DroppedSimulationTime);
+        Assert.False(pausedStatistics.IsOverloaded);
+
+        Assert.True(loop.RequestStep());
+
+        loop.Update(Duration.FromMilliseconds(150));
+
+        var steppedStatistics = loop.LastUpdateStatistics;
+
+        Assert.Equal(1, steppedStatistics.FixedSteps);
+        Assert.Equal(Duration.Zero, steppedStatistics.Accumulator);
+        Assert.Equal(Duration.Zero, steppedStatistics.DroppedSimulationTime);
+        Assert.False(steppedStatistics.IsOverloaded);
+    }
+
+    [Fact]
+    public void FailedUpdatePreservesLastSuccessfulStatistics()
+    {
+        var application = new CallbackApplication();
+
+        var loop = new GameLoop(
+            application,
+            new SimulationRate(20),
+            new TestClock(),
+            Duration.FromMilliseconds(250),
+            8);
+
+        loop.Initialize();
+
+        loop.Update(Duration.FromMilliseconds(75));
+
+        var previousStatistics = loop.LastUpdateStatistics;
+
+        application.OnFixedUpdate = () =>
+            throw new InvalidOperationException("Simulation failed.");
+
+        Assert.Throws<InvalidOperationException>(
+            () => loop.Update(Duration.FromMilliseconds(100)));
+
+        Assert.Equal(
+            previousStatistics,
+            loop.LastUpdateStatistics);
+
+        loop.Shutdown();
+    }
+
+    [Fact]
     public void DefaultOverloadPolicyIsDropBacklog()
     {
         var loop = CreateLoop(
@@ -926,6 +1298,58 @@ public sealed class GameLoopTests
             maxFrameDelta ??
             Duration.FromMilliseconds(250),
             maxFixedStepsPerFrame);
+    }
+
+    private sealed class ThrowingTimingRecorder
+    : IFrameTimingRecorder
+    {
+        private readonly Exception _exception;
+
+        public ThrowingTimingRecorder(Exception exception)
+        {
+            _exception = exception;
+        }
+
+        public bool IsCapturing => true;
+
+        public int RecordCount { get; private set; }
+
+        public void BeginUpdate()
+        {
+        }
+
+        public void RecordUpdate(TimeSpan elapsed)
+        {
+            ThrowRecordingException();
+        }
+
+        public void RecordFixedUpdate(TimeSpan elapsed)
+        {
+            ThrowRecordingException();
+        }
+
+        public void RecordRender(TimeSpan elapsed)
+        {
+            ThrowRecordingException();
+        }
+
+        public void BeginFrame()
+        {
+        }
+
+        public void RecordEndFrame(TimeSpan elapsed)
+        {
+        }
+
+        public void EndFrame()
+        {
+        }
+
+        private void ThrowRecordingException()
+        {
+            RecordCount++;
+            throw _exception;
+        }
     }
 
     private sealed class CallbackApplication

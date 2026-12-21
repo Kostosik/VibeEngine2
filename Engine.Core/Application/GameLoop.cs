@@ -13,11 +13,6 @@ public sealed class GameLoop :
         set;
     }
 
-    private static readonly Duration DefaultMaxFrameDelta =
-        Duration.FromMilliseconds(250);
-
-    private const int DefaultMaxFixedStepsPerFrame = 8;
-
     private readonly IApplication _application;
     private readonly IClock _clock;
     private bool _shutdownRequested;
@@ -44,9 +39,22 @@ public sealed class GameLoop :
         : this(
             application,
             simulationRate,
-            new StopwatchClock(),
-            DefaultMaxFrameDelta,
-            DefaultMaxFixedStepsPerFrame)
+            new GameLoopOptions())
+    {
+    }
+
+    public GameLoop(
+    IApplication application,
+    SimulationRate simulationRate,
+    GameLoopOptions options)
+    : this(
+        application,
+        simulationRate,
+        new StopwatchClock(),
+        (options ?? throw new ArgumentNullException(
+            nameof(options))).MaxFrameDelta,
+        options.MaxFixedStepsPerFrame,
+        options.OverloadPolicy)
     {
     }
 
@@ -135,6 +143,17 @@ public sealed class GameLoop :
         _maxFixedStepsPerFrame;
     public SimulationOverloadPolicy OverloadPolicy =>
     _overloadPolicy;
+
+
+    /// <summary>
+    /// Statistics of the last successfully completed update.
+    /// </summary>
+    public GameLoopStatistics LastUpdateStatistics
+    {
+        get;
+        private set;
+    }
+
     public double InterpolationAlpha
     {
         get
@@ -270,7 +289,7 @@ public sealed class GameLoop :
                 nameof(delta),
                 "Frame delta cannot be negative.");
         }
-
+        var inputDelta = delta;
         if (delta.Value >
             _maxFrameDelta.Value)
         {
@@ -300,15 +319,28 @@ public sealed class GameLoop :
         if (timingRecorder?.IsCapturing == true)
         {
             var startTimestamp = Stopwatch.GetTimestamp();
+            var applicationFailed = false;
 
             try
             {
                 _application.Update(frameTime);
             }
+            catch
+            {
+                applicationFailed = true;
+                throw;
+            }
             finally
             {
-                timingRecorder.RecordUpdate(
-                    Stopwatch.GetElapsedTime(startTimestamp));
+                try
+                {
+                    timingRecorder.RecordUpdate(
+                        Stopwatch.GetElapsedTime(startTimestamp));
+                }
+                catch when (applicationFailed)
+                {
+                    // Preserve the original application exception.
+                }
             }
         }
         else
@@ -317,42 +349,63 @@ public sealed class GameLoop :
         }
         // Не начинаем FixedUpdate, если во время Update
         // было запрошено завершение приложения.
-        if (_shutdownRequested || _shutdown)
-            return;
-        if (_paused)
-        {
-            if (_stepRequested)
-            {
-                _stepRequested = false;
-
-                ExecuteFixedStep();
-            }
-
-            return;
-        }
-
         var fixedSteps = 0;
+        var droppedSimulationTime = Duration.Zero;
+        var isOverloaded = false;
 
-        while (!_shutdownRequested &&
-               !_shutdown &&
-               _accumulator.Value >= _tickDuration.Value &&
-               fixedSteps < _maxFixedStepsPerFrame)
+        if (!_shutdownRequested && !_shutdown)
         {
-            _accumulator -= _tickDuration;
+            if (_paused)
+            {
+                if (_stepRequested)
+                {
+                    _stepRequested = false;
 
-            ExecuteFixedStep();
+                    ExecuteFixedStep();
 
-            fixedSteps++;
+                    fixedSteps++;
+                }
+            }
+            else
+            {
+                while (!_shutdownRequested &&
+                       !_shutdown &&
+                       !_paused &&
+                       _accumulator.Value >= _tickDuration.Value &&
+                       fixedSteps < _maxFixedStepsPerFrame)
+                {
+                    _accumulator -= _tickDuration;
+
+                    ExecuteFixedStep();
+
+                    fixedSteps++;
+                }
+
+                if (!_shutdownRequested &&
+                    !_shutdown &&
+                    !_paused &&
+                    fixedSteps == _maxFixedStepsPerFrame &&
+                    _accumulator.Value >= _tickDuration.Value)
+                {
+                    isOverloaded = true;
+
+                    var previousAccumulator = _accumulator;
+
+                    HandleSimulationOverload();
+
+                    droppedSimulationTime =
+                        previousAccumulator - _accumulator;
+                }
+            }
         }
 
-        if (!_shutdownRequested &&
-            !_shutdown &&
-            !_paused &&
-            fixedSteps == _maxFixedStepsPerFrame &&
-            _accumulator.Value >= _tickDuration.Value)
-        {
-            HandleSimulationOverload();
-        }
+        LastUpdateStatistics = new GameLoopStatistics(
+            inputDelta,
+            delta,
+            fixedSteps,
+            droppedSimulationTime,
+            _accumulator,
+            isOverloaded);
     }
 
     public void Render()
@@ -378,15 +431,28 @@ public sealed class GameLoop :
         if (timingRecorder?.IsCapturing == true)
         {
             var startTimestamp = Stopwatch.GetTimestamp();
+            var applicationFailed = false;
 
             try
             {
                 _application.Render(InterpolationAlpha);
             }
+            catch
+            {
+                applicationFailed = true;
+                throw;
+            }
             finally
             {
-                timingRecorder.RecordRender(
-                    Stopwatch.GetElapsedTime(startTimestamp));
+                try
+                {
+                    timingRecorder.RecordRender(
+                        Stopwatch.GetElapsedTime(startTimestamp));
+                }
+                catch when (applicationFailed)
+                {
+                    // Preserve the original application exception.
+                }
             }
 
             return;
@@ -400,9 +466,12 @@ public sealed class GameLoop :
     public void RequestShutdown()
     {
         if (!_initialized || _shutdown)
+        {
             return;
+        }
 
         _shutdownRequested = true;
+        _stepRequested = false;
     }
 
     public void Shutdown()
@@ -527,7 +596,7 @@ public sealed class GameLoop :
     {
         EnsureInitialized();
 
-        if (!_paused)
+        if (!_paused || _shutdownRequested)
         {
             return false;
         }
@@ -586,15 +655,28 @@ public sealed class GameLoop :
         if (timingRecorder?.IsCapturing == true)
         {
             var startTimestamp = Stopwatch.GetTimestamp();
+            var applicationFailed = false;
 
             try
             {
                 _application.FixedUpdate(simulationTime);
             }
+            catch
+            {
+                applicationFailed = true;
+                throw;
+            }
             finally
             {
-                timingRecorder.RecordFixedUpdate(
-                    Stopwatch.GetElapsedTime(startTimestamp));
+                try
+                {
+                    timingRecorder.RecordFixedUpdate(
+                        Stopwatch.GetElapsedTime(startTimestamp));
+                }
+                catch when (applicationFailed)
+                {
+                    // Preserve the original application exception.
+                }
             }
 
             return;

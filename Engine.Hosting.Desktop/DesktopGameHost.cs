@@ -133,7 +133,8 @@ public static class DesktopGameHost
 
         var gameLoop = new GameLoop(
             hostedApplication,
-            runtime.SimulationRate);
+            runtime.SimulationRate,
+            runtime.GameLoopOptions);
 
         if (runtime.DebugRegistry is not null)
         {

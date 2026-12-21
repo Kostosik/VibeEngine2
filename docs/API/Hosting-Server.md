@@ -50,7 +50,7 @@ await DedicatedServerHost.RunAsync(
 
 Игру можно реализовать через `EngineGame` или собственный `IApplication`.
 `EngineGame` предоставляет привычные hooks `ConfigureRuntime`,
-`OnInitialize`, `OnUpdate`, `OnFixedUpdate` и `OnShutdown`.
+`OnInitialize`, `OnUpdate`, `OnFixedUpdate` и `OnShutdown` (см. [Runtime API](Runtime.md#6-enginegame--адаптер-игрового-приложения)).
 
 ## 3. Настройки Host
 
@@ -108,8 +108,7 @@ Dedicated Server Host создаёт Runtime через `EngineRuntimeServices(c
 графическую часть при отсутствии Rendering Services.
 
 Пользовательская игровая логика должна учитывать отсутствие клиентских
-сервисов. Обращение к отсутствующему сервису через его строгое свойство
-приводит к `InvalidOperationException`.
+сервисов. Проверки capability-свойств и поведение строгих свойств описаны в [Runtime API — конфигурации Runtime Services](Runtime.md#22-конфигурации-runtime-services).
 
 ## 6. Жизненный цикл и владение ресурсами
 

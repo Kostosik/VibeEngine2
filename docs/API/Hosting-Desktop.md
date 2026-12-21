@@ -158,14 +158,7 @@ Graphics device создаётся на этапе загрузки окна. De
 
 ### EngineGame overload
 
-Если фабрика создаёт наследника `EngineGame`, его sealed lifecycle methods автоматически связывают хуки игры с Runtime:
-
-- Update вызывает Input.Update, пользовательский OnUpdate и Runtime.Update;
-- FixedUpdate вызывает OnFixedUpdate и Runtime.FixedUpdate;
-- Render вызывает OnRender и встроенные ECS render systems;
-- Initialize и Shutdown управляют Runtime.
-
-Порядок и ограничения этих хуков описаны в [Engine.Runtime API](Runtime.md).
+Если фабрика создаёт наследника `EngineGame`, его sealed lifecycle methods автоматически связывают хуки игры с Runtime. Приложению не нужно самостоятельно вызывать этапы Runtime из этих хуков. Точный порядок вызовов и проверки доступности сервисов описаны в [Engine.Runtime API — порядок хуков](Runtime.md#61-точный-порядок-хуков).
 
 ### IApplication overload
 

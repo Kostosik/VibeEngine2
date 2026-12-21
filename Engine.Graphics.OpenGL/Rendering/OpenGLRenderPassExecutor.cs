@@ -447,7 +447,27 @@ internal sealed class OpenGLRenderPassExecutor :
             (uint)_backBufferFramebufferWidth,
             (uint)_backBufferFramebufferHeight);
 
-        _fullscreenRenderer.DrawPresent(source);
+        // The presentation shader performs Linear-to-sRGB
+        // conversion explicitly. Prevent double encoding.
+        var framebufferSrgbEnabled =
+            _gl.IsEnabled(EnableCap.FramebufferSrgb);
+
+        if (framebufferSrgbEnabled)
+        {
+            _gl.Disable(EnableCap.FramebufferSrgb);
+        }
+
+        try
+        {
+            _fullscreenRenderer.DrawPresent(source);
+        }
+        finally
+        {
+            if (framebufferSrgbEnabled)
+            {
+                _gl.Enable(EnableCap.FramebufferSrgb);
+            }
+        }
     }
 
     private void EnsureSceneTarget(int width, int height)

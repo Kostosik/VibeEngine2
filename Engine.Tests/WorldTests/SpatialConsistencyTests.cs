@@ -1,5 +1,6 @@
 using Engine.ECS.Entities;
 using Engine.Worlds;
+using Engine.Worlds.Chunks;
 using Engine.Worlds.Persistence;
 using Engine.Worlds.Spatial;
 
@@ -86,6 +87,80 @@ public sealed class SpatialConsistencyTests
         world.SpatialEntities.SetPosition(entity, new WorldPosition(1, 1));
         Assert.Single(world.SpatialIndex.GetChunks(entity));
         Assert.False(world.SpatialIndex.Contains(entity, new ChunkPosition(9, 9)));
+    }
+
+    [Theory]
+    [InlineData("Remove")]
+    [InlineData("RemoveEntity")]
+    [InlineData("Clear")]
+    [InlineData("Move")]
+    public void RawIndexMutationCannotBypassPopulatedChunkGuards(string operation)
+    {
+        using var ecs = new Engine.ECS.World();
+        using var world = new World(new ChunkSize(4, 4), ecs);
+        var chunk = new ChunkPosition(0, 0);
+        world.CreateChunk(chunk);
+        world.Chunks.Get(chunk).Lifecycle.SetSimulation(ChunkSimulationState.Suspended);
+        var entity = world.SpatialEntities.CreateEntity(new WorldPosition(1, 1));
+        ecs.ClearDirty<WorldPositionComponent>();
+        var version = ecs.GetWriteAccessVersion<WorldPositionComponent>();
+
+        RemoveRawMembership();
+        Assert.Throws<InvalidOperationException>(() => world.UnloadChunk(chunk));
+
+        RemoveRawMembership();
+        Assert.Throws<InvalidOperationException>(() => world.RemoveChunk(chunk));
+
+        RemoveRawMembership();
+        world.SpatialEntities.SynchronizeIndex();
+        Assert.Equal(entity, Assert.Single(world.QueryArea(default, new WorldPosition(3, 3))));
+        Assert.True(world.TryGetChunk(chunk, out _));
+        Assert.Empty(ecs.GetDirtyEntities<WorldPositionComponent>().ToArray());
+        Assert.Equal(version, ecs.GetWriteAccessVersion<WorldPositionComponent>());
+
+        void RemoveRawMembership()
+        {
+            var index = world.SpatialIndex;
+            switch (operation)
+            {
+                case "Remove":
+                    Assert.True(index.Remove(entity, chunk));
+                    break;
+                case "RemoveEntity":
+                    Assert.True(index.RemoveEntity(entity));
+                    break;
+                case "Clear":
+                    index.Clear();
+                    break;
+                case "Move":
+                    Assert.True(index.Move(entity, chunk, new ChunkPosition(1, 0)));
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(operation));
+            }
+            Assert.False(index.Contains(entity, chunk));
+        }
+    }
+
+    [Fact]
+    public void SpatialAccessDiscardsRawMembershipsNotBackedByEcsPosition()
+    {
+        using var ecs = new Engine.ECS.World();
+        using var world = new World(new ChunkSize(4, 4), ecs);
+        var chunk = new ChunkPosition(0, 0);
+        var otherChunk = new ChunkPosition(1, 0);
+        var entity = world.SpatialEntities.CreateEntity(new WorldPosition(1, 1));
+        var unpositioned = ecs.CreateEntity();
+
+        var index = world.SpatialIndex;
+        Assert.True(index.Add(entity, otherChunk));
+        Assert.True(index.Add(unpositioned, chunk));
+
+        var synchronized = world.SpatialIndex;
+        Assert.True(synchronized.Contains(entity, chunk));
+        Assert.False(synchronized.Contains(entity, otherChunk));
+        Assert.False(synchronized.Contains(unpositioned, chunk));
+        Assert.Equal(1, synchronized.EntityCount);
     }
 
     [Fact]

@@ -11,6 +11,7 @@ public sealed class SpatialEntityManager : IDisposable
     private bool _initialized;
     private ulong _positionVersion;
     private ulong _restoreVersion;
+    private ulong _indexVersion;
     public SpatialEntityManager(
         World world,
         Engine.ECS.World ecsWorld)
@@ -121,7 +122,7 @@ public sealed class SpatialEntityManager : IDisposable
     }
 
     /// <summary>
-    /// Reconciles direct ECS writes and restore operations at a safe access boundary.
+    /// Reconciles direct ECS writes, restores and raw index edits at a safe access boundary.
     /// Does not clear ECS dirty tracking.
     /// </summary>
     public void SynchronizeIndex()
@@ -129,7 +130,8 @@ public sealed class SpatialEntityManager : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (!_initialized ||
             _positionVersion != _ecsWorld.GetWriteAccessVersion<WorldPositionComponent>() ||
-            _restoreVersion != _ecsWorld.StateRestoreVersion)
+            _restoreVersion != _ecsWorld.StateRestoreVersion ||
+            _indexVersion != _index.MutationVersion)
         {
             RebuildIndex();
         }
@@ -157,6 +159,7 @@ public sealed class SpatialEntityManager : IDisposable
     {
         _positionVersion = _ecsWorld.GetWriteAccessVersion<WorldPositionComponent>();
         _restoreVersion = _ecsWorld.StateRestoreVersion;
+        _indexVersion = _index.MutationVersion;
         _initialized = true;
     }
 

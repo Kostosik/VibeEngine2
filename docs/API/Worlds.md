@@ -240,7 +240,7 @@ WorldPosition position =
 
 `SpatialIndex` хранит связь между `EntityId` и `ChunkPosition`. Он предоставляет низкоуровневые операции `Add`, `Remove`, `RemoveEntity`, `Contains`, `GetEntities`, `GetChunks`, `Move` и `Clear`.
 
-Предпочитай `SpatialEntities.SetPosition` для обычного перемещения: прямая модификация `SpatialIndex` не обновляет `WorldPositionComponent` и может рассинхронизировать два представления позиции.
+Предпочитай `SpatialEntities.SetPosition` для перемещения: прямая модификация `World.SpatialIndex` не обновляет `WorldPositionComponent`. При следующей актуализации через World или `SpatialEntities.SynchronizeIndex()` ручные изменения будут заменены актуальными ECS-позициями. Самостоятельно созданный `new SpatialIndex()` остаётся обычным низкоуровневым индексом, которым управляет вызывающий код.
 
 Для получения ECS-сущностей по чанку используй `World.Query<T>(ChunkPosition)`:
 
@@ -263,7 +263,7 @@ foreach (var item in world.Query<Health>(
 
 Получение `item.Component` в изменяемом запросе `World.Query<T>` использует `EcsWorld.Get<T>` и регистрирует компонент как изменяемый доступ. Для чтения без dirty tracking используй `World.QueryReadOnly<T>`.
 
-Пространственный запрос не проверяет наличие загруженного чанка и не читает тайлы. Он использует только индекс и ECS-мир. Низкоуровневое ручное изменение индекса обходит authoritative ECS position; `SpatialEntities.SetPosition` восстанавливает одну индексную запись для сущности, `RebuildIndex()` — весь индекс.
+Пространственный запрос не проверяет наличие загруженного чанка и не читает тайлы. Он использует только индекс и ECS-мир. Для индекса, принадлежащего World, ручные добавления, перемещения и удаления обнаруживаются при следующей актуализации; индекс перестраивается из ECS. `SpatialEntities.SetPosition` поддерживает одну индексную запись для сущности, `RebuildIndex()` — принудительно восстанавливает весь индекс.
 
 Порядок элементов пространственного запроса не является контрактом API и не должен использоваться как порядок игрового обновления.
 
@@ -271,7 +271,7 @@ foreach (var item in world.Query<Health>(
 
 `World.QueryReadOnly<T>(chunk)` возвращает read-only компоненты. `World.QueryArea(minimum, maximum)` и `World.QueryRadius(center, radius)` возвращают независимые массивы EntityId, фильтруя точечные целочисленные WorldPosition (не collider bounds). Границы включительны, радиус неотрицателен, порядок не гарантирован. Чанк не обязан быть загружен.
 
-Authoritative для индекса — ECS WorldPositionComponent. Доступ через свойство World.SpatialIndex или World.Query/QueryReadOnly/QueryArea/QueryRadius сверяет версии ECS и восстанавливает индекс после прямых изменений и restore. SpatialSyncSystem также актуализирует индекс перед синхронизацией Transform2D. Прямые изменения WorldTransform2D отражаются после соответствующей fixed-фазы. SpatialEntityManager.SynchronizeIndex() — явная точка актуализации; RebuildIndex() принудительно восстанавливает индекс. Ранее полученную низкоуровневую ссылку на SpatialIndex нельзя считать автоматически актуализируемой после ECS-изменений: заново получи свойство или явно синхронизируй. Не сохраняй изменяемые ссылки на компоненты между точками актуализации и не меняй структуру ECS/индекса во время обхода spatial query. Dirty tracking других потребителей не очищается.
+Authoritative для индекса — ECS WorldPositionComponent. Доступ через свойство World.SpatialIndex или World.Query/QueryReadOnly/QueryArea/QueryRadius сверяет версии ECS, восстановления состояния и изменений самого индекса; при расхождении индекс перестраивается из ECS. Проверки UnloadChunk и RemoveChunk также используют актуализированный индекс, поэтому ручное удаление индексной записи не разрешает выгрузку населённого чанка. SpatialSyncSystem также актуализирует индекс перед синхронизацией Transform2D. Прямые изменения WorldTransform2D отражаются после соответствующей fixed-фазы. SpatialEntityManager.SynchronizeIndex() — явная точка актуализации; RebuildIndex() принудительно восстанавливает индекс. Ранее полученную низкоуровневую ссылку на SpatialIndex нельзя считать автоматически актуализируемой после ECS-изменений или ручных изменений индекса: заново получи свойство или явно синхронизируй. Не сохраняй изменяемые ссылки на компоненты между точками актуализации и не меняй структуру ECS/индекса во время обхода spatial query. Dirty tracking других потребителей не очищается.
 
 ## 7. Синхронизация Transform и пространственной позиции в Runtime
 

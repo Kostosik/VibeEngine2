@@ -40,6 +40,7 @@ public sealed class UiTooltip : UiPanel
 
         Padding = theme.TooltipPadding;
         Background = theme.TooltipBackground;
+        Border = theme.TooltipBorder;
 
         HorizontalAlignment =
             UiHorizontalAlignment.Left;
@@ -72,7 +73,7 @@ public sealed class UiTooltip : UiPanel
         get => _label.Text;
         set => _label.Text = value;
     }
-
+    public UiColor Border { get; set; }
     public double ShowDelay { get; set; } = 0.5;
 
     public new Vector2 Offset { get; set; } =
@@ -84,6 +85,21 @@ public sealed class UiTooltip : UiPanel
     {
         _hoverTime = 0.0;
         Visible = false;
+    }
+
+    protected override void OnRender(
+    UiRenderContext context)
+    {
+        base.OnRender(context);
+
+        if (Border != UiColor.Transparent)
+        {
+            context.DrawRectangle(
+                Bounds,
+                Border,
+                filled: false,
+                layer: 1);
+        }
     }
 
     public override void Update(

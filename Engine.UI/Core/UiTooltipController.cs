@@ -65,16 +65,10 @@ internal sealed class UiTooltipController
     }
 
     private static UiWidget? ResolveTarget(
-        UiWidget? widget)
+    UiWidget? widget)
     {
         while (widget is not null)
         {
-            if (!widget.Visible ||
-                !widget.Enabled)
-            {
-                return null;
-            }
-
             if (!string.IsNullOrWhiteSpace(
                     widget.Tooltip))
             {

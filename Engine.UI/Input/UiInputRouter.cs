@@ -51,7 +51,10 @@ public sealed class UiInputRouter
     public bool IsDragging => _dragDrop.IsDragging;
 
     internal UiWidget? HoveredWidget =>
-    _hoveredWidget;
+        _hoveredWidget is not null &&
+        IsEffectivelyAvailable(_hoveredWidget)
+            ? _hoveredWidget
+            : null;
 
     internal Engine.Core.Math.Vector2 PointerPosition =>
         _pointer.Position;

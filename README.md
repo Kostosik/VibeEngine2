@@ -67,7 +67,7 @@ dotnet test .\VibeEngine2.sln --configuration Release
 - [Архитектура движка](docs/ENGINE.md) — устройство Engine, Runtime и границы ответственности.
 - [Индекс проектов и типов](docs/PROJECT_INDEX.md) — где искать проекты, типы и зависимости.
 - [Матрица поддержки и ограничений](docs/SUPPORT_MATRIX.md) — подтверждённые сценарии, ограничения и непроверенные области.
-- [Отчёт о готовности](docs/READINESS_REPORT.md) — отдельная оценка Editor, Game.Sandbox и Engine с указанием имеющихся свидетельств.
+- [Отчёт о готовности](docs/reports/READINESS_REPORT.md) — отдельная оценка Editor, Game.Sandbox и Engine с указанием имеющихся свидетельств.
 - [План развития движка](docs/strategy/ENGINE_DEVELOPMENT_PLAN.md) — долгосрочная стратегия и последовательность аудита.
 - [Roadmap реализации](docs/roadmaps/README.md) — приоритетные этапы, зависимости и критерии готовности.
 - [Аудиты](docs/audits/) — результаты проверок архитектуры и подсистем.

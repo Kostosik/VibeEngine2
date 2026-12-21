@@ -64,7 +64,7 @@
 - **Scripting/Networking и прочие расширяемые области:** использовать документированные API и проверенные сценарии; не считать наличие проекта доказательством завершённости всех потенциальных workflow.
 - **Game.Sandbox:** интеграционный полигон, не production-игра.
 
-Подробности: [`SUPPORT_MATRIX.md`](SUPPORT_MATRIX.md). Поиск реализаций: [`PROJECT_INDEX.md`](PROJECT_INDEX.md). Типовые проблемы: [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md). Практическое API: [`API.md`](API.md).
+Подробности: [`SUPPORT_MATRIX.md`](../SUPPORT_MATRIX.md). Поиск реализаций: [`PROJECT_INDEX.md`](../PROJECT_INDEX.md). Типовые проблемы: [`TROUBLESHOOTING.md`](../TROUBLESHOOTING.md). Практическое API: [`API.md`](../API.md).
 
 ## Итог
 

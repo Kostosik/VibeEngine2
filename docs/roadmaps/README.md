@@ -85,7 +85,7 @@
 | [SUPPORT_MATRIX](../SUPPORT_MATRIX.md) | Подтверждённые возможности и ограничения |
 | [PROJECT_INDEX](../PROJECT_INDEX.md) | Назначение проектов движка |
 | audits/ | Результаты аудитов на указанных ревизиях |
-| [READINESS_REPORT](../READINESS_REPORT.md) | Датированный снимок готовности движка |
+| [READINESS_REPORT](../reports/READINESS_REPORT.md) | Датированный снимок готовности движка |
 
 Правила актуализации:
 
@@ -597,7 +597,7 @@ Core владеет общими контрактами и оптимизаци�
 
 - [Стратегия развития движка](../strategy/ENGINE_DEVELOPMENT_PLAN.md)
 - [Матрица поддержки и ограничений](../SUPPORT_MATRIX.md)
-- [Итоговая оценка готовности](../READINESS_REPORT.md)
+- [Итоговая оценка готовности](../reports/READINESS_REPORT.md)
 - [Аудит общей архитектуры](../audits/00-ARCHITECTURE.md)
 - [Аудит Editor](../audits/01-EDITOR.md)
 - [Аудит Content Pipeline](../audits/02-CONTENT-PIPELINE.md)

@@ -432,16 +432,9 @@ LiteNetLib не входит в текущую браузерную задачу
 
 ### 14.4. Endpoint и listener boundary
 
-Разделение удалённого адреса и локального прослушивания реализовано в `Engine.Networking`:
+Удалённый адрес узла и локальный bind разделены: `NetworkEndpoint` описывает удалённый peer, `NetworkListenEndpoint` — локальное прослушивание. Публичные операции, URI, nullable listener и ограничения backend описаны в [Networking API — Endpoints](../API/Networking.md#2-endpoints-ids-и-пакеты); конфигурация узлов и совместимые конструкторы — в [NetworkConfiguration](../API/Networking.md#networkconfiguration-и-authority).
 
-- `NetworkEndpoint` используется для исходящего `Connect()` и хранится в `NetworkNode.Endpoint` как адрес узла. Он поддерживает host/port и абсолютные URI со схемами `ws`, `wss` и `https`.
-- `NetworkListenEndpoint` содержит локальные host и port и передаётся в `INetworkTransport.Start(NetworkListenEndpoint?)`.
-- `null` в `Start()` означает, что транспорт запускается без локального listener. Это допускается общим контрактом для клиентских backend; текущие `UdpTransport` и `LoopbackTransport` требуют ненулевой endpoint.
-- `NetworkConnection.Endpoint` и `TryAccept()` продолжают представлять адрес удалённого peer через `NetworkEndpoint`; это не локальный listen endpoint.
-
-`NetworkConfiguration.LocalListenEndpoint` хранится отдельно от `LocalNode.Endpoint`. Четырёхаргументный конструктор сохранён для совместимости и выводит listen endpoint из host/port локального узла; для URI-based node endpoint требуется новый конструктор с явным `NetworkListenEndpoint?`. Фасады ClientServer/P2P предоставляют overload с явным listen endpoint.
-
-Это разделение задаёт локальный bind, но не реализует автоматическое advertised endpoint mapping, NAT traversal или discovery. `NetworkTopologyConnector` остаётся механизмом для заранее известных узлов и использует их `NetworkNode.Endpoint` при подключении и точном сопоставлении принятых peers. Для server adapter будущего WebSocket потребуется отдельно определить, как accepted peer address сопоставляется с известной идентичностью/узлом, если URL и фактический remote address не совпадают.
+Это разделение задаёт локальный bind, но не реализует автоматическое advertised endpoint mapping, NAT traversal или discovery. `NetworkTopologyConnector` остаётся механизмом для заранее известных узлов и использует их `NetworkNode.Endpoint` при подключении и точном сопоставлении принятых peers. Для server adapter WebSocket необходимо отдельно определить сопоставление accepted peer address с известной идентичностью/узлом, если URL и фактический remote address не совпадают.
 
 ### 14.5. WebSocket server boundary
 
@@ -478,12 +471,7 @@ Transport adapter выполняет асинхронный I/O; события 
 
 ### 14.8. Предварительный формат сообщений
 
-**WebSocket:**
-- одно бинарное WebSocket message соответствует одному `NetworkPacket`;
-- текстовые WebSocket messages не принимаются;
-- `PacketId` передаётся первыми двумя байтами little-endian, payload сохраняется без изменений;
-- channel восстанавливается как `Reliable`;
-- WebSocket fragments собираются внутри adapter до публикации полного пакета.
+WebSocket framing утверждён и описан в [Networking API — WebSocketTransport](../API/Networking.md#websockettransport).
 
 **WebTransport:**
 - reliable stream использует отдельное framing, так как это поток байтов, а не message-oriented channel;
@@ -494,24 +482,13 @@ Transport adapter выполняет асинхронный I/O; события 
 
 ### 14.9. Реализованный WebSocket baseline
 
-`WebSocketTransport` — отдельный `INetworkTransport` backend в `Engine.Networking`:
+`WebSocketTransport` — отдельный `INetworkTransport` backend в `Engine.Networking`. Он использует ClientWebSocket для исходящих подключений, принимает upgraded sockets через hosting boundary и предоставляет только Reliable delivery. Асинхронный I/O отделён от игрового потока ограниченными очередями; inbound backpressure сохраняет reliable сообщения при заполнении очереди, но закрытие соединения может прервать доставку.
 
-- исходящий `Connect()` принимает только URI `ws` / `wss` и использует `ClientWebSocket`;
-- `Start(null)` запускает клиентский / hosting-owned transport без bind listener; ненулевой `NetworkListenEndpoint` отклоняется;
-- `AcceptAsync` получает WebSocket после успешного HTTP Upgrade и публикует inbound connection через существующий `TryAccept()`;
-- единственная capability — `Reliable`; `Unreliable` не поддерживается;
-- бинарное framing окончательно определено: `[PacketId: UInt16 little-endian][Payload]`, одно полное WebSocket message на один `NetworkPacket`;
-- fragments собираются до формирования packet; text, некорректный заголовок, превышение размера сообщения или лимита receive segments закрывают соединение;
-- send и receive queues ограничены на каждое соединение; заполненная outbound queue возвращает `false`, заполненная inbound queue создаёт backpressure без отбрасывания сообщения из-за заполнения очереди; закрытие соединения всё ещё может прервать доставку;
-- асинхронные send/receive выполняются вне игрового потока; `NetworkSession.Update()` продолжает получать lifecycle и пакеты через прежний polling contract;
-- `Disconnect()` пытается выполнить штатное закрытие с timeout; `Stop()` отменяет операции и делает abort без блокирующего ожидания задач.
+`Disconnect()` пытается выполнить штатное закрытие с timeout; `Stop()` отменяет операции и делает abort без блокирующего ожидания задач. Публичные операции, framing, лимиты и параметры очередей описаны в [Networking API — WebSocketTransport](../API/Networking.md#websockettransport).
 
-Серверная интеграция находится в optional проекте `Engine.Hosting.Server.WebSockets`, который ссылается на `Engine.Networking` и `Microsoft.AspNetCore.App`. `UseWebSocketTransport` регистрирует Kestrel route и оставляет HTTP request активным на время соединения. Базовый `Engine.Hosting.Server` и `DedicatedServerHost` не изменены.
-
-`WebSocketTransportOptions` задаёт лимит connection slots (включая closing и completed peers с неполученными lifecycle events), send/receive queue capacity, размер сообщения (64 KiB по умолчанию с header), число receive segments, connect timeout и close timeout. `WebSocketTransportHostingOptions.AllowedOrigins` задаёт необязательный allow-list browser Origin; это не аутентификация.
+Серверная интеграция находится в optional проекте `Engine.Hosting.Server.WebSockets`, который ссылается на `Engine.Networking` и `Microsoft.AspNetCore.App`. `UseWebSocketTransport` регистрирует Kestrel route и оставляет HTTP request активным на время соединения. Базовый `Engine.Hosting.Server` и `DedicatedServerHost` не изменены. Origin allow-list не является аутентификацией.
 
 В `Engine.Tests` добавлена проверка реального локального Kestrel WebSocket handshake и двунаправленного `NetworkPacket` exchange, а также capability, `Start(null)` и URI validation. Дополнительно выполнен ручной Browser WebAssembly smoke test через отдельный `Game.Browser.Integration.Server` process; подробности приведены в следующем подразделе.
-
 
 ### 14.10. Подтверждённый Browser WebAssembly localhost smoke test (17.12.2026)
 

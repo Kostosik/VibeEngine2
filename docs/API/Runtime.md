@@ -148,7 +148,7 @@ protected override void ConfigureRuntime()
 
 При прямом использовании Runtime пользовательские системы добавляются в `runtime.Scheduler` до `runtime.Initialize()`.
 
-Во время `Simulation.Initialize()` вызывается `SystemScheduler.Build()`. После построения плана регистрация систем и изменение зависимостей блокируются. Повторный вызов `Initialize()` не поддерживается.
+Во время `Simulation.Initialize()` вызывается `SystemScheduler.Build()`. Регистрацию систем и настройку зависимостей необходимо завершить до инициализации Runtime. Ограничения построения плана описаны в [Core API — системы и планировщик](Core.md#4-системы-и-планировщик).
 
 ### 4.2. Системы, которые не регистрируются в Scheduler
 
@@ -166,7 +166,7 @@ protected override void ConfigureRuntime()
 
 ### 5.1. Инициализация
 
-`Initialize()` передаёт управление `Simulation.Initialize()`. Simulation строит план Scheduler. Инициализация должна выполняться один раз, после завершения регистрации пользовательских систем.
+`Initialize()` передаёт управление `Simulation.Initialize()` и выполняется один раз, после завершения регистрации пользовательских систем (см. раздел 4.1). Контракт и ограничения Simulation описаны в [Simulation API](Simulations.md#2-simulation-и-жизненный-цикл).
 
 ### 5.2. Update
 
@@ -179,7 +179,7 @@ protected override void ConfigureRuntime()
 
 ### 5.3. FixedUpdate
 
-`EngineRuntime.FixedUpdate(FixedSystemContext)` передаёт фиксированный шаг в Simulation. Внутри Simulation сначала диспетчеризуются ожидающие команды, затем выполняются системы FixedUpdate и после них — ожидающие события.
+`EngineRuntime.FixedUpdate(FixedSystemContext)` передаёт фиксированный шаг в Simulation. Порядок обработки команд, систем и событий описан в [Simulation API — порядок обновления](Simulations.md#21-порядок-обновления).
 
 ### 5.4. Shutdown и Dispose
 
@@ -193,7 +193,7 @@ protected override void ConfigureRuntime()
 
 ### 5.5. Хеш состояния и профилирование
 
-- `GetStateHash()` возвращает детерминированный хеш зарегистрированных состояний Simulation. Доступен после инициализации и до Shutdown.
+- `GetStateHash()` возвращает детерминированный хеш зарегистрированных состояний Simulation. Доступен после инициализации и до Shutdown. Состав состояний, автоматически регистрируемых Runtime, и правила пользовательской регистрации описаны в [Simulation API — EngineRuntime](Simulations.md#31-engineruntime).
 - `StartProfiling()` и `StopProfiling()` управляют профилировщиком Runtime. Для профилирования требуется `ToolingEnabled = true`.
 - `AttachGameLoopController(IGameLoopController)` подключает управление паузой и пошаговым выполнением к debug-командам. Метод доступен только при включённых инструментах и вызывается не более одного раза для Runtime.
 - При подключённом `IFrameTimingGameLoop` Runtime может передавать игровому циклу recorder профилирования кадров.

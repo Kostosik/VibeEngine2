@@ -16,212 +16,43 @@
 
 ## 1. Зависимости
 
-Прямые зависимости проекта:
+Начни с определения игровых данных и действий агента: что он наблюдает, как выбирает цель и какие команды передаёт игровым системам. AI не должен самостоятельно определять правила атаки, перемещения или взаимодействия с миром.
 
-- `Engine.Core`;
-- `Engine.ECS`.
-
-`Engine.AI` не зависит напрямую от физики, графики, ввода или игрового Runtime. Координаты, фильтрация целей и игровые действия передаются через компоненты и делегаты, определяемые проектом игры.
+Подключи Engine.AI к игровому проекту. Прямые зависимости и пространства имён перечислены в [AI API — модель и границы подсистемы](../API/AI.md#1-модель-и-границы-подсистемы).
 
 ## 2. Подключение к EngineRuntime
 
-`AISystem` реализует `IUpdateSystem`. Зарегистрируй его в системном планировщике до инициализации Runtime — например, в `ConfigureRuntime()` своего `EngineGame`.
+Создай один AISystem для используемого игрового ECS-мира, зарегистрируй его до инициализации Runtime и освободи при завершении игры. Используй [пример интеграции с EngineGame](../API/AI.md#2-подключение-aisystem-к-engineruntime).
 
-```csharp
-using Engine.AI.Systems;
-using Engine.Core.Systems;
-using Engine.Runtime;
-
-public sealed class MyGame : EngineGame
-{
-    private AISystem? _ai;
-
-    public MyGame(EngineRuntime runtime)
-        : base(runtime)
-    {
-    }
-
-    protected override void ConfigureRuntime()
-    {
-        var ai = new AISystem(Runtime.EcsWorld);
-
-        Runtime.Scheduler.Add(
-            ai,
-            SystemPhase.Update);
-
-        _ai = ai;
-    }
-
-    protected override void OnShutdown()
-    {
-        _ai?.Dispose();
-        _ai = null;
-    }
-}
-```
-
-`AISystem` использует тот же ECS-мир, что и Runtime: `Runtime.EcsWorld`. Создавать отдельный `World` для AI не нужно.
-
-Порядок AI относительно других update-систем можно задавать через `Before<TSystem>()` и `After<TSystem>()` у результата `Runtime.Scheduler.Add(...)`.
+Если поведение читает результаты другой update-системы или формирует для неё команды, явно определи порядок их выполнения через планировщик. Не создавай отдельный ECS-мир только для AI.
 
 ## 3. Создание AI-агента
 
-Чтобы ECS-сущность стала AI-агентом, добавь к ней `AIComponent` и назначь поведение через `AISystem.SetBehavior()`.
+Создай сущность NPC, добавь необходимые игровые компоненты и AIComponent. Назначь поведение через AISystem.SetBehavior, используя [пример создания агента](../API/AI.md#3-создание-и-жизненный-цикл-агента).
 
-```csharp
-using Engine.AI.Components;
-using Engine.ECS.Entities;
-
-EntityId agent = Runtime.EcsWorld.CreateEntity();
-
-Runtime.EcsWorld.Add(
-    agent,
-    new AIComponent());
-
-_ai!.SetBehavior(agent, behavior);
-```
-
-Агент включён по умолчанию. У одного агента одновременно может быть одно активное `IAIBehavior`.
-
-Отключение `AIComponent.Enabled` приостанавливает обновление агента, сохраняя его runtime-состояние. Повторное включение продолжает работу с сохранённого состояния.
+Для первого сценария достаточно одного охранника с двумя игровыми действиями: патрулирование и атака. Реализуй эти действия в игровом проекте; AI будет только выбирать и запускать их. Временное отключение агента и окончательное удаление поведения — разные операции.
 
 ## 4. Behavior Trees
 
-Behavior Tree организует поведение в виде дерева узлов.
+Выбери Behavior Tree, если поведение удобно представить приоритетными ветвями и последовательностями действий. Для охранника сначала проверяй наличие угрозы, затем запускай атаку; если угрозы нет, переходи к патрулированию.
 
-Основные узлы:
+Используй [пример дерева Guard](../API/AI.md#пример-дерева). Проверь три сценария: патрулирование без угрозы, переход к атаке при обнаружении угрозы и отмену длительного действия при прерывании ветви. Для продолжительных операций используй Running и обработчик abort согласно [контракту ActionNode](../API/AI.md#actionnode-и-прерывание).
 
-- `SequenceNode` — последовательно выполняет дочерние узлы; завершает ветвь неудачей при первом `Failure`;
-- `SelectorNode` — проверяет ветви по порядку и выбирает первую успешную или выполняющуюся;
-- `ConditionNode` — возвращает `Success` или `Failure` по результату условия;
-- `ActionNode` — выполняет пользовательский обработчик;
-- `WaitNode` — ожидает заданную длительность.
-
-Декораторы: `InverterNode`, `RepeaterNode`, `CooldownNode`.
-
-Пример:
-
-```csharp
-using Engine.AI.BehaviorTrees;
-using Engine.AI.BehaviorTrees.Core;
-using Engine.AI.BehaviorTrees.Nodes;
-
-var tree = new BehaviorTree(
-    "Guard",
-    new SelectorNode(
-        new SequenceNode(
-            new ConditionNode(
-                "ThreatDetected",
-                (in BehaviorTreeContext context) =>
-                    IsThreatDetected(context.Entity)),
-            new ActionNode(
-                "Attack",
-                (in BehaviorTreeContext context) =>
-                {
-                    StartAttack(context.Entity);
-                    return BehaviorStatus.Running;
-                },
-                abort: (in BehaviorTreeContext context) =>
-                {
-                    StopAttack(context.Entity);
-                })),
-        new ActionNode(
-            "Patrol",
-            (in BehaviorTreeContext context) =>
-            {
-                UpdatePatrol(context.Entity);
-                return BehaviorStatus.Running;
-            })));
-
-_ai!.SetBehavior(agent, tree);
-```
-
-`IsThreatDetected`, `StartAttack`, `StopAttack` и `UpdatePatrol` — функции игрового проекта, а не API движка.
-
-Статусы узлов:
-
-- `Success` — узел завершился успешно;
-- `Failure` — узел не смог выполнить задачу;
-- `Running` — узел продолжает выполнение и будет обновлён позднее.
-
-Для длительных игровых действий возвращай `Running` и указывай `abort`, чтобы остановить действие при сбросе или прерывании ветви. Состояние дерева хранится отдельно для каждого агента, поэтому один экземпляр дерева можно назначить нескольким сущностям.
-
-По умолчанию `BehaviorTree` перезапускается после завершения. Это поведение можно изменить через `RestartOnCompletion`.
+Один экземпляр дерева можно назначить нескольким охранникам; индивидуальные данные не должны храниться в общих полях поведения.
 
 ## 5. Utility AI
 
-Utility AI оценивает доступные действия и выбирает наиболее подходящее. Действие создаётся через `UtilityAction`, а его оценка формируется набором `UtilityConsideration`.
+Выбери Utility AI вместо фиксированного порядка ветвей, если действия должны конкурировать по оценкам — например, атака при наличии цели и патрулирование при безопасной обстановке.
 
-```csharp
-using Engine.AI.Core;
-using Engine.AI.DecisionMaking.Utility;
-
-var behavior = new UtilityAIBehavior
-{
-    MinimumSwitchScoreDelta = 0.05f
-};
-
-var attack = new UtilityAction(
-    "Attack",
-    (in AIContext context) =>
-    {
-        StartAttack(context.Entity);
-    });
-
-attack.AddConsideration(
-    "TargetAvailable",
-    new DelegateUtilityConsideration(
-        "TargetAvailable",
-        (in AIContext context) =>
-            HasAvailableTarget(context.Entity)));
-
-var patrol = new UtilityAction(
-    "Patrol",
-    (in AIContext context) =>
-    {
-        UpdatePatrol(context.Entity);
-    });
-
-patrol.AddConsideration(
-    "NoThreat",
-    new DelegateUtilityConsideration(
-        "NoThreat",
-        (in AIContext context) =>
-            IsSafe(context.Entity)));
-
-behavior.AddAction(attack);
-behavior.AddAction(patrol);
-
-_ai!.SetBehavior(agent, behavior);
-```
-
-Оценки consideration нормализуются в диапазон `0..1`; итоговая полезность действия рассчитывается с учётом весов и кривых. Действия без consideration не выбираются.
-
-`MinimumSwitchScoreDelta` задаёт минимальный выигрыш в оценке, необходимый для переключения с текущего действия на другое.
+Используй [пример Utility AI](../API/AI.md#5-utility-ai). Определи игровые функции оценки, затем проверь выбор действия при разных входных данных. Настрой MinimumSwitchScoreDelta, если близкие оценки вызывают слишком частые переключения. Формула оценки, веса и ограничения описаны в API.
 
 ### Жизненный цикл Utility Action
 
-`UtilityAction` поддерживает:
-
-- `OnEnter` — действие стало текущим;
-- `OnExit` — действие перестало быть текущим;
-- `Cooldown` — временный запрет повторного выполнения обработчика.
-
-Состояние Utility AI, включая cooldown, хранится отдельно для каждого агента.
+Отдели начало действия, его периодическое выполнение и завершение. Используй OnEnter и OnExit для игровых операций, которые необходимо начать или отменить при смене выбранного действия. Cooldown применяй только там, где допустима задержка очередного вызова обработчика. См. [жизненный цикл и переключение действий](../API/AI.md#жизненный-цикл-и-переключение-действий).
 
 ### Использование Behavior Tree как Utility Action
 
-Для запуска полного дерева в рамках выбранного Utility Action используется адаптер:
-
-```csharp
-var combatAction = UtilityAction.FromBehaviorTree(
-    "Combat",
-    combatTree);
-
-behavior.AddAction(combatAction);
-```
-
-При переключении с такого действия вызывается отмена дерева. Для длительного дерева оставляй `Cooldown = Duration.Zero` (значение по умолчанию): ненулевой cooldown приостанавливает вызов обработчика дерева на время cooldown.
+Если выбор цели удобно выполнять по оценкам, а выбранное действие требует последовательности шагов, используй Utility AI для выбора и Behavior Tree для исполнения. Подключи дерево через [UtilityAction.FromBehaviorTree](../API/AI.md#behavior-tree-как-utility-action). Для непрерывного выполнения дерева оставь Cooldown равным Duration.Zero.
 
 ## 6. Perception
 

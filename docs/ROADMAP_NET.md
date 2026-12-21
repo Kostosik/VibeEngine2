@@ -228,9 +228,9 @@ Reconnect tokens, lobby, PlayerId, match snapshot DTO и правила disconne
 
 **Критерий завершения:** очереди и память ограничены, доставка имеет документированные гарантии, peer корректно отключается при нарушении лимитов или потере связи. Для публичного multiplayer обязательно применён выбранный защищённый transport/security stack.
 
-### NET-02: Transport Reliability — реализация завершена в feature-ветке, ожидает согласования интеграции
+### NET-02: Transport Reliability — завершён и интегрирован в master (21.12.2026)
 
-Ветка: `feature/net-02-transport-reliability`. Проверенный код: [`6891359b9b0f2328a388da79ba95b0dfa9abc823`](https://github.com/Kostosik/VibeEngine2/commit/6891359b9b0f2328a388da79ba95b0dfa9abc823). Изменения не интегрированы в master.
+Ветка: `feature/net-02-transport-reliability`; интеграция [PR #19](https://github.com/Kostosik/VibeEngine2/pull/19). Проверенная обновлённая ветка: [`910a78e2b18950738a27b88e236a80afb7bffc2b`](https://github.com/Kostosik/VibeEngine2/commit/910a78e2b18950738a27b88e236a80afb7bffc2b). Merge-коммит master: [`3a953c81ede29486f66f104d0bd5b4cb361e69f2`](https://github.com/Kostosik/VibeEngine2/commit/3a953c81ede29486f66f104d0bd5b4cb361e69f2); его git tree `6f1a42262f6dc9670b5bbf97c82cb7f4216b7122` идентичен проверенной ветке.
 
 | Пункт | Результат NET-02 |
 |---|---|
@@ -244,7 +244,7 @@ Reconnect tokens, lobby, PlayerId, match snapshot DTO и правила disconne
 | 3.8 | Bounded polling, per-peer queues, connection capacity и WebSocket segment limit/fair reads; полноценной per-peer rate limiting и host-level DoS protection нет. |
 | 3.9 | Автоматические unit/integration проверки потерь, дубликатов, reorder, backpressure, timeout, disconnect, admission/reconnect и initial replication. |
 
-**Проверка 20.12.2026:** Debian 13, .NET SDK 8.0.428, Release; 185/185 тестов: Networking/Replication 169, NetworkLockstep 7, Dedicated Server 9. Включены реальные localhost UDP/reliable и WebSocket/Kestrel, а также детерминированные loss/reorder/timeout проверки. Dedicated Server тесты подтверждают отсутствие регрессий host, не сквозной игровой сценарий. Ревью 21.12.2026 подтвердило неизменность проверенного кода; до интеграции требуется повторный прогон на объединённом дереве актуальной master. Документирование не является повторным запуском тестов.
+**Интеграционная проверка 21.12.2026:** Debian 13, .NET SDK 8.0.428, Release; после обновления относительно master `a02787533c7e0bdab8bd0a8379152f236780f129` успешно выполнены целевая сборка и регрессия 185/185: Networking 135, Replication 34, NetworkLockstep 7, Dedicated Server 9. После merge повторный прогон на идентичном дереве с ранее собранными DLL (без пересборки) — 185/185. Включены реальные localhost UDP/reliable и WebSocket/Kestrel, а также детерминированные loss/reorder/timeout проверки. Dedicated Server тесты подтверждают отсутствие регрессий host, не сквозной игровой сценарий. Полная Windows-сборка и browser WASM с новой реализацией не проверялись в рамках этой интеграции.
 
 **Архитектурное решение:** сохранить INetworkTransport и существующее разделение transport/protocol/replication; новые Runtime/Hosting dependencies не требуются. Полный initial sync пока отправляется одним burst; при отклонённом Spawn соединение прекращается, а не остаётся допущенным с заведомо неполной репликой.
 
@@ -462,9 +462,9 @@ Reconnect tokens, lobby, PlayerId, match snapshot DTO и правила disconne
 
 Peer Protocol Lifecycle и Admission (этап 2) реализован, прошёл необходимые регрессионные проверки и интегрирован в master через согласованный PR #14. Состав объединённого дерева совпадает с проверенным до merge.
 
-### NET-02: готов к согласованию интеграции
+### NET-02: завершён
 
-Реализация bounded transport baseline этапа 3 завершена в отдельной ветке, проверенный SHA и результаты приведены выше. Слияние с master требует согласования управляющим контуром и повторной регрессии после обновления относительно master. После интеграции следующее направление — этап 4 (Server Composition); конкретная задача согласуется отдельно. Game Session membership, ownership и восстановление участника после reconnect остаются следующими архитектурными слоями.
+Bounded transport baseline этапа 3 интегрирован в master через согласованный PR #19. Проверенный SHA, результаты до и после merge и оставшиеся production security gates приведены выше. Следующее направление — этап 4 (Server Composition); NET-03 не начат и требует отдельного согласования. Game Session membership, ownership и восстановление участника после reconnect остаются следующими архитектурными слоями.
 
 ### Что отложено
 

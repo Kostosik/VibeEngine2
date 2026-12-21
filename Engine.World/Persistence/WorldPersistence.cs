@@ -1,5 +1,4 @@
-﻿using Engine.ECS.Persistence;
-using Engine.Worlds.Chunks;
+﻿using Engine.Worlds.Chunks;
 using Engine.Worlds.Spatial;
 using Engine.Worlds.Tiles;
 
@@ -132,31 +131,7 @@ public static class WorldPersistence
         world.EcsWorld.RestoreState(
             state.Ecs);
 
-        foreach (var componentState in
-                 state.Ecs.Components)
-        {
-            if (componentState is not
-                WorldComponentState<WorldPositionComponent> positions)
-            {
-                continue;
-            }
-
-            for (var i = 0;
-                 i < positions.Entities.Length;
-                 i++)
-            {
-                var entity =
-                    positions.Entities[i];
-
-                var position =
-                    positions.Components[i].Position;
-
-                world.SpatialIndex.Add(
-                    entity,
-                    world.GetChunkPosition(
-                        position));
-            }
-        }
+        world.SpatialEntities.RebuildIndex();
 
         foreach (var chunk in
                  state.Chunks)
@@ -169,11 +144,7 @@ public static class WorldPersistence
     private static void PrepareWorldForRestore(
     World world)
     {
-        // Сначала убираем старые пространственные связи,
-        // иначе RemoveChunk может отказать из-за
-        // индексированных сущностей.
-        world.SpatialIndex.Clear();
-
+        // The whole ECS is being replaced; keep the old index coherent until restore.
         foreach (var record in
                  world.GetChunkRecords().ToArray())
         {
@@ -185,7 +156,7 @@ public static class WorldPersistence
                     ChunkSimulationState.Suspended);
             }
 
-            world.RemoveChunk(
+            world.RemoveChunkForRestore(
                 record.Lifecycle.Position);
         }
     }

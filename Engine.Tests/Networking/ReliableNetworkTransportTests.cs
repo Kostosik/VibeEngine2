@@ -2,6 +2,7 @@
 using Engine.Networking.Packets;
 using Engine.Networking.Sessions;
 using Engine.Networking.Transport;
+using Engine.Tests.Application;
 
 namespace Engine.Tests.Networking;
 
@@ -139,6 +140,43 @@ public sealed class ReliableNetworkTransportTests
         Assert.Equal(
             serverConnection.Id,
             serverSession.Connections.Single().Id);
+    }
+
+    [Fact]
+    public void DeliveryTimeout_IsObservedByNetworkSessionAndRemovesConnection()
+    {
+        var clock = new TestClock();
+        using var server = new NetworkSession(new ReliableNetworkTransport(new LoopbackTransport()));
+        using var client = new NetworkSession(new ReliableNetworkTransport(
+            new LoopbackTransport(),
+            new ReliableNetworkTransportOptions
+            {
+                ReliableDeliveryTimeout = TimeSpan.FromMilliseconds(50)
+            },
+            clock));
+
+        var endpoint = new NetworkEndpoint("timeout-server", 3100);
+        server.Start(new NetworkListenEndpoint(endpoint.Host, endpoint.Port));
+        client.Start(new NetworkListenEndpoint("timeout-client", 3101));
+        var connection = client.Connect(endpoint);
+        server.Update();
+        client.Update();
+        Assert.Equal(NetworkConnectionState.Connected, connection.State);
+        var closed = new List<NetworkConnection>();
+        client.ConnectionDisconnected += closed.Add;
+
+        Assert.True(client.Send(connection.Id,
+            new NetworkPacket(new PacketId(42), NetworkChannel.Reliable, new byte[] { 1 })));
+        // Do not poll the server: no ACK can arrive.
+        clock.Advance(TimeSpan.FromMilliseconds(50));
+        client.Update(); // Delivery polling closes the underlying transport.
+        client.Update(); // Existing lifecycle consumes the local disconnect event.
+        client.Update();
+        Assert.Equal(connection, Assert.Single(closed));
+        Assert.Equal(NetworkConnectionState.Disconnected, connection.State);
+        Assert.Empty(client.Connections);
+        server.Update();
+        Assert.Empty(server.Connections);
     }
 
     [Fact]

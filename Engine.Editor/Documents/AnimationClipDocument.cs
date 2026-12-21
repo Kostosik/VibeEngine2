@@ -5,8 +5,7 @@ using System.Text;
 namespace Engine.Editor.Documents;
 
 public sealed class AnimationClipDocument :
-    IEditorDocument,
-    IEditorUndoRedoDocument
+    IEditorUndoRedoDocument, ISelfSavingEditorDocument
 {
     public const string TypeId = "vibeengine.animation-clip";
 

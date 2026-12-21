@@ -6,8 +6,7 @@ using Engine.Serialization.Content;
 namespace Engine.Editor.Documents;
 
 public sealed class TileSetDocument :
-    IEditorDocument,
-    IEditorUndoRedoDocument
+    IEditorUndoRedoDocument, ISelfSavingEditorDocument
 {
     public const string TypeId = "vibeengine.tile-set";
 

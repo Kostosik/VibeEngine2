@@ -7,8 +7,7 @@ using System.Text;
 namespace Engine.Editor.Documents;
 
 public sealed class ScriptDefinitionDocument :
-    IEditorDocument,
-    IEditorUndoRedoDocument
+    IEditorUndoRedoDocument, ISelfSavingEditorDocument
 {
     public const string TypeId = "vibeengine.script-definition";
 

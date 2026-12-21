@@ -288,7 +288,19 @@ Desktop Host отвечает за окно, графику, ввод, ауди�
 - защита от некорректных, слишком больших и чрезмерно частых сообщений;
 - versioning protocol и сериализованных сообщений.
 
-В текущем `ReliableNetworkTransport` ACK отправляется до проверки свободного места в буфере переупорядочивания. При заполнении буфера пакет может быть подтверждён, но не сохранён. Также нет публичных лимитов pending sends/времени повторов и полноценного congestion control. Эти ограничения должны быть закрыты или приняты осознанно до production-сценария.
+### 7.1. NET-02: bounded transport baseline
+
+NET-02 закрывает дефект ACK при заполненном буфере, вводит ограниченные send/reorder windows, ready queues, per-peer/global byte budgets и connection capacity. `ReliableNetworkTransport` подтверждает только сохранённые или уже принятые reliable sequences; selective ACK не сдвигает send window через неподтверждённый head. Ready budget не зависит от reorder budget, чтобы будущие пакеты не блокировали сохранение отсутствующего head. Истечение delivery deadline или retry budget закрывает всё соединение, сохраняя ordered-stream semantics. Локальное событие disconnect не зависит от доставки уведомления удалённому peer.
+
+UDP использует настраиваемый datagram limit (1200 байт по умолчанию) и bounded receive queue; при отказе сохранения datagram отбрасывается, reliable wrapper восстанавливает потерю только в пределах окна и retry/deadline. Фрагментация engine-пакетов не введена. WebSocket сохраняет надёжный канал TCP: bounded queues, backpressure, лимиты сообщения/receive segments, учёт closing sockets и ещё не полученных lifecycle events, round-robin выдача готовых пакетов известных peers. Loopback предоставляет ограниченные очереди для тестов и in-process сценариев.
+
+`NetworkSession.Update()` ограничивает lifecycle/packet polling, а UDP/reliable wrapper — объём входных batches. Lifecycle backlog не должен приводить к преждевременной потере пакетов ожидающих регистрации peers; delivery и protocol deadlines продолжают обслуживаться. Это не гарантия hard real-time и не per-peer bandwidth scheduler. Admission сохраняет fail-closed поведение при отказе управляющей отправки; heartbeat может сохранить один ожидающий Pong, не продлевая timeout. Initial replication после admission отклоняет соединение, если весь набор Spawn не удалось поставить на отправку; атомарный snapshot, streaming и восстановление replica World здесь не реализованы.
+
+Параметры и точные пределы приведены в [Networking API](../API/Networking.md#3-transport-api). Изменения локализованы в существующих Engine.Networking/Engine.Networking.Replication и тестах: общие Runtime/Hosting contracts и INetworkTransport не расширены, отдельный Game Session не введён.
+
+### 7.2. Production gates
+
+Bounded flow и ограниченные повторы не означают полноценный adaptive congestion control для собственного UDP wrapper. До публичного deployment остаются обязательными validated security stack (WSS для browser WebSocket с корректно настроенными TLS/host и authentication; отдельное решение для недоверенного UDP), проверка сериализаторов и полномочий, per-peer rate/byte limits, защита от ресурсного истощения на host/ingress, измерения fairness и нагрузки в реальной сети. `AllowedOrigins`, endpoint matching, sequence и admission data сами по себе не аутентифицируют peer. Локальный UDP/WebSocket тест не подтверждает прохождение этих проверок. Для raw WebSocket transport также нет protocol heartbeat: lifetime и idle policy должны задаваться приложением/host.
 
 Успешный `Send` означает только принятие отправки локальным транспортным слоем, но не обработку сообщения игровым кодом удалённой стороны. Для критичных игровых операций нужны прикладные ответы/подтверждения.
 
@@ -505,14 +517,14 @@ Transport adapter выполняет асинхронный I/O; события 
 - `AcceptAsync` получает WebSocket после успешного HTTP Upgrade и публикует inbound connection через существующий `TryAccept()`;
 - единственная capability — `Reliable`; `Unreliable` не поддерживается;
 - бинарное framing окончательно определено: `[PacketId: UInt16 little-endian][Payload]`, одно полное WebSocket message на один `NetworkPacket`;
-- fragments собираются до формирования packet; text, некорректный заголовок и превышение лимита закрывают соединение;
-- send и receive queues ограничены на каждое соединение; заполненная outbound queue возвращает `false`, заполненная inbound queue создаёт backpressure без потери reliable message;
+- fragments собираются до формирования packet; text, некорректный заголовок, превышение размера сообщения или лимита receive segments закрывают соединение;
+- send и receive queues ограничены на каждое соединение; заполненная outbound queue возвращает `false`, заполненная inbound queue создаёт backpressure без отбрасывания сообщения из-за заполнения очереди; закрытие соединения всё ещё может прервать доставку;
 - асинхронные send/receive выполняются вне игрового потока; `NetworkSession.Update()` продолжает получать lifecycle и пакеты через прежний polling contract;
 - `Disconnect()` пытается выполнить штатное закрытие с timeout; `Stop()` отменяет операции и делает abort без блокирующего ожидания задач.
 
 Серверная интеграция находится в optional проекте `Engine.Hosting.Server.WebSockets`, который ссылается на `Engine.Networking` и `Microsoft.AspNetCore.App`. `UseWebSocketTransport` регистрирует Kestrel route и оставляет HTTP request активным на время соединения. Базовый `Engine.Hosting.Server` и `DedicatedServerHost` не изменены.
 
-`WebSocketTransportOptions` задаёт лимит одновременных соединений, send/receive queue capacity, размер сообщения, connect timeout и close timeout. `WebSocketTransportHostingOptions.AllowedOrigins` задаёт необязательный allow-list browser Origin; это не аутентификация.
+`WebSocketTransportOptions` задаёт лимит connection slots (включая closing и completed peers с неполученными lifecycle events), send/receive queue capacity, размер сообщения (64 KiB по умолчанию с header), число receive segments, connect timeout и close timeout. `WebSocketTransportHostingOptions.AllowedOrigins` задаёт необязательный allow-list browser Origin; это не аутентификация.
 
 В `Engine.Tests` добавлена проверка реального локального Kestrel WebSocket handshake и двунаправленного `NetworkPacket` exchange, а также capability, `Start(null)` и URI validation. Дополнительно выполнен ручной Browser WebAssembly smoke test через отдельный `Game.Browser.Integration.Server` process; подробности приведены в следующем подразделе.
 

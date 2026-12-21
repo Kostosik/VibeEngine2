@@ -28,11 +28,11 @@ public sealed class PhysicsSystem2D :
     private readonly List<CollisionPair> _pairs = new();
     private readonly List<CollisionManifold> _manifolds = new();
     private readonly List<CollisionManifold> _solverManifolds = new();
-    private readonly Dictionary<
+    private Dictionary<
         CollisionPair,
         ContactState> _previousContacts = new();
 
-    private readonly Dictionary<
+    private Dictionary<
         CollisionPair,
         ContactState> _currentContacts = new();
 
@@ -440,7 +440,9 @@ public sealed class PhysicsSystem2D :
                 continue;
             }
 
-            if (body.IsSleeping || !_world.Has<WorldTransform2D>(item.Entity))
+            if (body.IsSleeping ||
+                (body.LinearDamping == Fixed32.Zero && body.AngularDamping == Fixed32.Zero) ||
+                !_world.Has<WorldTransform2D>(item.Entity))
             {
                 continue;
             }
@@ -476,7 +478,7 @@ public sealed class PhysicsSystem2D :
         _manifolds.Clear();
         _currentContacts.Clear();
         _solverManifolds.Clear();
-        CollectColliders();
+        var hasSleepingDynamicBodies = CollectColliders();
 
         _broadPhase.FindPairs(
             _colliders,
@@ -571,6 +573,13 @@ public sealed class PhysicsSystem2D :
                     }
                 }
             }
+        }
+
+        // No body can sleep during contact detection. Avoid scanning the contact
+        // history when there is no sleeping dynamic body to wake.
+        if (!hasSleepingDynamicBodies)
+        {
+            return;
         }
 
         // Loss of a previous solid contact must wake surviving sleeping bodies even
@@ -720,14 +729,10 @@ public sealed class PhysicsSystem2D :
                     previous.Manifold));
         }
 
-        _previousContacts.Clear();
-
-        foreach (var pair in _currentContacts)
-        {
-            _previousContacts.Add(
-                pair.Key,
-                pair.Value);
-        }
+        // The complete final contact set becomes next tick's history.
+        // Reuse the old history buffer instead of copying every entry.
+        (_previousContacts, _currentContacts) = (_currentContacts, _previousContacts);
+        _currentContacts.Clear();
 
         _hasContactHistory = true;
     }
@@ -743,13 +748,25 @@ public sealed class PhysicsSystem2D :
         }
     }
 
-    private void CollectColliders()
+    private bool CollectColliders()
     {
         _colliders.Clear();
+
+        var hasPreviousContacts = _previousContacts.Count != 0;
+        var hasSleepingDynamicBodies = false;
 
         foreach (var item in _world.QueryReadOnly<PhysicsBody2D>())
         {
             var entity = item.Entity;
+
+            // Include bodies with temporarily missing colliders or transforms:
+            // they can still have a previous contact that must wake them.
+            if (hasPreviousContacts && !hasSleepingDynamicBodies &&
+                item.Component.BodyType == PhysicsBodyType.Dynamic &&
+                item.Component.IsSleeping)
+            {
+                hasSleepingDynamicBodies = true;
+            }
 
             if (!_world.Has<Collider2D>(entity) ||
                 !_world.Has<WorldTransform2D>(entity))
@@ -782,6 +799,8 @@ public sealed class PhysicsSystem2D :
             static (left, right) =>
                 left.Entity.Index.CompareTo(
                     right.Entity.Index));
+
+        return hasSleepingDynamicBodies;
     }
 
     private PhysicsColliderProxy? FindCollider(

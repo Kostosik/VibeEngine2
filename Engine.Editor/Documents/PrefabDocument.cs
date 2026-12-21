@@ -7,8 +7,7 @@ using Engine.Serialization.SaveLoad.Prefabs;
 namespace Engine.Editor.Documents;
 
 public sealed class PrefabDocument :
-    IEditorDocument,
-    IEditorUndoRedoDocument
+    IEditorUndoRedoDocument, ISelfSavingEditorDocument
 {
     public const string TypeId = "vibeengine.prefab";
 
@@ -26,6 +25,12 @@ public sealed class PrefabDocument :
         FilePath = filePath;
         Asset = asset;
         _saveLoad = saveLoad;
+    }
+
+    public event Action? Changed
+    {
+        add => CommandHistory.Changed += value;
+        remove => CommandHistory.Changed -= value;
     }
 
     public string DocumentTypeId => TypeId;

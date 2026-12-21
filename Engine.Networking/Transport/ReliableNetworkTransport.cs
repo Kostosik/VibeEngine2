@@ -1,12 +1,12 @@
 ﻿using Engine.Networking.Connections;
 using Engine.Networking.Packets;
 using System.Buffers.Binary;
-using System.Diagnostics;
+using Engine.Core.Time;
 
 namespace Engine.Networking.Transport;
 
 public sealed class ReliableNetworkTransport :
-    INetworkTransport
+    INetworkTransport, ITransportPollScope
 {
     private const uint Magic =
         0x31544E52;
@@ -32,13 +32,13 @@ public sealed class ReliableNetworkTransport :
     private const int DataHeaderSize =
         21;
 
-    private const int MaxBufferedPacketsPerConnection =
-        1024;
-
-    private static readonly TimeSpan RetransmitInterval =
-        TimeSpan.FromMilliseconds(100);
-
     private readonly INetworkTransport _inner;
+    private readonly ReliableNetworkTransportOptions _options;
+    private readonly IClock _clock;
+
+    // A timed-out peer retains its connection slot until the owner observes
+    // the disconnect notification, bounding these events under churn.
+    private readonly Queue<ConnectionId> _timedOutConnections = new();
 
     private readonly Dictionary<
         ConnectionId,
@@ -49,10 +49,34 @@ public sealed class ReliableNetworkTransport :
         PendingPacket> _incoming =
         new();
 
+    // Avoid scanning all pending frames for every delivered application packet.
+    private TimeSpan _nextDeliveryCheckAt = TimeSpan.MaxValue;
+    private bool _polling;
+    private bool _deliveryCheckedInPoll;
+    private int _remainingFrames;
+    private int _remainingConnectResults;
+    private int _remainingDisconnects;
+    private int _pendingSendBytes;
+    private int _reorderBufferBytes;
     private bool _disposed;
 
+    public ReliableNetworkTransport(INetworkTransport inner)
+        : this(inner, new ReliableNetworkTransportOptions())
+    {
+    }
+
     public ReliableNetworkTransport(
-        INetworkTransport inner)
+        INetworkTransport inner,
+        ReliableNetworkTransportOptions options)
+        : this(inner, options, new StopwatchClock())
+    {
+    }
+
+    // The clock belongs exclusively to this transport's lifecycle.
+    public ReliableNetworkTransport(
+        INetworkTransport inner,
+        ReliableNetworkTransportOptions options,
+        IClock clock)
     {
         ArgumentNullException.ThrowIfNull(
             inner);
@@ -65,8 +89,14 @@ public sealed class ReliableNetworkTransport :
                 nameof(inner));
         }
 
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(clock);
+        options.Validate();
+
         _inner =
             inner;
+        _options = options;
+        _clock = clock;
     }
 
     public NetworkTransportCapabilities Capabilities =>
@@ -83,6 +113,7 @@ public sealed class ReliableNetworkTransport :
 
         _inner.Start(
             listenEndpoint);
+        _clock.Restart();
     }
 
     public void Stop()
@@ -92,8 +123,14 @@ public sealed class ReliableNetworkTransport :
             return;
         }
 
+        _clock.Stop();
         _connections.Clear();
         _incoming.Clear();
+        _timedOutConnections.Clear();
+        _polling = false;
+        _nextDeliveryCheckAt = TimeSpan.MaxValue;
+        _pendingSendBytes = 0;
+        _reorderBufferBytes = 0;
 
         _inner.Stop();
     }
@@ -103,14 +140,45 @@ public sealed class ReliableNetworkTransport :
     {
         EnsureRunning();
 
-        return _inner.TryReceiveConnectResult(
-            out result);
+        var budget = _polling ? _remainingConnectResults : _options.MaximumFramesPerPoll;
+        for (var i = 0; i < budget && _inner.TryReceiveConnectResult(out result); i++)
+        {
+            if (_polling)
+            {
+                _remainingConnectResults--;
+            }
+
+            // An already closed connection cannot become connected again
+            // because of a stale result from the underlying transport.
+            if (!_connections.ContainsKey(result.Connection))
+            {
+                continue;
+            }
+
+            if (result.Status != NetworkTransportConnectStatus.Connected)
+            {
+                RemoveConnection(result.Connection);
+            }
+
+            return true;
+        }
+
+        result = default;
+        return false;
     }
+
+    private bool HasConnectionCapacity() =>
+        (long)_connections.Count + _timedOutConnections.Count < _options.MaximumConnections;
 
     public ConnectionId Connect(
         NetworkEndpoint endpoint)
     {
         EnsureRunning();
+
+        if (!HasConnectionCapacity())
+        {
+            throw new InvalidOperationException("Reliable transport connection limit reached.");
+        }
 
         var connection =
             _inner.Connect(
@@ -132,6 +200,15 @@ public sealed class ReliableNetworkTransport :
                 out connection,
                 out remoteEndpoint))
         {
+            if (!_connections.ContainsKey(connection) &&
+                !HasConnectionCapacity())
+            {
+                _inner.Disconnect(connection);
+                connection = ConnectionId.Invalid;
+                remoteEndpoint = default;
+                return false;
+            }
+
             _connections.TryAdd(
                 connection,
                 new ConnectionState());
@@ -147,11 +224,10 @@ public sealed class ReliableNetworkTransport :
     {
         EnsureRunning();
 
-        _connections.Remove(
-            connection);
-
-        _inner.Disconnect(
-            connection);
+        if (RemoveConnection(connection))
+        {
+            _inner.Disconnect(connection);
+        }
     }
 
     public bool TryReceiveDisconnect(
@@ -159,18 +235,28 @@ public sealed class ReliableNetworkTransport :
     {
         EnsureRunning();
 
-        if (_inner.TryReceiveDisconnect(
-                out connection))
+        if (_timedOutConnections.TryDequeue(out connection))
         {
-            _connections.Remove(
-                connection);
-
             return true;
         }
 
-        connection =
-            ConnectionId.Invalid;
+        var budget = _polling ? _remainingDisconnects : _options.MaximumFramesPerPoll;
+        for (var i = 0; i < budget && _inner.TryReceiveDisconnect(out connection); i++)
+        {
+            if (_polling)
+            {
+                _remainingDisconnects--;
+            }
 
+            // Ignore duplicate notifications and connections already closed
+            // by the wrapper or rejected at its capacity boundary.
+            if (RemoveConnection(connection))
+            {
+                return true;
+            }
+        }
+
+        connection = ConnectionId.Invalid;
         return false;
     }
 
@@ -182,7 +268,9 @@ public sealed class ReliableNetworkTransport :
 
         if (!_connections.TryGetValue(
                 connection,
-                out var state))
+                out var state) ||
+            !packet.Id.IsValid || IsReserved(packet.Id) ||
+            packet.Payload.Length > _options.MaximumPayloadSizeBytes)
         {
             return false;
         }
@@ -197,6 +285,16 @@ public sealed class ReliableNetworkTransport :
 
         if (packet.Channel !=
             NetworkChannel.Reliable)
+        {
+            return false;
+        }
+
+        // ACKs for newer packets must not slide the window past an
+        // unacknowledged earlier packet, even if Pending.Count is small.
+        if (state.NextSendSequence == ulong.MaxValue ||
+            state.NextSendSequence - state.SendWindowStart >= (ulong)_options.SendWindowSize ||
+            packet.Payload.Length + DataHeaderSize > _options.MaximumPendingSendBytes - state.PendingSendBytes ||
+            packet.Payload.Length + DataHeaderSize > _options.MaximumTotalPendingSendBytes - _pendingSendBytes)
         {
             return false;
         }
@@ -222,12 +320,12 @@ public sealed class ReliableNetworkTransport :
             return false;
         }
 
-        state.Pending.Add(
-            sequence,
-            new PendingSend(
-                frame,
-                Stopwatch.GetTimestamp()));
+        var pending = new PendingSend(frame, _clock.Elapsed, _options.RetransmitInterval);
+        state.Pending.Add(sequence, pending);
+        ScheduleDeliveryCheck(pending);
 
+        state.PendingSendBytes += frame.Length;
+        _pendingSendBytes += frame.Length;
         state.NextSendSequence++;
 
         return true;
@@ -239,41 +337,12 @@ public sealed class ReliableNetworkTransport :
     {
         EnsureRunning();
 
-        if (_incoming.TryDequeue(
-                out var pending))
-        {
-            connection =
-                pending.Connection;
-
-            packet =
-                pending.Packet;
-
-            return true;
-        }
-
-        RetransmitExpired();
-
+        // Process already queued ACKs before evaluating retry deadlines.
+        // Maintenance also runs when the application ready queue is nonempty.
         PumpIncoming();
-
-        if (_incoming.TryDequeue(
-                out pending))
-        {
-            connection =
-                pending.Connection;
-
-            packet =
-                pending.Packet;
-
-            return true;
-        }
-
-        connection =
-            ConnectionId.Invalid;
-
-        packet =
-            default;
-
-        return false;
+        _deliveryCheckedInPoll = true;
+        UpdateReliableDelivery();
+        return TryDequeueIncoming(out connection, out packet);
     }
 
     public void Dispose()
@@ -291,200 +360,281 @@ public sealed class ReliableNetworkTransport :
             true;
     }
 
+    private static bool IsReserved(PacketId id) =>
+        id.Value is DataPacketId or AckPacketId;
+
+    private static bool IsValidSequence(ulong sequence) =>
+        sequence != 0 && sequence != ulong.MaxValue;
+
+    bool ITransportPollScope.HasDeferredEstablishmentEvents =>
+        _polling && (_remainingConnectResults == 0 ||
+            (_inner as ITransportPollScope)?.HasDeferredEstablishmentEvents == true);
+
+    bool ITransportPollScope.HasDeferredDisconnectEvents =>
+        _polling && (_remainingDisconnects == 0 ||
+            (_inner as ITransportPollScope)?.HasDeferredDisconnectEvents == true);
+
+    void ITransportPollScope.BeginPoll()
+    {
+        EnsureRunning();
+        (_inner as ITransportPollScope)?.BeginPoll();
+        _polling = true;
+        _deliveryCheckedInPoll = false;
+        _remainingFrames = _options.MaximumFramesPerPoll;
+        _remainingConnectResults = _options.MaximumFramesPerPoll;
+        _remainingDisconnects = _options.MaximumFramesPerPoll;
+    }
+
+    void ITransportPollScope.EndPoll()
+    {
+        try
+        {
+            // Session polling can defer all packets while draining lifecycle
+            // events. Absolute delivery deadlines must still make progress.
+            // Do not pump data here: some connections may not be published yet.
+            if (_polling && !_deliveryCheckedInPoll)
+            {
+                UpdateReliableDelivery();
+            }
+        }
+        finally
+        {
+            _polling = false;
+            (_inner as ITransportPollScope)?.EndPoll();
+        }
+    }
+
     private void PumpIncoming()
     {
-        while (
-            _inner.TryReceive(
-                out var connection,
-                out var packet))
+        var budget = _polling ? _remainingFrames : _options.MaximumFramesPerPoll;
+        for (var i = 0; i < budget && _inner.TryReceive(out var connection, out var packet); i++)
         {
-            if (!_connections.ContainsKey(
-                    connection))
+            if (_polling)
+            {
+                _remainingFrames--;
+            }
+
+            if (!_connections.TryGetValue(connection, out var state))
             {
                 continue;
             }
 
-            if (packet.Id ==
-                new PacketId(DataPacketId) &&
-                TryProcessData(
-                    connection,
-                    packet))
+            // Outer control IDs are always consumed, including malformed
+            // frames. They must never reach application packet handlers.
+            if (packet.Id.Value == DataPacketId)
             {
+                ProcessData(connection, state, packet);
                 continue;
             }
 
-            if (packet.Id ==
-                new PacketId(AckPacketId) &&
-                TryProcessAck(
-                    connection,
-                    packet))
+            if (packet.Id.Value == AckPacketId)
             {
+                ProcessAck(state, packet);
                 continue;
             }
 
-            _incoming.Enqueue(
-                new PendingPacket(
-                    connection,
-                    packet));
+            // Only framed packets can acquire Reliable semantics here.
+            if (packet.Id.IsValid &&
+                packet.Channel == NetworkChannel.Unreliable &&
+                packet.Payload.Length <= _options.MaximumPayloadSizeBytes &&
+                CanEnqueueReady(state, packet.Payload.Length))
+            {
+                EnqueueIncoming(connection, state,
+                    new NetworkPacket(packet.Id, packet.Channel, packet.Payload.ToArray()));
+            }
         }
     }
 
-    private bool TryProcessData(
+    private void ProcessData(
         ConnectionId connection,
+        ConnectionState state,
         NetworkPacket packet)
     {
-        if (packet.Channel !=
-            NetworkChannel.Unreliable)
+        if (packet.Channel != NetworkChannel.Unreliable)
         {
-            return false;
+            return;
         }
 
-        var span =
-            packet.Payload.Span;
-
-        if (span.Length <
-            DataHeaderSize)
+        var span = packet.Payload.Span;
+        if (span.Length < DataHeaderSize || !ValidateHeader(span, DataMessage))
         {
-            return false;
+            return;
         }
 
-        if (!ValidateHeader(
-                span,
-                DataMessage))
+        var sequence = BinaryPrimitives.ReadUInt64LittleEndian(span.Slice(6, 8));
+        var packetId = new PacketId(
+            BinaryPrimitives.ReadUInt16LittleEndian(span.Slice(14, 2)));
+        var channel = (NetworkChannel)span[16];
+        var payloadLength = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(17, 4));
+
+        // Compare against the remaining span instead of adding an
+        // untrusted length to the header size.
+        if (!IsValidSequence(sequence) ||
+            !packetId.IsValid || IsReserved(packetId) ||
+            channel != NetworkChannel.Reliable ||
+            payloadLength < 0 || payloadLength > _options.MaximumPayloadSizeBytes ||
+            payloadLength != span.Length - DataHeaderSize)
         {
-            return false;
+            return;
         }
 
-        var sequence =
-            BinaryPrimitives.ReadUInt64LittleEndian(
-                span.Slice(6, 8));
-
-        var packetId =
-            new PacketId(
-                BinaryPrimitives.ReadUInt16LittleEndian(
-                    span.Slice(14, 2)));
-
-        if (!packetId.IsValid)
+        if (sequence < state.NextReceiveSequence)
         {
-            return true;
+            // The sequence was already accepted into the ordered queue.
+            SendAck(connection, sequence);
+            return;
         }
 
-        var channel =
-            (NetworkChannel)span[16];
-
-        if (channel !=
-            NetworkChannel.Reliable)
+        var payload = span.Slice(DataHeaderSize, payloadLength);
+        if (state.Buffered.TryGetValue(sequence, out var previous))
         {
-            return true;
-        }
-
-        var payloadLength =
-            BinaryPrimitives.ReadInt32LittleEndian(
-                span.Slice(17, 4));
-
-        if (payloadLength < 0 ||
-            span.Length !=
-            DataHeaderSize +
-            payloadLength)
-        {
-            return true;
-        }
-
-        SendAck(
-            connection,
-            sequence);
-
-        var state =
-            _connections[connection];
-
-        if (sequence <
-            state.NextReceiveSequence)
-        {
-            return true;
-        }
-
-        if (sequence >
-            state.NextReceiveSequence)
-        {
-            if (state.Buffered.Count <
-                MaxBufferedPacketsPerConnection)
+            // Do not replace already acknowledged content with a
+            // different payload claiming the same buffered sequence.
+            if (previous.Id == packetId &&
+                previous.Payload.Span.SequenceEqual(payload))
             {
-                state.Buffered.TryAdd(
-                    sequence,
-                    new NetworkPacket(
-                        packetId,
-                        channel,
-                        span.Slice(
-                                DataHeaderSize,
-                                payloadLength)
-                            .ToArray()));
+                SendAck(connection, sequence);
+            }
+            return;
+        }
+
+        if (sequence > state.NextReceiveSequence)
+        {
+            // Bound both storage and the distance from the missing head.
+            // A refused packet is not acknowledged.
+            if (sequence - state.NextReceiveSequence > (ulong)_options.ReorderWindowSize ||
+                state.Buffered.Count >= _options.ReorderWindowSize ||
+                payloadLength > _options.MaximumReorderBufferBytes - state.ReorderBytes ||
+                payloadLength > _options.MaximumTotalReorderBufferBytes - _reorderBufferBytes)
+            {
+                return;
             }
 
-            return true;
+            state.Buffered.Add(sequence,
+                new NetworkPacket(packetId, channel, payload.ToArray()));
+            state.ReorderBytes += payloadLength;
+            _reorderBufferBytes += payloadLength;
+            SendAck(connection, sequence);
+            return;
         }
 
-        _incoming.Enqueue(
-            new PendingPacket(
-                connection,
-                new NetworkPacket(
-                    packetId,
-                    channel,
-                    span.Slice(
-                            DataHeaderSize,
-                            payloadLength)
-                        .ToArray())));
-
-        state.NextReceiveSequence++;
-
-        while (
-            state.Buffered.Remove(
-                state.NextReceiveSequence,
-                out var bufferedPacket))
+        // The expected packet has its own ready queue. Future packets cannot
+        // consume its reorder slot and deadlock the stream.
+        if (!CanEnqueueReady(state, payloadLength))
         {
-            _incoming.Enqueue(
-                new PendingPacket(
-                    connection,
-                    bufferedPacket));
+            return;
+        }
 
+        EnqueueIncoming(connection, state,
+            new NetworkPacket(packetId, channel, payload.ToArray()));
+        state.NextReceiveSequence++;
+        PromoteBuffered(connection, state);
+        SendAck(connection, sequence);
+    }
+
+    private void PromoteBuffered(ConnectionId connection, ConnectionState state)
+    {
+        // Acknowledged future packets remain stored until there is room in
+        // the ready queue. Promotion does not need to send another ACK.
+        while (state.Buffered.TryGetValue(state.NextReceiveSequence, out var packet) &&
+            CanEnqueueReady(state, packet.Payload.Length))
+        {
+            state.Buffered.Remove(state.NextReceiveSequence);
+            state.ReorderBytes -= packet.Payload.Length;
+            _reorderBufferBytes -= packet.Payload.Length;
+            EnqueueIncoming(connection, state, packet);
             state.NextReceiveSequence++;
         }
-
-        return true;
     }
 
-    private bool TryProcessAck(
+    private bool CanEnqueueReady(ConnectionState state, int payloadLength) =>
+        state.ReadyCount < _options.ReceiveQueueCapacity &&
+        payloadLength <= _options.MaximumReceiveQueueBytes - state.ReadyBytes;
+
+    private void EnqueueIncoming(
         ConnectionId connection,
+        ConnectionState state,
         NetworkPacket packet)
     {
-        if (packet.Channel !=
-            NetworkChannel.Unreliable)
+        _incoming.Enqueue(new PendingPacket(connection, packet));
+        state.ReadyCount++;
+        state.ReadyBytes += packet.Payload.Length;
+    }
+
+    private bool TryDequeueIncoming(
+        out ConnectionId connection,
+        out NetworkPacket packet)
+    {
+        while (_incoming.TryDequeue(out var pending))
+        {
+            if (!_connections.TryGetValue(pending.Connection, out var state))
+            {
+                continue;
+            }
+
+            state.ReadyCount--;
+            state.ReadyBytes -= pending.Packet.Payload.Length;
+            PromoteBuffered(pending.Connection, state);
+            connection = pending.Connection;
+            packet = pending.Packet;
+            return true;
+        }
+
+        connection = ConnectionId.Invalid;
+        packet = default;
+        return false;
+    }
+
+    private void ProcessAck(ConnectionState state, NetworkPacket packet)
+    {
+        if (packet.Channel != NetworkChannel.Unreliable)
+        {
+            return;
+        }
+
+        var span = packet.Payload.Span;
+        if (span.Length != HeaderSize || !ValidateHeader(span, AckMessage))
+        {
+            return;
+        }
+
+        var sequence = BinaryPrimitives.ReadUInt64LittleEndian(span.Slice(6, 8));
+        if (!IsValidSequence(sequence) || !state.Pending.Remove(sequence, out var pending))
+        {
+            return;
+        }
+
+        state.PendingSendBytes -= pending.Frame.Length;
+        _pendingSendBytes -= pending.Frame.Length;
+
+        while (state.SendWindowStart < state.NextSendSequence &&
+            !state.Pending.ContainsKey(state.SendWindowStart))
+        {
+            state.SendWindowStart++;
+        }
+    }
+
+    private bool RemoveConnection(ConnectionId connection)
+    {
+        if (!_connections.Remove(connection, out var state))
         {
             return false;
         }
 
-        var span =
-            packet.Payload.Span;
+        _pendingSendBytes -= state.PendingSendBytes;
+        _reorderBufferBytes -= state.ReorderBytes;
 
-        if (span.Length !=
-            HeaderSize)
+        // Drop owned payloads immediately while preserving the order of
+        // ready packets belonging to other connections.
+        var count = _incoming.Count;
+        for (var i = 0; i < count; i++)
         {
-            return false;
+            var packet = _incoming.Dequeue();
+            if (packet.Connection != connection)
+            {
+                _incoming.Enqueue(packet);
+            }
         }
-
-        if (!ValidateHeader(
-                span,
-                AckMessage))
-        {
-            return false;
-        }
-
-        var sequence =
-            BinaryPrimitives.ReadUInt64LittleEndian(
-                span.Slice(6, 8));
-
-        _connections[connection]
-            .Pending
-            .Remove(sequence);
 
         return true;
     }
@@ -510,71 +660,113 @@ public sealed class ReliableNetworkTransport :
                 frame));
     }
 
-    private void RetransmitExpired()
+    private void UpdateReliableDelivery()
     {
-        var now =
-            Stopwatch.GetTimestamp();
-
-        foreach (var pair in
-                 _connections)
+        var now = _clock.Elapsed;
+        if (_pendingSendBytes == 0 || now < _nextDeliveryCheckAt)
         {
-            var connection =
-                pair.Key;
+            return;
+        }
 
-            var state =
-                pair.Value;
+        _nextDeliveryCheckAt = TimeSpan.MaxValue;
+        List<ConnectionId>? expired = null;
 
-            foreach (var pending in
-                     state.Pending)
+        try
+        {
+            foreach (var (connection, state) in _connections)
             {
-                if (!HasElapsed(
-                        pending.Value.LastSentTimestamp,
-                        now))
+                // A gap in a reliable ordered stream cannot be abandoned in
+                // isolation. Close the whole connection if any pending frame expires.
+                if (HasExpiredFrame(state, now))
                 {
+                    (expired ??= new()).Add(connection);
                     continue;
                 }
 
-                var packet =
-                    new NetworkPacket(
-                        new PacketId(DataPacketId),
-                        NetworkChannel.Unreliable,
-                        pending.Value.Frame);
-
-                if (_inner.Send(
-                        connection,
-                        packet))
+                foreach (var pending in state.Pending.Values)
                 {
-                    pending.Value.LastSentTimestamp =
-                        now;
+                    if (now - pending.LastAttemptAt >= pending.RetryDelay)
+                    {
+                        // Count attempts even if the inner transport is overloaded.
+                        // A refused retry still advances the schedule; polling faster
+                        // must never cause an unbounded retry storm.
+                        pending.RetransmitAttempts++;
+                        pending.LastAttemptAt = now;
+                        pending.RetryDelay = NextRetryDelay(pending.RetryDelay);
+
+                        _inner.Send(connection, new NetworkPacket(
+                            new PacketId(DataPacketId), NetworkChannel.Unreliable, pending.Frame));
+                    }
+
+                    ScheduleDeliveryCheck(pending);
+                }
+            }
+
+            if (expired is null)
+            {
+                return;
+            }
+
+            foreach (var connection in expired)
+            {
+                if (RemoveConnection(connection))
+                {
+                    // Publish locally even if the remote network is unreachable.
+                    // The existing session disconnect lifecycle consumes this once.
+                    _timedOutConnections.Enqueue(connection);
+                    _inner.Disconnect(connection);
                 }
             }
         }
+        catch
+        {
+            // Unexpected inner-transport exceptions remain visible to the
+            // caller; do not leave the surviving peers without maintenance.
+            _nextDeliveryCheckAt = now;
+            throw;
+        }
     }
 
-    private static bool HasElapsed(
-        long start,
-        long end)
+    private void ScheduleDeliveryCheck(PendingSend pending)
     {
-        var elapsed =
-            (double)(end - start) /
-            Stopwatch.Frequency;
-
-        return elapsed >=
-               RetransmitInterval.TotalSeconds;
+        var expiry = AddSaturating(pending.FirstSentAt, _options.ReliableDeliveryTimeout);
+        var retry = AddSaturating(pending.LastAttemptAt, pending.RetryDelay);
+        var next = expiry < retry ? expiry : retry;
+        if (next < _nextDeliveryCheckAt)
+        {
+            _nextDeliveryCheckAt = next;
+        }
     }
+
+    private static TimeSpan AddSaturating(TimeSpan timestamp, TimeSpan duration) =>
+        timestamp > TimeSpan.MaxValue - duration
+            ? TimeSpan.MaxValue
+            : timestamp + duration;
+
+    private bool HasExpiredFrame(ConnectionState state, TimeSpan now)
+    {
+        foreach (var pending in state.Pending.Values)
+        {
+            if (now - pending.FirstSentAt >= _options.ReliableDeliveryTimeout ||
+                (pending.RetransmitAttempts >= _options.MaximumRetransmitAttempts &&
+                 now - pending.LastAttemptAt >= pending.RetryDelay))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private TimeSpan NextRetryDelay(TimeSpan delay) =>
+        delay.Ticks > _options.MaximumRetransmitInterval.Ticks / 2
+            ? _options.MaximumRetransmitInterval
+            : TimeSpan.FromTicks(delay.Ticks * 2);
 
     private static byte[] CreateDataFrame(
         ulong sequence,
         NetworkPacket packet)
     {
-        if (packet.Payload.Length >
-            int.MaxValue)
-        {
-            throw new ArgumentException(
-                "Network packet payload is too large.",
-                nameof(packet));
-        }
-
         var payloadLength =
             packet.Payload.Length;
 
@@ -663,8 +855,15 @@ public sealed class ReliableNetworkTransport :
         public ulong NextSendSequence =
             1;
 
+        public ulong SendWindowStart = 1;
+
         public ulong NextReceiveSequence =
             1;
+
+        public int ReadyCount;
+        public int ReadyBytes;
+        public int PendingSendBytes;
+        public int ReorderBytes;
 
         public Dictionary<
             ulong,
@@ -681,20 +880,19 @@ public sealed class ReliableNetworkTransport :
 
     private sealed class PendingSend
     {
-        public PendingSend(
-            byte[] frame,
-            long lastSentTimestamp)
+        public PendingSend(byte[] frame, TimeSpan sentAt, TimeSpan retryDelay)
         {
-            Frame =
-                frame;
-
-            LastSentTimestamp =
-                lastSentTimestamp;
+            Frame = frame;
+            FirstSentAt = sentAt;
+            LastAttemptAt = sentAt;
+            RetryDelay = retryDelay;
         }
 
         public byte[] Frame { get; }
-
-        public long LastSentTimestamp { get; set; }
+        public TimeSpan FirstSentAt { get; }
+        public TimeSpan LastAttemptAt { get; set; }
+        public TimeSpan RetryDelay { get; set; }
+        public int RetransmitAttempts { get; set; }
     }
 
     private readonly record struct PendingPacket(

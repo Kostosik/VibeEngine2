@@ -89,6 +89,8 @@ P0 — фундамент данного направления; P1 — базо
 
 Сохранение/восстановление ECS сущностей населённых территорий, migration через границы, ownership и освобождение ресурсов; взаимодействие Physics, Navigation, Content и Rendering. Критерий: населённая территория выгружается и корректно восстанавливается вместе с изменённым состоянием.
 
+**Граница Tilemap integration (WORLD-04–06):** World предоставляет общие chunk lifecycle, residency, streaming и persistence, включая безопасную загрузку/выгрузку территорий. [ROADMAP_SYSTEMS, этап 5](ROADMAP_SYSTEMS.md#8-этап-5-tilemap-и-worldchunk-integration) владеет адаптером между этими контрактами и Tilemap runtime representation; Graphics2D отвечает за визуальное представление, Content — за ресурсы, PHYS-06 — за физическую геометрию. Не вводить Tilemap-specific streaming/persistence в World и не дублировать World lifecycle в адаптере. Готовность необходимых контрактов согласуется перед реализацией bridge.
+
 ### WORLD-07 — Network Interest Management
 
 Интеграционная задача World и Networking, а не самостоятельная реализация сетевого Interest Management. World предоставляет пространственных кандидатов на основе WORLD-01/02; Game определяет источники интереса и игровую политику релевантности. [ROADMAP_NET, этап 7](ROADMAP_NET.md#этап-7-authoritative-replication) владеет authoritative replication lifecycle, а [этап 10](ROADMAP_NET.md#этап-10-надёжность-производительность-и-расширение) — расширенным per-client interest management после baseline и измерений. Сетевые sets, enter/leave, Spawn/Update/Despawn, глобальная релевантность, серверная авторизация и budgets реализуются только в Networking/Replication. Выход из interest не уничтожает authoritative entity.

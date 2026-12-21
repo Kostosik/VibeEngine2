@@ -18,6 +18,6 @@ public interface IEditorDocument
     string? FilePath { get; }
 
     bool IsDirty { get; }
-
+    event Action? Changed;
     void MarkSaved();
 }

@@ -22,6 +22,11 @@ public sealed class BrowserIntegrationGame : EngineGame
     private static readonly InputAction MoveLeft = new("MoveLeft");
     private static readonly InputAction MoveRight = new("MoveRight");
 
+    private static readonly TextInputKey[] TextKeys =
+        Enum.GetValues<TextInputKey>();
+
+    private readonly HashSet<TextInputKey> _heldTextKeys = new();
+
     private TextureHandle _texture;
     private Vector2 _position;
     private float _objectSize = ObjectSize;
@@ -148,6 +153,8 @@ public sealed class BrowserIntegrationGame : EngineGame
     protected override void OnUpdate(TimeSnapshot time)
     {
         _networkSession?.Update();
+
+        ProbeTextInput();
         var deltaSeconds = (float)System.Math.Clamp(
             time.Delta.TotalSeconds,
             0.0,
@@ -204,6 +211,41 @@ public sealed class BrowserIntegrationGame : EngineGame
         }
 
         ClampPositionToCamera();
+    }
+
+    private void ProbeTextInput()
+    {
+        var textInput = Runtime.Services.TextInput;
+
+        if (textInput is null)
+        {
+            return;
+        }
+
+        if (textInput.Characters.Count > 0)
+        {
+            Console.WriteLine(
+                $"Text input: {new string(textInput.Characters.ToArray())}");
+        }
+
+        foreach (var key in TextKeys)
+        {
+            var isDown = textInput.IsDown(key);
+
+            if (textInput.IsPressed(key))
+            {
+                Console.WriteLine($"Text key pressed: {key}");
+            }
+
+            if (isDown && _heldTextKeys.Add(key))
+            {
+                Console.WriteLine($"Text key down: {key}");
+            }
+            else if (!isDown && _heldTextKeys.Remove(key))
+            {
+                Console.WriteLine($"Text key up: {key}");
+            }
+        }
     }
 
     private void ClampPositionToCamera()

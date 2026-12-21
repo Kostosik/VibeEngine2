@@ -201,10 +201,23 @@ public sealed class EditorSession
 
     public void CloseAll()
     {
-        if (_allDocuments.Any(static document => document.IsDirty))
+        CloseAll(Array.Empty<IEditorDocument>());
+    }
+
+    public void CloseAll(
+        IReadOnlyCollection<IEditorDocument> approvedDiscards)
+    {
+        ArgumentNullException.ThrowIfNull(approvedDiscards);
+
+        foreach (var document in _allDocuments)
         {
-            throw new InvalidOperationException(
-                "Cannot close dirty documents. Save or discard their changes first.");
+            if (document.IsDirty &&
+                !approvedDiscards.Contains(document))
+            {
+                throw new InvalidOperationException(
+                    "Cannot close dirty documents. " +
+                    "Save or discard their changes first.");
+            }
         }
 
         CloseAllCore();

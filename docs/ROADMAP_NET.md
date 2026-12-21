@@ -65,7 +65,9 @@ BomberMan подтверждает, что текущие сетевые transpo
 
 Это подтверждает конкретную реальную интеграцию Browser Client → WebSocket → Kestrel → DedicatedServerHost, но не завершённую multiplayer-систему Engine. Код протокола BomberMan остаётся игровым кодом и не считается готовым общим API.
 
-### 3.3. Не считать готовым
+### 3.3. Не считать готовым по исходному аудиту
+
+Это исторический снимок до NET-01; статус реализованного peer protocol указан отдельно в этапе 2.
 
 - Общий protocol handshake/admission API и выдачу server-side NetworkClientId.
 - Общий lifecycle peer/participant и привязку допущенного клиента к участнику игры и его сущностям.
@@ -92,14 +94,14 @@ BomberMan подтверждает, что текущие сетевые transpo
 ### 3.5. Текущие архитектурные ограничения
 
 - `NetworkSession.Update()` обслуживает сеть через polling.
-- `NetworkSession.Connect()` подтверждает транспортное подключение, но сам по себе не является protocol admission.
+- `NetworkSession.Connect()` начинает транспортное подключение; успешный transport result при Update не является protocol admission.
 - `NetworkConfiguration` рассчитана на известные заранее узлы; discovery и matchmaking отсутствуют.
 - `FixedNetworkAuthority` не заменяет admission, authentication и ownership validation.
 - `NetworkCommandChannel` передаёт `ICommand` batches, но не проверяет полномочия и не задаёт серверную политику применения.
 - `NetworkLockstep` ожидает batch каждого участника и не подходит как обязательный серверный цикл для обычной client-server игры.
 - `RollbackBuffer` сохраняет ECS World, а не полное состояние Simulation.
 - `ReplicationChannel` не предоставляет полноценный per-client lifecycle, автоматическое отслеживание изменений и interest management.
-- В `ReliableNetworkTransport` остаются вопросы ACK/reorder buffers, pending sends, retransmit limits и congestion/flow control.
+- В NET-02 добавлены bounded ACK/reorder/ready buffers, pending sends и retransmit limits; adaptive congestion control для UDP, per-peer rate limiting и production security остаются открытыми.
 - Существует транзитивная зависимость `Engine.Runtime -> Engine.Simulations -> Engine.Networking` из-за размещения `NetworkLockstep` в `Engine.Simulations`; её архитектурное решение остаётся отдельной задачей.
 
 Подробное описание существующих контрактов находится в [NETWORKING.md](architecture/NETWORKING.md) и API-документах Networking, Replication и Simulation.
@@ -138,7 +140,7 @@ BomberMan подтверждает, что текущие сетевые transpo
 
 1.5. Зафиксировать, какие гарантии предоставляет транспорт, а какие требуют прикладного ответа/подтверждения.
 
-1.6. Зафиксировать независимый от provider transport connection lifecycle: исходящий Connect начинает Connecting, подтверждение/отказ приходит асинхронно, входящее соединение считается принятым только после transport-level establishment. Состояния transport не смешивать с protocol admission и Game Session membership. См. [NETWORK_CONNECTION_LIFECYCLE.md](NETWORK_CONNECTION_LIFECYCLE.md).
+1.6. Зафиксировать независимый от provider transport connection lifecycle: исходящий Connect начинает Connecting, подтверждение/отказ приходит асинхронно, входящее соединение считается принятым только после transport-level establishment. Состояния transport не смешивать с protocol admission и Game Session membership. См. [NETWORK_CONNECTION_LIFECYCLE.md](architecture/NETWORK_CONNECTION_LIFECYCLE.md).
 
 ### Принятое решение: браузерные transport backend (17–18.12.2026)
 
@@ -194,6 +196,12 @@ Reconnect tokens, lobby, PlayerId, match snapshot DTO и правила disconne
 
 **Критерий завершения:** сервер может принять или отклонить peer, выдать уникальный временный NetworkClientId и гарантированно не пропускать игровые сообщения до admission.
 
+**NET-01 — завершён и интегрирован в master (20.12.2026, [PR #14](https://github.com/Kostosik/VibeEngine2/pull/14)).** Пункты 2.1–2.7 реализованы как опциональный protocol mode существующей NetworkSession, не как Game Session. Введены независимые состояния peer, точная проверка protocol/application identity, bounded admission data и политика допуска, временный server-issued ID (резервация до Ack, публичная выдача после локального admission), общий фильтр прикладного обмена, запуск initial replication после готовности, heartbeat, timeout и Close/CloseAck. Raw-режим сохранён.
+
+Проверено: Debian 13 / .NET 8.0.428; 155/155 тестов (Networking + NetworkLockstep — 146, включая 8 новых интеграционных проверок на UDP с reliable wrapper и WebSocket/Kestrel; Dedicated Server — 9). Регрессионные тесты перед интеграцией пройдены на обновлённой ветке `28b77abd4f685981bdc0289c9583968595a6fa26`; дерево merge-коммита `d50322bc79a7ff24b39c3235324f861827f37218` идентично протестированному. Тесты Dedicated Server подтверждают отсутствие регрессий headless host, но не сквозную игровую интеграцию NET-01 с ним.
+
+Контракты и способы использования зафиксированы в [Networking API](API/Networking.md) и [NETWORKING.md](architecture/NETWORKING.md). Не считать проверенными browser WASM в protocol mode, WSS/public security, потери/перегрузку внешней сети и Game Session membership/reconnect policy. Изменения не добавляют прямую зависимость Runtime от Networking; существующая транзитивная зависимость через Simulations остаётся отдельной задачей.
+
 ## Этап 3. Надёжность, ограничения и безопасность транспорта
 
 **Цель:** сделать выбранную транспортную основу предсказуемой при потерях, задержках и некорректном сетевом трафике.
@@ -219,6 +227,30 @@ Reconnect tokens, lobby, PlayerId, match snapshot DTO и правила disconne
 3.9. Провести целевые проверки потери, дублирования, переупорядочивания, заполнения буферов, timeout и disconnect.
 
 **Критерий завершения:** очереди и память ограничены, доставка имеет документированные гарантии, peer корректно отключается при нарушении лимитов или потере связи. Для публичного multiplayer обязательно применён выбранный защищённый transport/security stack.
+
+### NET-02: Transport Reliability — завершён и интегрирован в master (21.12.2026)
+
+Ветка: `feature/net-02-transport-reliability`; интеграция [PR #19](https://github.com/Kostosik/VibeEngine2/pull/19). Проверенная обновлённая ветка: [`910a78e2b18950738a27b88e236a80afb7bffc2b`](https://github.com/Kostosik/VibeEngine2/commit/910a78e2b18950738a27b88e236a80afb7bffc2b). Merge-коммит master: [`3a953c81ede29486f66f104d0bd5b4cb361e69f2`](https://github.com/Kostosik/VibeEngine2/commit/3a953c81ede29486f66f104d0bd5b4cb361e69f2); его git tree `6f1a42262f6dc9670b5bbf97c82cb7f4216b7122` идентичен проверенной ветке.
+
+| Пункт | Результат NET-02 |
+|---|---|
+| 3.1 | ACK только после сохранения или для ранее принятого sequence; ordered delivery и bounded windows. |
+| 3.2 | Ограничения pending, reorder, ready queues, размеров, connection slots, per-peer/global payload budgets. |
+| 3.3 | Ограниченные retries/backoff/absolute deadline; закрытие соединения при необратимом разрыве ordered stream, освобождение ресурсов и локальный disconnect. |
+| 3.4 | NET-01 heartbeat сохранён; один отложенный Pong при временном backpressure, без продления deadline; отзыв admission/ClientId и новый ID при reconnect подтверждены. |
+| 3.5 | Bounded send window, отказ Send при перегрузке, WebSocket/TCP backpressure; полноценный adaptive congestion control собственного UDP не реализован. |
+| 3.6 | UDP payload budget 1200 байт с engine framing по умолчанию (1181 Unreliable / 1160 Reliable прикладных байт); WebSocket 64 KiB вместе с header. Без engine fragmentation/reassembly. |
+| 3.7 | Проверка transport/control envelope, размеров, типов и sequences до сохранения данных. Полный аудит прикладных сериализаторов не проведён. |
+| 3.8 | Bounded polling, per-peer queues, connection capacity и WebSocket segment limit/fair reads; полноценной per-peer rate limiting и host-level DoS protection нет. |
+| 3.9 | Автоматические unit/integration проверки потерь, дубликатов, reorder, backpressure, timeout, disconnect, admission/reconnect и initial replication. |
+
+**Интеграционная проверка 21.12.2026:** Debian 13, .NET SDK 8.0.428, Release; после обновления относительно master `a02787533c7e0bdab8bd0a8379152f236780f129` успешно выполнены целевая сборка и регрессия 185/185: Networking 135, Replication 34, NetworkLockstep 7, Dedicated Server 9. После merge повторный прогон на идентичном дереве с ранее собранными DLL (без пересборки) — 185/185. Включены реальные localhost UDP/reliable и WebSocket/Kestrel, а также детерминированные loss/reorder/timeout проверки. Dedicated Server тесты подтверждают отсутствие регрессий host, не сквозной игровой сценарий. Полная Windows-сборка и browser WASM с новой реализацией не проверялись в рамках этой интеграции.
+
+**Архитектурное решение:** сохранить INetworkTransport и существующее разделение transport/protocol/replication; новые Runtime/Hosting dependencies не требуются. Полный initial sync пока отправляется одним burst; при отклонённом Spawn соединение прекращается, а не остаётся допущенным с заведомо неполной репликой.
+
+**Граница готовности:** NET-02 завершает согласованный localhost/trusted-network baseline, но не закрывает весь production security gate этапа 3. Перед публичным deployment отдельно требуется защищённый transport stack/authentication, per-peer rate limits, проверка прикладного deserialization/command ingress, host resource limits и проверка в условиях внешней сети. Browser WASM с новой реализацией, WSS, длительная нагрузка и полномасштабный multiplayer не проверены. `ReplicationChannel` streaming/atomic initial sync и очистка replica World при disconnect остаются задачами этапа 7.
+
+Контракты: [Networking API](API/Networking.md), [Networking Replication API](API/Networking-Replication.md), [NETWORKING.md](architecture/NETWORKING.md).
 
 ## Этап 4. Общая Server Composition для разных Host
 
@@ -426,17 +458,13 @@ Reconnect tokens, lobby, PlayerId, match snapshot DTO и правила disconne
 
 **Закрыто для localhost baseline:** транспортный WebSocket connection lifecycle, Browser WASM → Kestrel packet exchange и использование транспорта в реальном BomberMan игровом проекте. Повторно проектировать WebSocket framing, transport ownership и remote/listen endpoint separation не требуется без конкретного дефекта.
 
-### Следующий этап: Peer Protocol Lifecycle и Admission
+### NET-01: завершён
 
-Начинать с этапа 2, задачи 2.1–2.5:
+Peer Protocol Lifecycle и Admission (этап 2) реализован, прошёл необходимые регрессионные проверки и интегрирован в master через согласованный PR #14. Состав объединённого дерева совпадает с проверенным до merge.
 
-1. Определить состояния protocol peer независимо от `NetworkConnectionState`.
-2. Спроектировать version/application handshake и результат admission.
-3. Назначать отдельный `NetworkClientId` только после допуска.
-4. До admission запретить игровые команды и replication.
-5. Предусмотреть callbacks/contracts для Game Session: принять участника, отклонить, удалить и при необходимости возобновить его участие после reconnect.
+### NET-02: завершён
 
-Оставшиеся задачи этапа 2 — timeout, heartbeat, disconnect и отказные сценарии — должны быть частью того же lifecycle, а не набором частных обработчиков в `Program.cs`.
+Bounded transport baseline этапа 3 интегрирован в master через согласованный PR #19. Проверенный SHA, результаты до и после merge и оставшиеся production security gates приведены выше. Следующее направление — этап 4 (Server Composition); NET-03 не начат и требует отдельного согласования. Game Session membership, ownership и восстановление участника после reconnect остаются следующими архитектурными слоями.
 
 ### Что отложено
 
@@ -445,5 +473,5 @@ Reconnect tokens, lobby, PlayerId, match snapshot DTO и правила disconne
 - **Listen Server:** остаётся обязательным end-to-end критерием архитектуры, но сначала нужно завершить общий Server Composition и Command Ingress.
 - **Delta replication, compression и interest management:** после полного snapshot lifecycle и измерений.
 
-**Критерий следующего вертикального шага:** transport-connected peer может выполнить согласованный handshake, получить или не получить admission с явной причиной, получить уникальный NetworkClientId, а server-side игровые handlers не принимают его игровые пакеты до admission.
+**Критерии следующего этапа:** приведены в разделе этапа 4. NET-02 не отменяет незакрытые production gates этапа 3. Реализация следующей задачи не начата.
 

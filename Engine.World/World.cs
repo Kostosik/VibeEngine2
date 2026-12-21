@@ -1,4 +1,5 @@
 ﻿using Engine.Core.Determinism;
+using Engine.ECS.Entities;
 using Engine.Worlds.Chunks;
 using Engine.Worlds.Persistence;
 using Engine.Worlds.Spatial;
@@ -125,7 +126,17 @@ public sealed class World :
     {
         return _chunks.Records;
     }
-    public SpatialIndex SpatialIndex { get; }
+    internal SpatialIndex RawSpatialIndex { get; }
+
+    public SpatialIndex SpatialIndex
+    {
+        get
+        {
+            EnsureNotDisposed();
+            SpatialEntities.SynchronizeIndex();
+            return RawSpatialIndex;
+        }
+    }
 
     public SpatialEntityManager SpatialEntities { get; }
 
@@ -149,7 +160,7 @@ public sealed class World :
     chunkPersistence ??
     new MemoryChunkPersistence();
 
-        SpatialIndex =
+        RawSpatialIndex =
             new SpatialIndex();
 
         SpatialEntities =
@@ -218,7 +229,13 @@ public sealed class World :
             position);
     }
 
-    public bool RemoveChunk(ChunkPosition position)
+    public bool RemoveChunk(ChunkPosition position) =>
+        RemoveChunkCore(position, replacingWorld: false);
+
+    internal bool RemoveChunkForRestore(ChunkPosition position) =>
+        RemoveChunkCore(position, replacingWorld: true);
+
+    private bool RemoveChunkCore(ChunkPosition position, bool replacingWorld)
     {
         EnsureNotDisposed();
 
@@ -245,7 +262,7 @@ public sealed class World :
                     $"Chunk '{position}' cannot be removed while simulation is active.");
             }
 
-            if (!SpatialIndex.GetEntities(position).IsEmpty)
+            if (!replacingWorld && !SpatialIndex.GetEntities(position).IsEmpty)
             {
                 throw new InvalidOperationException(
                     $"Chunk '{position}' cannot be removed while it contains indexed entities.");
@@ -362,15 +379,15 @@ public sealed class World :
             localPosition);
 
         return new WorldPosition(
-            checked(
-                chunkPosition.X *
+            checked((int)(
+                (long)chunkPosition.X *
                 ChunkSize.Width +
-                localPosition.X),
+                localPosition.X)),
 
-            checked(
-                chunkPosition.Y *
+            checked((int)(
+                (long)chunkPosition.Y *
                 ChunkSize.Height +
-                localPosition.Y));
+                localPosition.Y)));
     }
 
     public SpatialQuery<T> Query<T>(
@@ -381,6 +398,67 @@ public sealed class World :
             _ecsWorld,
             SpatialIndex.GetEntities(
                 chunk));
+    }
+
+    public SpatialReadOnlyQuery<T> QueryReadOnly<T>(ChunkPosition chunk)
+        where T : struct
+    {
+        return new SpatialReadOnlyQuery<T>(_ecsWorld, SpatialIndex.GetEntities(chunk));
+    }
+
+    /// <summary>Returns a snapshot of entity IDs at positions inside inclusive bounds.</summary>
+    public EntityId[] QueryArea(WorldPosition minimum, WorldPosition maximum)
+    {
+        if (minimum.X > maximum.X || minimum.Y > maximum.Y)
+            throw new ArgumentException("Minimum must not exceed maximum.", nameof(minimum));
+
+        return QueryPositions(minimum, maximum, null, 0);
+    }
+
+    /// <summary>Returns a snapshot of entity IDs within the inclusive integer radius.</summary>
+    public EntityId[] QueryRadius(WorldPosition center, int radius)
+    {
+        if (radius < 0)
+            throw new ArgumentOutOfRangeException(nameof(radius));
+
+        var min = new WorldPosition(
+            (int)Math.Max(int.MinValue, (long)center.X - radius),
+            (int)Math.Max(int.MinValue, (long)center.Y - radius));
+        var max = new WorldPosition(
+            (int)Math.Min(int.MaxValue, (long)center.X + radius),
+            (int)Math.Min(int.MaxValue, (long)center.Y + radius));
+        return QueryPositions(min, max, center, radius);
+    }
+
+    private EntityId[] QueryPositions(
+        WorldPosition min, WorldPosition max, WorldPosition? center, int radius)
+    {
+        var candidates = new List<EntityId>();
+        SpatialIndex.CollectCandidates(GetChunkPosition(min), GetChunkPosition(max), candidates);
+        var result = new HashSet<EntityId>();
+        foreach (var entity in candidates)
+        {
+            if (!_ecsWorld.Has<WorldPositionComponent>(entity))
+                continue;
+
+            var position = _ecsWorld.GetReadOnly<WorldPositionComponent>(entity).Position;
+            if (position.X < min.X || position.X > max.X ||
+                position.Y < min.Y || position.Y > max.Y)
+                continue;
+
+            if (center is { } origin)
+            {
+                // After bounding-box filtering, both deltas fit in the radius.
+                // Sum fits in Int64 even at int.MaxValue radius.
+                long dx = (long)position.X - origin.X;
+                long dy = (long)position.Y - origin.Y;
+                if (dx * dx + dy * dy > (long)radius * radius)
+                    continue;
+            }
+
+            result.Add(entity);
+        }
+        return result.ToArray();
     }
 
     public bool TryGetNeighbor(
@@ -576,7 +654,7 @@ public sealed class World :
 
         // Сначала удаляем пространственные ссылки,
         // иначе снятие чанков может быть запрещено.
-        SpatialIndex.Clear();
+        RawSpatialIndex.Clear();
 
         foreach (var record in
                  _chunks.Records.ToArray())

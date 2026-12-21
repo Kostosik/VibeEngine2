@@ -228,7 +228,7 @@ WorldPosition position =
 
 `SetPosition` автоматически добавляет `WorldPositionComponent`, если его ещё нет. При перемещении в другой чанк индексная запись переносится. Повторный вызов для той же позиции также восстанавливает отсутствующую запись индекса.
 
-**Особенность dirty tracking:** `GetPosition` и `SetPosition` получают существующий `WorldPositionComponent` через изменяемый `EcsWorld.Get<T>()`. Поэтому даже чтение через `GetPosition` и повторный `SetPosition` с той же координатой отмечают компонент как dirty. Для чтения без побочного эффекта dirty tracking используй `EcsWorld.GetReadOnly<WorldPositionComponent>()`.
+**Dirty tracking:** `GetPosition` читает компонент без mark dirty; `SetPosition` записывает позицию только при изменении значения и восстанавливает единственную индексную запись.
 
 `Contains` проверяет наличие компонента позиции в ECS, а не напрямую наличие записи в индексе. `GetPosition` выбрасывает `InvalidOperationException` для несуществующей ECS-сущности и `KeyNotFoundException`, если у сущности нет `WorldPositionComponent`.
 
@@ -240,7 +240,7 @@ WorldPosition position =
 
 `SpatialIndex` хранит связь между `EntityId` и `ChunkPosition`. Он предоставляет низкоуровневые операции `Add`, `Remove`, `RemoveEntity`, `Contains`, `GetEntities`, `GetChunks`, `Move` и `Clear`.
 
-Предпочитай `SpatialEntities.SetPosition` для обычного перемещения: прямая модификация `SpatialIndex` не обновляет `WorldPositionComponent` и может рассинхронизировать два представления позиции.
+Предпочитай `SpatialEntities.SetPosition` для перемещения: прямая модификация `World.SpatialIndex` не обновляет `WorldPositionComponent`. При следующей актуализации через World или `SpatialEntities.SynchronizeIndex()` ручные изменения будут заменены актуальными ECS-позициями. Самостоятельно созданный `new SpatialIndex()` остаётся обычным низкоуровневым индексом, которым управляет вызывающий код.
 
 Для получения ECS-сущностей по чанку используй `World.Query<T>(ChunkPosition)`:
 
@@ -261,17 +261,23 @@ foreach (var item in world.Query<Health>(
 3. Пропускает сущности без запрошенного компонента.
 4. Возвращает `EntityId` и изменяемую ссылку `ref T Component`.
 
-В текущем API нет отдельного пространственного read-only запроса: получение `item.Component` использует `EcsWorld.Get<T>` и регистрирует компонент как изменяемый доступ. Для строгого read-only доступа используй обычный read-only ECS Query API или прочитай компонент через соответствующий read-only API.
+Получение `item.Component` в изменяемом запросе `World.Query<T>` использует `EcsWorld.Get<T>` и регистрирует компонент как изменяемый доступ. Для чтения без dirty tracking используй `World.QueryReadOnly<T>`.
 
-Пространственный запрос не проверяет наличие загруженного чанка и не читает тайлы. Он использует только индекс и ECS-мир. Если один идентификатор напрямую зарегистрирован в нескольких чанках через низкоуровневый `SpatialIndex`, он может присутствовать в запросе каждого из них. Обычный `SpatialEntities.SetPosition` поддерживает одну текущую позицию и одну индексную запись.
+Пространственный запрос не проверяет наличие загруженного чанка и не читает тайлы. Он использует только индекс и ECS-мир. Для индекса, принадлежащего World, ручные добавления, перемещения и удаления обнаруживаются при следующей актуализации; индекс перестраивается из ECS. `SpatialEntities.SetPosition` поддерживает одну индексную запись для сущности, `RebuildIndex()` — принудительно восстанавливает весь индекс.
 
 Порядок элементов пространственного запроса не является контрактом API и не должен использоваться как порядок игрового обновления.
+
+### Read-only и пространственные области
+
+`World.QueryReadOnly<T>(chunk)` возвращает read-only компоненты. `World.QueryArea(minimum, maximum)` и `World.QueryRadius(center, radius)` возвращают независимые массивы EntityId, фильтруя точечные целочисленные WorldPosition (не collider bounds). Границы включительны, радиус неотрицателен, порядок не гарантирован. Чанк не обязан быть загружен.
+
+Authoritative для индекса — ECS WorldPositionComponent. Доступ через свойство World.SpatialIndex или World.Query/QueryReadOnly/QueryArea/QueryRadius сверяет версии ECS, восстановления состояния и изменений самого индекса; при расхождении индекс перестраивается из ECS. Проверки UnloadChunk и RemoveChunk также используют актуализированный индекс, поэтому ручное удаление индексной записи не разрешает выгрузку населённого чанка. SpatialSyncSystem также актуализирует индекс перед синхронизацией Transform2D. Прямые изменения WorldTransform2D отражаются после соответствующей fixed-фазы. SpatialEntityManager.SynchronizeIndex() — явная точка актуализации; RebuildIndex() принудительно восстанавливает индекс. Ранее полученную низкоуровневую ссылку на SpatialIndex нельзя считать автоматически актуализируемой после ECS-изменений или ручных изменений индекса: заново получи свойство или явно синхронизируй. Не сохраняй изменяемые ссылки на компоненты между точками актуализации и не меняй структуру ECS/индекса во время обхода spatial query. Dirty tracking других потребителей не очищается.
 
 ## 7. Синхронизация Transform и пространственной позиции в Runtime
 
 В стандартном `EngineRuntime` зарегистрирована система `SpatialSyncSystem` для фазы `FixedUpdate`. Она читает все `WorldTransform2D`, преобразует fixed-point X/Y в целочисленную `WorldPosition` через округление вниз (`FloorToInt`) и вызывает `SpatialEntities.SetPosition`.
 
-Поскольку `SetPosition` обращается к компоненту через изменяемый `Get<T>()`, такое синхронизирующее обновление отмечает `WorldPositionComponent` как dirty при каждом fixed update для каждой сущности с `WorldTransform2D`, даже если целочисленная позиция не изменилась.
+Синхронизирующее обновление не отмечает `WorldPositionComponent` как dirty, если целочисленная позиция не изменилась.
 
 В текущем порядке fixed-систем эта синхронизация выполняется после 2D Transform hierarchy, Physics и `PhysicsTransformSyncSystem`. Поэтому после шага Runtime позиция в пространственном индексе соответствует рассчитанной 2D мировой трансформации.
 

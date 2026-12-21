@@ -8,6 +8,10 @@ public sealed class SpatialEntityManager : IDisposable
     private readonly Engine.ECS.World _ecsWorld;
     private readonly SpatialIndex _index;
     private bool _disposed;
+    private bool _initialized;
+    private ulong _positionVersion;
+    private ulong _restoreVersion;
+    private ulong _indexVersion;
     public SpatialEntityManager(
         World world,
         Engine.ECS.World ecsWorld)
@@ -17,7 +21,7 @@ public sealed class SpatialEntityManager : IDisposable
 
         _world = world;
         _ecsWorld = ecsWorld;
-        _index = world.SpatialIndex;
+        _index = world.RawSpatialIndex;
         _ecsWorld.EntityDestroyed += OnEntityDestroyed;
     }
 
@@ -52,8 +56,8 @@ public sealed class SpatialEntityManager : IDisposable
             return false;
         }
 
-        _index.RemoveEntity(entity);
-
+        // The ECS destruction event removes the index entry; other writes
+        // are reconciled on the next spatial access.
         return _ecsWorld.DestroyEntity(entity);
     }
 
@@ -79,109 +83,84 @@ public sealed class SpatialEntityManager : IDisposable
         }
 
         return _ecsWorld
-            .Get<WorldPositionComponent>(entity)
+            .GetReadOnly<WorldPositionComponent>(entity)
             .Position;
     }
 
-    public void SetPosition(
-    EntityId entity,
-    WorldPosition position)
+    public void SetPosition(EntityId entity, WorldPosition position)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         EnsureEntityExists(entity);
+        SynchronizeIndex();
 
-        var newChunk =
-            _world.GetChunkPosition(position);
-
-        if (_ecsWorld.Has<WorldPositionComponent>(
-                entity))
+        if (_ecsWorld.Has<WorldPositionComponent>(entity))
         {
-            ref var component =
-                ref _ecsWorld.Get<WorldPositionComponent>(
-                    entity);
-
-            if (component.Position == position)
+            if (_ecsWorld.GetReadOnly<WorldPositionComponent>(entity).Position != position)
             {
-                if (!_index.Contains(
-                        entity,
-                        newChunk))
-                {
-                    _index.RemoveEntity(
-                        entity);
-
-                    _index.Add(
-                        entity,
-                        newChunk);
-                }
-
-                return;
+                _ecsWorld.Get<WorldPositionComponent>(entity).Position = position;
             }
-
-            var previousChunk =
-                _world.GetChunkPosition(
-                    component.Position);
-
-            component.Position =
-                position;
-
-            if (previousChunk == newChunk)
-            {
-                if (!_index.Contains(
-                        entity,
-                        newChunk))
-                {
-                    _index.RemoveEntity(
-                        entity);
-
-                    _index.Add(
-                        entity,
-                        newChunk);
-                }
-
-                return;
-            }
-
-            if (!_index.Move(
-                    entity,
-                    previousChunk,
-                    newChunk))
-            {
-                _index.RemoveEntity(
-                    entity);
-
-                _index.Add(
-                    entity,
-                    newChunk);
-            }
-
-            return;
+        }
+        else
+        {
+            _ecsWorld.Add(entity, new WorldPositionComponent(position));
         }
 
-        _ecsWorld.Add(
-            entity,
-            new WorldPositionComponent(
-                position));
-
-        _index.Add(
-            entity,
-            newChunk);
+        _index.SetSingleChunk(entity, _world.GetChunkPosition(position));
+        RecordVersions();
     }
 
-    public bool RemovePosition(
-        EntityId entity)
+    public bool RemovePosition(EntityId entity)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         EnsureEntityExists(entity);
+        SynchronizeIndex();
 
-        if (!_ecsWorld.Remove<WorldPositionComponent>(
-                entity))
-        {
-            return false;
-        }
-
+        var removed = _ecsWorld.Remove<WorldPositionComponent>(entity);
         _index.RemoveEntity(entity);
+        RecordVersions();
+        return removed;
+    }
 
-        return true;
+    /// <summary>
+    /// Reconciles direct ECS writes, restores and raw index edits at a safe access boundary.
+    /// Does not clear ECS dirty tracking.
+    /// </summary>
+    public void SynchronizeIndex()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!_initialized ||
+            _positionVersion != _ecsWorld.GetWriteAccessVersion<WorldPositionComponent>() ||
+            _restoreVersion != _ecsWorld.StateRestoreVersion ||
+            _indexVersion != _index.MutationVersion)
+        {
+            RebuildIndex();
+        }
+    }
+
+    /// <summary>
+    /// Forces a rebuild from authoritative ECS positions, including after
+    /// deliberate low-level index mutations.
+    /// </summary>
+    public void RebuildIndex()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _initialized = false;
+        // Validate ECS access before clearing the derived index.
+        var positions = _ecsWorld.QueryReadOnly<WorldPositionComponent>();
+        _index.Clear();
+        foreach (var item in positions)
+        {
+            _index.Add(item.Entity, _world.GetChunkPosition(item.Component.Position));
+        }
+        RecordVersions();
+    }
+
+    private void RecordVersions()
+    {
+        _positionVersion = _ecsWorld.GetWriteAccessVersion<WorldPositionComponent>();
+        _restoreVersion = _ecsWorld.StateRestoreVersion;
+        _indexVersion = _index.MutationVersion;
+        _initialized = true;
     }
 
     private void EnsureEntityExists(

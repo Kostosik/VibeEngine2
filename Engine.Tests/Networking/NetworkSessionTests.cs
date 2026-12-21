@@ -8,6 +8,50 @@ namespace Engine.Tests.Networking;
 public sealed class NetworkSessionTests
 {
     [Fact]
+    public void Update_BoundsLifecycleAndPacketWork_WithoutDroppingDeferredReliableData()
+    {
+        using var server = new NetworkSession(new LoopbackTransport())
+        {
+            PollOptions = new NetworkSessionPollOptions
+            {
+                MaximumLifecycleEventsPerKind = 1,
+                MaximumPacketsPerUpdate = 2
+            }
+        };
+        using var first = new NetworkSession(new LoopbackTransport());
+        using var second = new NetworkSession(new LoopbackTransport());
+        var endpoint = new NetworkEndpoint("poll-server", 1500);
+        server.Start(new NetworkListenEndpoint(endpoint.Host, endpoint.Port));
+        first.Start(new NetworkListenEndpoint("poll-first", 1501));
+        second.Start(new NetworkListenEndpoint("poll-second", 1502));
+        var a = first.Connect(endpoint);
+        var b = second.Connect(endpoint);
+        first.Update();
+        second.Update();
+
+        var delivered = new List<byte>();
+        server.PacketReceived += (_, packet) => delivered.Add(packet.Payload.Span[0]);
+        for (byte i = 1; i <= 3; i++)
+        {
+            Assert.True(first.Send(a.Id,
+                new NetworkPacket(new PacketId(42), NetworkChannel.Reliable, new[] { i })));
+        }
+
+        Assert.True(second.Send(b.Id,
+            new NetworkPacket(new PacketId(42), NetworkChannel.Reliable, new byte[] { 4 })));
+        server.Update();
+        Assert.Single(server.Connections);
+        Assert.Empty(delivered);
+        server.Update();
+        Assert.Equal(2, server.Connections.Count);
+        Assert.Empty(delivered);
+        server.Update();
+        Assert.Equal(new byte[] { 1, 2 }, delivered);
+        server.Update();
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, delivered);
+    }
+
+    [Fact]
     public void Connect_SendAndUpdate_RaisesPacketReceived()
     {
         using var serverTransport = new LoopbackTransport();

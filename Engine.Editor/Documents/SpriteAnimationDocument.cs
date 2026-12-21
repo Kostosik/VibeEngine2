@@ -5,8 +5,7 @@ using System.Text;
 namespace Engine.Editor.Documents;
 
 public sealed class SpriteAnimationDocument :
-    IEditorDocument,
-    IEditorUndoRedoDocument
+    IEditorUndoRedoDocument, ISelfSavingEditorDocument
 {
     public const string TypeId = "vibeengine.sprite-animation";
 

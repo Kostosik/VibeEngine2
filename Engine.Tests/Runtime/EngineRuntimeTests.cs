@@ -98,6 +98,21 @@ public sealed class EngineRuntimeTests
     }
 
     [Fact]
+    public void RuntimeConfiguresEventDispatchLimit()
+    {
+        using var runtime = new EngineRuntime(
+            new EngineRuntimeOptions
+            {
+                ToolingEnabled = false,
+                MaxEventsPerDispatch = 123
+            });
+
+        Assert.Equal(
+            123,
+            runtime.Events.MaxEventsPerDispatch);
+    }
+
+    [Fact]
     public void RuntimeRejectsDuplicateGameLoopDiagnostics()
     {
         using var runtime = new EngineRuntime(

@@ -79,7 +79,11 @@ public sealed class EngineRuntime :
 
         ArgumentNullException.ThrowIfNull(
             services);
-
+        if (options.MaxEventsPerDispatch <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options.MaxEventsPerDispatch));
+        }
         GameLoopOptions = options.GameLoop
             ?? throw new ArgumentNullException(
                 nameof(options.GameLoop));
@@ -102,7 +106,7 @@ public sealed class EngineRuntime :
             new CommandQueue();
 
         Events =
-            new EventBus();
+            new EventBus(options.MaxEventsPerDispatch);
 
         Scheduler =
             new SystemScheduler();

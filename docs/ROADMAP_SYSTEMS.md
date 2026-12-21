@@ -152,17 +152,19 @@ BomberMan использует собственную BoardState и BoardPhysics
 
 **Приоритет:** P2.
 
+**Границы:** межсистемная интеграция диагностики. [CORE-06](ROADMAP_CORE.md#следующие-задачи) владеет общими контрактами диагностики и логирования; Runtime обеспечивает доступ и lifecycle без обязательной зависимости от Tooling/Editor. Подсистемы владеют семантикой своих метрик и событий, Tooling — сбором, агрегацией и профилированием, Editor — инструментами отображения, Graphics — механизмами debug draw. Не создавать второй общий Diagnostics API.
+
 ### Задачи
 
-6.1. [ ] Определить согласованный способ включения debug visualization по возможностям Host/backend. Browser отсутствие внешней Console не должно ломать игровой Runtime.
+6.1. [ ] Определить согласованный способ включения debug visualization по возможностям Host/backend через общие контракты; отсутствие внешней Console в Browser не должно ломать игровой Runtime.
 
-6.2. [ ] Подключить Engine debug draw для основных 2D сцен: collision shapes, trigger, velocity, Tilemap collision и UI layout bounds.
+6.2. [ ] Подключить существующий Engine debug draw для основных 2D сцен: collision shapes, trigger, velocity, Tilemap collision и UI layout bounds. Специализированные системы предоставляют данные, Graphics отвечает за отрисовку.
 
-6.3. [ ] Проверить сбор и отображение diagnostics от Content, UI, Input, Physics и Graphics в одном канале, сохраняя исходную подсистему и контекст сообщения.
+6.3. [ ] Проверить сбор и отображение diagnostics от Content, UI, Input, Physics и Graphics в одном канале через общие контракты CORE-06, сохраняя исходную подсистему и контекст сообщения. Не дублировать сбор и агрегацию Tooling.
 
-6.4. [ ] Добавлять performance counters только для задач с реальным измерением: body/collider counts, active animations, UI widgets, texture/resource counts.
+6.4. [ ] Добавлять специализированные performance counters только для задач с реальным измерением: body/collider counts, active animations, UI widgets, texture/resource counts. Метрики World и Networking принадлежат соответствующим ROADMAP; использовать их при интеграции, не вводить параллельные счётчики.
 
-**Критерий:** разработчик может понять, какая подсистема не создала/не обновила ожидаемое состояние, без добавления ad-hoc debug UI в каждую игру.
+**Критерий:** разработчик может понять, какая подсистема не создала/не обновила ожидаемое состояние, без добавления ad-hoc debug UI в каждую игру. Runtime сохраняет работоспособность без Tooling/Editor; готовность общих контрактов CORE-06 проверяется перед интеграцией.
 
 ## 10. Что не входит в этот план
 

@@ -25,6 +25,7 @@ internal sealed class PhysicsQuerySpatialIndex2D
     private readonly HashSet<EntityId>
         _candidateEntities = new();
 
+    private ulong _restoreVersion;
     private ulong _colliderVersion;
     private ulong _transformVersion;
     private bool _initialized;
@@ -79,6 +80,7 @@ internal sealed class PhysicsQuerySpatialIndex2D
             _world.GetWriteAccessVersion<WorldTransform2D>();
 
         if (_initialized &&
+            _restoreVersion == _world.StateRestoreVersion &&
             colliderVersion == _colliderVersion &&
             transformVersion == _transformVersion)
         {
@@ -93,6 +95,7 @@ internal sealed class PhysicsQuerySpatialIndex2D
         _transformVersion =
             _world.GetWriteAccessVersion<WorldTransform2D>();
 
+        _restoreVersion = _world.StateRestoreVersion;
         _initialized = true;
     }
 

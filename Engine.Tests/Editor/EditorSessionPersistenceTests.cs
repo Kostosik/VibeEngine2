@@ -355,6 +355,12 @@ public sealed class EditorSessionPersistenceTests
 
         public bool IsDirty => false;
 
+        public event Action? Changed
+        {
+            add { }
+            remove { }
+        }
+
         public void MarkSaved()
         {
         }

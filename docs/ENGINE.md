@@ -302,9 +302,10 @@ Engine.Networking
 * reliable / unreliable delivery;
 * command exchange;
 * state hash exchange;
-* lockstep;
 * desync detection;
 * network topologies.
+
+Lockstep — отдельный механизм синхронизации Simulation, использующий сетевые каналы, а не обязательная модель Networking.
 
 Конкретная архитектура сетевой игры не должна заставлять `Simulation` зависеть от конкретной topology.
 
@@ -328,6 +329,8 @@ Server
 
 `Server` и другие игровые роли являются частью конкретной игры или network architecture layer, а не универсального simulation API.
 
+Целевая server-authoritative модель разделяет transport, peer lifecycle, Game Session, command ingress и replication. Серверная логика не должна зависеть от способа размещения (Dedicated или Listen Server). Подробности и границы текущей реализации: [сетевая архитектура](architecture/NETWORKING.md), [Networking API](API/Networking.md), [Simulation API](API/Simulations.md).
+
 ---
 
 # 9. Replication
@@ -338,9 +341,11 @@ Server
 Engine.Networking.Replication
 ```
 
-Replication зависит от ECS и networking.
+Replication использует ECS, Networking и Serialization. Базовая NetworkSession не запускает ECS-репликацию автоматически.
 
-Она отвечает за передачу и применение состояния, но не определяет значение этого состояния для конкретной игры.
+Она отвечает за передачу и применение состояния, но не определяет значение этого состояния для конкретной игры. Authority и ownership не являются взаимозаменяемыми понятиями; игровые права на действия определяются отдельно от передачи состояния.
+
+Контракты идентичности, захвата и применения состояния описаны в [Replication API](API/Networking-Replication.md), целевой поток репликации — в [сетевой архитектуре](architecture/NETWORKING.md#55-replication-и-client-world).
 
 ---
 
@@ -355,6 +360,7 @@ Replication зависит от ECS и networking.
 * render queue;
 * render pipeline;
 * render passes;
+* render graph;
 * render states;
 * render targets;
 * shaders;
@@ -363,7 +369,7 @@ Replication зависит от ECS и networking.
 * resource handles;
 * render layers.
 
-Graphics не должен зависеть от OpenGL API.
+Graphics не должен зависеть от OpenGL API или другого конкретного backend. Render Pipeline задаёт организацию отрисовки, Render Graph описывает зависимости проходов и ресурсов. Подробности: [графическая архитектура](architecture/GRAPHICS.md) и [Graphics API](API/Graphics.md).
 
 ---
 
@@ -383,7 +389,7 @@ Backend знает о конкретном graphics API.
 
 Backend-neutral layer — нет.
 
-Такой подход позволяет в будущем добавить другую реализацию без изменения общей graphics API.
+Такой подход позволяет добавлять реализации за общей границей API. Наличие общего контракта не означает одинаковой поддержки всех возможностей каждым backend; ограничения описаны в [Graphics API](API/Graphics.md#12-backend-и-границы-поддержки) и [SUPPORT_MATRIX](SUPPORT_MATRIX.md).
 
 ---
 
@@ -405,7 +411,9 @@ Engine.Graphics2D
 * 2D render presets;
 * 2D-specific rendering helpers.
 
-При этом существующие публичные namespaces могут сохраняться ради API stability даже после разделения assemblies.
+При этом существующие публичные namespaces могут сохраняться ради API stability даже после разделения assemblies. Проект Engine.Graphics.2D использует имя сборки Engine.Graphics2D.
+
+Graphics2D отвечает за представление, а не за игровую логику анимации, частиц или пространственного состояния. Подробности интеграции и публичные контракты описаны в [Graphics2D API](API/Graphics2D.md).
 
 ---
 

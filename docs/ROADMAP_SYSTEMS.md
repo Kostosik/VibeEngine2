@@ -58,25 +58,25 @@ BomberMan использует собственную BoardState и BoardPhysics
 ## 4. Этап 1. Engine.UI — единый runtime workflow
 
 **Приоритет:** P1.  
-**Текущее состояние:** `Engine.UI` имеет widgets, layout, focus, pointer/key routing, screens, overlays, UiAsset и UiActionRuntime. Но `EngineGame` и стандартный Host не управляют `UiSystem` автоматически. В Browser Host отсутствует `ITextInput`, а `UiSystem` создаёт input router только при наличии и pointer, и text input.
+**Текущее состояние:** Engine.UI имеет widgets, layout, focus, pointer/key routing, screens, overlays, UiAsset и UiActionRuntime. Общий опциональный lifecycle остаётся задачей этого этапа. Browser ITextInput реализован в WEB-UI-01 для проверенного desktop-browser baseline; полноценный WebGL Font Manager не завершён. Платформенные ограничения и результаты проверок ведутся в [ROADMAP_WEB, этап 2](ROADMAP_WEB.md#этап-2-browser-input-и-ui-integration).
 
 ### Задачи
 
 1.1. [ ] Определить опциональный UI lifecycle contract для игры: создание, Update, Render, Resize и Dispose. Не делать Engine.UI обязательной зависимостью Engine.Runtime для игр без UI.
 
-1.2. [ ] Подключить этот lifecycle к Host/EngineGame через явную optional composition. Проверить, что UI обновляется в корректном порядке относительно game input, update и rendering.
+1.2. [ ] Подключить общий lifecycle к Host/EngineGame через явную optional composition. Проверить порядок относительно game input, update и rendering. Browser-specific адаптация принадлежит ROADMAP_WEB.
 
-1.3. [ ] Реализовать Browser `ITextInput` adapter и согласовать его с DOM focus, keyboard events, text composition/IME и системным вводом. Предотвратить одновременную обработку одного keyboard event игровыми bindings и UI text controls.
+1.3. Browser ITextInput — [WEB-UI-01](ROADMAP_WEB.md#web-ui-01--результат-интеграции-2026-12-20); оставшиеся платформенные ограничения ведутся в ROADMAP_WEB.
 
-1.4. [ ] Проверить Browser `UiSystem` на WebGL Graphics: widgets, clipping, fonts, text rendering, pointer events, focus и resize. Не считать наличие WebGLGraphicsDevice достаточным доказательством UI workflow.
+1.4. Browser UI rendering и интеграционные проверки — [ROADMAP_WEB, этап 2](ROADMAP_WEB.md#этап-2-browser-input-и-ui-integration).
 
-1.5. [ ] Проверить Desktop и Browser поведение UiAsset/UiAssetLoader/UiActionRuntime. Игровые UI actions должны обращаться к общим событиям/командам; DOM bridge не должен содержать игровые правила.
+1.5. [ ] Проверить общие контракты UiAsset/UiAssetLoader/UiActionRuntime и Desktop workflow. Игровые UI actions должны обращаться к общим событиям/командам. Browser-specific загрузка и проверки принадлежат ROADMAP_WEB.
 
-1.6. [ ] Зафиксировать подход к смешанному интерфейсу: Engine.UI для игровых экранов и DOM/HTML для browser shell, загрузочных страниц и нативных web controls. Не дублировать одно и то же игровое состояние и поведение в двух UI системах.
+1.6. [ ] Сохранить единое игровое состояние и поведение независимо от представления. Стратегия Engine.UI/DOM и браузерная оболочка принадлежат ROADMAP_WEB.
 
-1.7. [ ] Добавить целевые проверки lifecycle, input focus, text entry, resize, render/dispose и повторного запуска сессии.
+1.7. [ ] Добавить целевые общие проверки lifecycle, input focus, text entry, resize, render/dispose и повторного запуска сессии; платформенные Browser проверки ведутся в ROADMAP_WEB.
 
-**Критерий:** типовая 2D игра использует общий Engine.UI на Desktop и Browser, а HTML оболочка нужна только для интеграции с браузером, а не для повторной реализации каждого игрового экрана.
+**Критерий:** общий опциональный Engine.UI workflow не зависит от конкретного backend. Сквозная работа на Desktop и Browser подтверждается совместно с ROADMAP_WEB; HTML оболочка не должна заменять каждый игровой экран.
 
 ## 5. Этап 2. 2D Physics и Tilemap Collision
 

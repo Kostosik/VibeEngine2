@@ -10,7 +10,7 @@ public sealed class SystemScheduler : IDisposable
         SystemRegistration> _registrationsByType = new();
 
     private SystemExecutionPlan<IUpdateSystem>? _updatePlan;
-
+    private int _isExecuting;
     private SystemExecutionPlan<IFixedUpdateSystem>? _fixedUpdatePlan;
 
     private readonly record struct DispatchState<TContext>(
@@ -41,8 +41,25 @@ public sealed class SystemScheduler : IDisposable
     public bool IsBuilt =>
         _built;
 
+    /// <summary>
+    /// Raised before a system starts execution.
+    /// </summary>
+    /// <remarks>
+    /// If an observer throws, the system is not executed
+    /// and SystemExecuted is not raised for that attempt.
+    /// </remarks>
     public event Action<SystemRegistration>? SystemExecuting;
 
+    /// <summary>
+    /// Raised after a system execution attempt,
+    /// including failed execution.
+    /// </summary>
+    /// <remarks>
+    /// Observer exceptions are propagated unless
+    /// the system itself has already failed.
+    /// In that case, the original system exception
+    /// takes precedence.
+    /// </remarks>
     public event Action<SystemRegistration>? SystemExecuted;
 
     public SystemScheduler(
@@ -114,11 +131,11 @@ public sealed class SystemScheduler : IDisposable
                     registration.Phase == SystemPhase.FixedUpdate)
                 .ToList();
 
-        _updatePlan =
+        var updatePlan =
             SystemExecutionPlan<IUpdateSystem>.Build(
                 updateRegistrations);
 
-        _fixedUpdatePlan =
+        var fixedUpdatePlan =
             SystemExecutionPlan<IFixedUpdateSystem>.Build(
                 fixedRegistrations);
 
@@ -127,78 +144,125 @@ public sealed class SystemScheduler : IDisposable
             registration.Lock();
         }
 
+        _updatePlan = updatePlan;
+        _fixedUpdatePlan = fixedUpdatePlan;
+
         _built = true;
     }
 
     public void Update(
         SystemContext context)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        EnsureBuilt();
+        EnterExecution();
 
-        _updatePlan!.Execute(
-            _executionStrategy,
-            new DispatchState<SystemContext>(
-                this,
-                context),
-            s_updateDispatcher);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            EnsureBuilt();
+
+            _updatePlan!.Execute(
+                _executionStrategy,
+                new DispatchState<SystemContext>(
+                    this,
+                    context),
+                s_updateDispatcher);
+        }
+        finally
+        {
+            ExitExecution();
+        }
     }
 
     public void FixedUpdate(
         FixedSystemContext context)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        EnsureBuilt();
+        EnterExecution();
 
-        _fixedUpdatePlan!.Execute(
-            _executionStrategy,
-            new DispatchState<FixedSystemContext>(
-                this,
-                context),
-            s_fixedUpdateDispatcher);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            EnsureBuilt();
+
+            _fixedUpdatePlan!.Execute(
+                _executionStrategy,
+                new DispatchState<FixedSystemContext>(
+                    this,
+                    context),
+                s_fixedUpdateDispatcher);
+        }
+        finally
+        {
+            ExitExecution();
+        }
     }
 
     private void ExecuteUpdateSystem(
-        IUpdateSystem system,
-        SystemContext context)
+    IUpdateSystem system,
+    SystemContext context)
     {
         var registration =
             GetRegistration(system);
 
-        SystemExecuting?.Invoke(
-            registration);
+        SystemExecuting?.Invoke(registration);
+
+        var systemFailed = false;
 
         try
         {
-            system.Update(
-                context);
+            system.Update(context);
+        }
+        catch
+        {
+            systemFailed = true;
+            throw;
         }
         finally
         {
-            SystemExecuted?.Invoke(
-                registration);
+            NotifySystemExecuted(
+                registration,
+                systemFailed);
         }
     }
 
     private void ExecuteFixedUpdateSystem(
-        IFixedUpdateSystem system,
-        FixedSystemContext context)
+    IFixedUpdateSystem system,
+    FixedSystemContext context)
     {
         var registration =
             GetRegistration(system);
 
-        SystemExecuting?.Invoke(
-            registration);
+        SystemExecuting?.Invoke(registration);
+
+        var systemFailed = false;
 
         try
         {
-            system.FixedUpdate(
-                context);
+            system.FixedUpdate(context);
+        }
+        catch
+        {
+            systemFailed = true;
+            throw;
         }
         finally
         {
-            SystemExecuted?.Invoke(
-                registration);
+            NotifySystemExecuted(
+                registration,
+                systemFailed);
+        }
+    }
+
+    private void NotifySystemExecuted(
+    SystemRegistration registration,
+    bool systemFailed)
+    {
+        try
+        {
+            SystemExecuted?.Invoke(registration);
+        }
+        catch when (systemFailed)
+        {
+            // Preserve the original system exception.
         }
     }
 
@@ -285,6 +349,12 @@ public sealed class SystemScheduler : IDisposable
         Type dependency,
         Dictionary<Type, SystemRegistration> registrations)
     {
+        if (registration.SystemType == dependency)
+        {
+            throw new InvalidOperationException(
+                $"System '{registration.SystemType.Name}' " +
+                "cannot depend on itself.");
+        }
         if (!registrations.TryGetValue(
                 dependency,
                 out var dependencyRegistration))
@@ -313,6 +383,26 @@ public sealed class SystemScheduler : IDisposable
         }
     }
 
+    private void EnterExecution()
+    {
+        if (Interlocked.CompareExchange(
+                ref _isExecuting,
+                1,
+                0) != 0)
+        {
+            throw new InvalidOperationException(
+                "Scheduler does not support reentrant " +
+                "or concurrent execution.");
+        }
+    }
+
+    private void ExitExecution()
+    {
+        Interlocked.Exchange(
+            ref _isExecuting,
+            0);
+    }
+
     private void EnsureBuilt()
     {
         if (!_built)
@@ -324,19 +414,41 @@ public sealed class SystemScheduler : IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
-            return;
+        if (Interlocked.CompareExchange(
+                ref _isExecuting,
+                1,
+                0) != 0)
+        {
+            throw new InvalidOperationException(
+                "Scheduler cannot be disposed during " +
+                "an active operation.");
+        }
 
-        SystemExecuting = null;
-        SystemExecuted = null;
+        try
+        {
+            if (_disposed)
+                return;
 
-        _updatePlan = null;
-        _fixedUpdatePlan = null;
+            SystemExecuting = null;
+            SystemExecuted = null;
 
-        _registrations.Clear();
-        _registrationsByType.Clear();
+            _updatePlan = null;
+            _fixedUpdatePlan = null;
 
-        _built = false;
-        _disposed = true;
+            foreach (var registration in _registrations)
+            {
+                registration.Lock();
+            }
+
+            _registrations.Clear();
+            _registrationsByType.Clear();
+
+            _built = false;
+            _disposed = true;
+        }
+        finally
+        {
+            ExitExecution();
+        }
     }
 }

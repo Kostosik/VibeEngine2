@@ -8,7 +8,7 @@
 /// for subsequent events.
 /// The current event uses a stable snapshot of its handlers.
 /// Reentrant dispatch and disposal during dispatch are prohibited.
-/// /// Events are routed by their exact runtime type.
+/// Events are routed by their exact runtime type.
 /// Subscriptions require concrete event types.
 /// Polymorphic event delivery is not supported.
 /// </remarks>

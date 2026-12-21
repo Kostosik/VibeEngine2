@@ -21,18 +21,14 @@ public sealed class JobSystemExecutionStrategy :
     }
 
     public void Execute<TSystem>(
-        IReadOnlyList<IReadOnlyList<TSystem>> batches,
-        Action<TSystem> execute)
-        where TSystem : class
+    IReadOnlyList<IReadOnlyList<TSystem>> batches,
+    Action<TSystem> execute)
+    where TSystem : class
     {
-        ArgumentNullException.ThrowIfNull(
-            batches);
+        ArgumentNullException.ThrowIfNull(batches);
+        ArgumentNullException.ThrowIfNull(execute);
 
-        ArgumentNullException.ThrowIfNull(
-            execute);
-
-        JobHandle previousBatch =
-            default;
+        JobHandle previousBatch = default;
 
         foreach (var batch in batches)
         {
@@ -44,39 +40,67 @@ public sealed class JobSystemExecutionStrategy :
             var handles =
                 new JobHandle[batch.Count];
 
-            for (var i = 0;
-                 i < batch.Count;
-                 i++)
+            var scheduledCount = 0;
+
+            try
             {
-                var job =
-                    new SystemJob<TSystem>(
-                        batch[i],
-                        execute,
-                        _scheduler);
+                for (var i = 0; i < batch.Count; i++)
+                {
+                    var job =
+                        new SystemJob<TSystem>(
+                            batch[i],
+                            execute,
+                            _scheduler);
 
-                handles[i] =
-                    previousBatch.IsValid
-                        ? _scheduler.Schedule(
-                            job,
-                            previousBatch)
-                        : _scheduler.Schedule(
-                            job);
+                    handles[i] =
+                        previousBatch.IsValid
+                            ? _scheduler.Schedule(
+                                job,
+                                previousBatch)
+                            : _scheduler.Schedule(job);
+
+                    scheduledCount++;
+                }
+
+                previousBatch =
+                    handles.Length == 1
+                        ? handles[0]
+                        : _scheduler.CombineDependencies(
+                            handles);
             }
+            catch
+            {
+                for (var i = 0; i < scheduledCount; i++)
+                {
+                    WaitAfterSchedulingFailure(handles[i]);
+                }
 
-            previousBatch =
-                handles.Length == 1
-                    ? handles[0]
-                    : _scheduler.CombineDependencies(
-                        handles);
+                if (previousBatch.IsValid)
+                {
+                    WaitAfterSchedulingFailure(previousBatch);
+                }
+
+                throw;
+            }
         }
 
         if (previousBatch.IsValid)
         {
-            _scheduler.Wait(
-                previousBatch);
+            _scheduler.Wait(previousBatch);
         }
     }
-
+    private void WaitAfterSchedulingFailure(
+    JobHandle handle)
+    {
+        try
+        {
+            _scheduler.Wait(handle);
+        }
+        catch
+        {
+            // Preserve the original scheduling exception.
+        }
+    }
     private sealed class SystemJob<TSystem> :
         IJob
         where TSystem : class

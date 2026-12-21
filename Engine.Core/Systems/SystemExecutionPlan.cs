@@ -185,17 +185,21 @@ internal sealed class SystemExecutionPlan<TSystem>
 
             if (ready.Count == 0)
             {
+                var cycle = FindDependencyCycle(remaining);
+
                 throw new InvalidOperationException(
-                    "System dependency graph contains a cycle.");
+                    "System dependency graph contains a cycle: " +
+                    cycle);
             }
 
             var batch =
                 ready
                     .Select(node =>
                         node.System)
-                    .ToList();
+                    .ToArray();
 
-            batches.Add(batch);
+            batches.Add(
+                Array.AsReadOnly(batch));
 
             foreach (var node in ready)
             {
@@ -218,7 +222,44 @@ internal sealed class SystemExecutionPlan<TSystem>
             }
         }
 
-        return batches;
+        return batches.AsReadOnly();
+    }
+
+    private static string FindDependencyCycle(
+    Dictionary<Type, Node<TSystem>> remaining)
+    {
+        var path = new List<Type>();
+        var visited = new Dictionary<Type, int>();
+
+        var current = remaining.Values
+            .OrderBy(node => node.RegistrationOrder)
+            .First();
+
+        while (true)
+        {
+            if (visited.TryGetValue(
+                    current.SystemType,
+                    out var cycleStart))
+            {
+                return string.Join(
+                    " -> ",
+                    path
+                        .Skip(cycleStart)
+                        .Append(current.SystemType)
+                        .Select(type => type.FullName ?? type.Name));
+            }
+
+            visited.Add(
+                current.SystemType,
+                path.Count);
+
+            path.Add(current.SystemType);
+
+            current = current.DependsOn
+                .Select(type => remaining[type])
+                .OrderBy(node => node.RegistrationOrder)
+                .First();
+        }
     }
 
     private sealed class Node<T>

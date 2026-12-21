@@ -50,5 +50,8 @@ public sealed class NetworkPeer
 
     internal ulong OutstandingPing { get; set; }
 
+    // A compliant remote peer has only one outstanding Ping.
+    internal ulong PendingPong { get; set; }
+
     internal ulong NextPingSequence { get; set; } = 1;
 }

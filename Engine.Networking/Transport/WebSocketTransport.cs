@@ -15,9 +15,13 @@ public sealed class WebSocketTransport : INetworkTransport
 {
     private readonly object _sync = new();
     private readonly ConcurrentDictionary<ConnectionId, ConnectionContext> _connections = new();
-    private readonly ConcurrentQueue<NetworkTransportConnectResult> _connectResults = new();
-    private readonly ConcurrentQueue<PendingAccept> _accepts = new();
-    private readonly ConcurrentQueue<ConnectionId> _disconnects = new();
+    private readonly Queue<NetworkTransportConnectResult> _connectResults = new();
+    private readonly Queue<PendingAccept> _accepts = new();
+    private readonly Queue<ConnectionId> _disconnects = new();
+    // Counts notifications that have not been delivered to the owner. A closed
+    // connection still occupies one slot until all its notifications are read.
+    private readonly Dictionary<ConnectionId, int> _pendingEvents = new();
+    private ulong _receiveCursor;
     private readonly WebSocketTransportOptions _options;
 
     private long _nextConnectionId;
@@ -75,14 +79,18 @@ public sealed class WebSocketTransport : INetworkTransport
             Volatile.Write(ref _running, 0);
 
             connections = _connections.Values.ToArray();
-            _connections.Clear();
+            foreach (var context in connections)
+            {
+                context.SuppressDisconnect = true;
+                context.CloseRequested = true;
+            }
 
+            // Keep closing contexts registered until their I/O tasks finish.
             ClearQueues();
         }
 
         foreach (var connection in connections)
         {
-            connection.SuppressDisconnect = true;
             connection.Outgoing.Writer.TryComplete();
 
             try
@@ -93,7 +101,7 @@ public sealed class WebSocketTransport : INetworkTransport
             {
             }
 
-            connection.Socket.Abort();
+            AbortSocket(connection.Socket);
         }
     }
 
@@ -162,7 +170,9 @@ public sealed class WebSocketTransport : INetworkTransport
         {
             if (!TryRegister(context))
             {
-                await RejectSocketAsync(socket).ConfigureAwait(false);
+                // Do not accumulate rejected HTTP upgrades awaiting a peer's
+                // close handshake. Capacity refusal is an immediate abort.
+                AbortSocket(socket);
                 context.Dispose();
                 return;
             }
@@ -174,12 +184,12 @@ public sealed class WebSocketTransport : INetworkTransport
             throw;
         }
 
-        Volatile.Write(ref context.IsActive, 1);
-
-        _accepts.Enqueue(
-            new PendingAccept(
-                context.Id,
-                remoteEndpoint));
+        if (!TryPublishEstablished(context, remoteEndpoint))
+        {
+            AbortSocket(socket);
+            CompleteConnection(context);
+            return;
+        }
 
         context.RunTask = RunConnectionAsync(
             context,
@@ -193,9 +203,19 @@ public sealed class WebSocketTransport : INetworkTransport
     {
         EnsureRunning();
 
-        if (_connectResults.TryDequeue(out result))
+        lock (_sync)
         {
-            return true;
+            if (_connectResults.TryDequeue(out result))
+            {
+                if (result.Status == NetworkTransportConnectStatus.Connected &&
+                    _connections.TryGetValue(result.Connection, out var context))
+                {
+                    context.PublishedToOwner = true;
+                }
+
+                ReleaseEvent(result.Connection);
+                return true;
+            }
         }
 
         result = default;
@@ -208,11 +228,20 @@ public sealed class WebSocketTransport : INetworkTransport
     {
         EnsureRunning();
 
-        if (_accepts.TryDequeue(out var pending))
+        lock (_sync)
         {
-            connection = pending.Connection;
-            remoteEndpoint = pending.RemoteEndpoint;
-            return true;
+            if (_accepts.TryDequeue(out var pending))
+            {
+                connection = pending.Connection;
+                remoteEndpoint = pending.RemoteEndpoint;
+                if (_connections.TryGetValue(connection, out var context))
+                {
+                    context.PublishedToOwner = true;
+                }
+
+                ReleaseEvent(connection);
+                return true;
+            }
         }
 
         connection = ConnectionId.Invalid;
@@ -225,15 +254,20 @@ public sealed class WebSocketTransport : INetworkTransport
     {
         EnsureRunning();
 
-        if (!_connections.TryRemove(
-                connection,
-                out var context))
+        ConnectionContext context;
+        lock (_sync)
         {
-            return;
+            if (!_connections.TryGetValue(connection, out var registered) ||
+                registered.SuppressDisconnect)
+            {
+                return;
+            }
+
+            context = registered;
+            context.SuppressDisconnect = true;
+            context.CloseRequested = true;
         }
 
-        context.SuppressDisconnect = true;
-        context.CloseRequested = true;
         context.Outgoing.Writer.TryComplete();
 
         if (Volatile.Read(ref context.IsActive) == 0)
@@ -246,7 +280,7 @@ public sealed class WebSocketTransport : INetworkTransport
             {
             }
 
-            context.Socket.Abort();
+            AbortSocket(context.Socket);
             return;
         }
 
@@ -266,9 +300,13 @@ public sealed class WebSocketTransport : INetworkTransport
     {
         EnsureRunning();
 
-        if (_disconnects.TryDequeue(out connection))
+        lock (_sync)
         {
-            return true;
+            if (_disconnects.TryDequeue(out connection))
+            {
+                ReleaseEvent(connection);
+                return true;
+            }
         }
 
         connection = ConnectionId.Invalid;
@@ -295,18 +333,20 @@ public sealed class WebSocketTransport : INetworkTransport
             return false;
         }
 
-        // The caller may reuse or mutate its source memory immediately after
-        // Send returns. Each queued WebSocket message therefore owns a copy.
-        var message = new byte[sizeof(ushort) + packet.Payload.Length];
+        lock (context.SendSync)
+        {
+            if (context.CloseRequested || context.SuppressDisconnect ||
+                context.Outgoing.Reader.Count >= _options.SendQueueCapacity)
+            {
+                return false;
+            }
 
-        BinaryPrimitives.WriteUInt16LittleEndian(
-            message.AsSpan(0, sizeof(ushort)),
-            packet.Id.Value);
-
-        packet.Payload.Span.CopyTo(
-            message.AsSpan(sizeof(ushort)));
-
-        return context.Outgoing.Writer.TryWrite(message);
+            // Reject a full queue before allocating/copying caller memory.
+            var message = new byte[sizeof(ushort) + packet.Payload.Length];
+            BinaryPrimitives.WriteUInt16LittleEndian(message.AsSpan(0, sizeof(ushort)), packet.Id.Value);
+            packet.Payload.Span.CopyTo(message.AsSpan(sizeof(ushort)));
+            return context.Outgoing.Writer.TryWrite(message);
+        }
     }
 
     public bool TryReceive(
@@ -315,12 +355,39 @@ public sealed class WebSocketTransport : INetworkTransport
     {
         EnsureRunning();
 
-        foreach (var pair in _connections)
+        lock (_sync)
         {
-            if (Volatile.Read(ref pair.Value.IsActive) != 0 &&
-                pair.Value.Incoming.Reader.TryRead(out packet))
+            // Round-robin by monotonic connection ID. Per-peer FIFO remains
+            // intact, while a continuously full peer cannot starve others.
+            ConnectionContext? next = null;
+            ConnectionContext? first = null;
+            foreach (var pair in _connections)
             {
-                connection = pair.Key;
+                var context = pair.Value;
+                if (!context.PublishedToOwner || context.SuppressDisconnect ||
+                    Volatile.Read(ref context.IsActive) == 0 ||
+                    !context.Incoming.Reader.TryPeek(out _))
+                {
+                    continue;
+                }
+
+                var value = context.Id.Value;
+                if (first is null || value < first.Id.Value)
+                {
+                    first = context;
+                }
+
+                if (value > _receiveCursor && (next is null || value < next.Id.Value))
+                {
+                    next = context;
+                }
+            }
+
+            next ??= first;
+            if (next is not null && next.Incoming.Reader.TryRead(out packet))
+            {
+                connection = next.Id;
+                _receiveCursor = connection.Value;
                 return true;
             }
         }
@@ -351,22 +418,12 @@ public sealed class WebSocketTransport : INetworkTransport
                 .ConnectAsync(endpoint, context.Cancellation.Token)
                 .ConfigureAwait(false);
 
-            if (!IsCurrent(context) ||
-                !IsRunning ||
-                context.Cancellation.IsCancellationRequested)
+            if (!TryPublishEstablished(context, null))
             {
-                context.Socket.Abort();
-                CompleteConnection(context);
+                AbortSocket(context.Socket);
+                CompleteConnection(context, NetworkConnectionFailureReason.TimedOut);
                 return;
             }
-
-            context.Cancellation.CancelAfter(Timeout.InfiniteTimeSpan);
-            Volatile.Write(ref context.IsActive, 1);
-
-            _connectResults.Enqueue(
-                new NetworkTransportConnectResult(
-                    context.Id,
-                    NetworkTransportConnectStatus.Connected));
 
             await RunConnectionAsync(
                 context,
@@ -500,6 +557,7 @@ public sealed class WebSocketTransport : INetworkTransport
         {
             using var message = new MemoryStream();
             WebSocketMessageType? messageType = null;
+            var segments = 0;
 
             while (true)
             {
@@ -511,6 +569,13 @@ public sealed class WebSocketTransport : INetworkTransport
                 {
                     context.RemoteCloseReceived = true;
                     return;
+                }
+
+                if (++segments > _options.MaximumReceiveSegmentsPerMessage)
+                {
+                    throw new WebSocketProtocolException(
+                        WebSocketCloseStatus.PolicyViolation,
+                        "The WebSocket message exceeds the receive segment limit.");
                 }
 
                 if (messageType.HasValue &&
@@ -635,26 +700,14 @@ public sealed class WebSocketTransport : INetworkTransport
         }
     }
 
-    private async Task RejectSocketAsync(
-        WebSocket socket)
+    private static void AbortSocket(WebSocket socket)
     {
-        using var cancellation =
-            new CancellationTokenSource(_options.CloseTimeout);
-
         try
-        {
-            await socket.CloseAsync(
-                WebSocketCloseStatus.PolicyViolation,
-                "The server connection limit has been reached.",
-                cancellation.Token).ConfigureAwait(false);
-        }
-        catch
         {
             socket.Abort();
         }
-        finally
+        catch (ObjectDisposedException)
         {
-            socket.Dispose();
         }
     }
 
@@ -682,7 +735,18 @@ public sealed class WebSocketTransport : INetworkTransport
         {
             EnsureRunning();
 
-            if (_connections.Count >= _options.MaximumConnections)
+            // The union is bounded: a closing socket and its events occupy
+            // one slot, as do events left after physical disposal.
+            var slots = _connections.Count;
+            foreach (var id in _pendingEvents.Keys)
+            {
+                if (!_connections.ContainsKey(id))
+                {
+                    slots++;
+                }
+            }
+
+            if (slots >= _options.MaximumConnections)
             {
                 return false;
             }
@@ -704,55 +768,103 @@ public sealed class WebSocketTransport : INetworkTransport
                    context);
     }
 
-    private void FailConnect(
-        ConnectionContext context,
-        NetworkConnectionFailureReason reason)
+    private bool TryPublishEstablished(ConnectionContext context, NetworkEndpoint? remoteEndpoint)
     {
-        if (_connections.TryRemove(
-                context.Id,
-                out var registered) &&
-            ReferenceEquals(registered, context))
+        lock (_sync)
         {
-            _connectResults.Enqueue(
-                new NetworkTransportConnectResult(
-                    context.Id,
-                    NetworkTransportConnectStatus.Failed,
-                    reason));
-        }
+            if (!IsCurrent(context) || !IsRunning || context.SuppressDisconnect ||
+                context.Cancellation.IsCancellationRequested)
+            {
+                return false;
+            }
 
-        context.Dispose();
+            if (!remoteEndpoint.HasValue)
+            {
+                context.Cancellation.CancelAfter(Timeout.InfiniteTimeSpan);
+                _connectResults.Enqueue(new NetworkTransportConnectResult(
+                    context.Id, NetworkTransportConnectStatus.Connected));
+            }
+            else
+            {
+                _accepts.Enqueue(new PendingAccept(context.Id, remoteEndpoint.Value));
+            }
+
+            RetainEvent(context.Id);
+            Volatile.Write(ref context.IsActive, 1);
+            return true;
+        }
     }
 
-    private void CompleteConnection(
-        ConnectionContext context)
-    {
-        if (_connections.TryRemove(
-                context.Id,
-                out var registered) &&
-            ReferenceEquals(registered, context) &&
-            Volatile.Read(ref context.IsActive) != 0 &&
-            !context.SuppressDisconnect &&
-            IsRunning)
-        {
-            _disconnects.Enqueue(context.Id);
-        }
+    private void FailConnect(ConnectionContext context, NetworkConnectionFailureReason reason) =>
+        CompleteConnection(context, reason);
 
-        context.Dispose();
+    private void CompleteConnection(ConnectionContext context,
+        NetworkConnectionFailureReason? failure = null)
+    {
+        lock (_sync)
+        {
+            if (!IsCurrent(context))
+            {
+                context.Dispose();
+                return;
+            }
+
+            // I/O loops have ended. Finish disposal before releasing capacity,
+            // and publish terminal events atomically with removal.
+            var wasActive = Volatile.Read(ref context.IsActive) != 0;
+            Volatile.Write(ref context.IsActive, 0);
+            try
+            {
+                context.Dispose();
+            }
+            finally
+            {
+                if (IsRunning && !context.SuppressDisconnect)
+                {
+                    if (wasActive)
+                    {
+                        _disconnects.Enqueue(context.Id);
+                        RetainEvent(context.Id);
+                    }
+                    else if (failure.HasValue)
+                    {
+                        _connectResults.Enqueue(new NetworkTransportConnectResult(
+                            context.Id, NetworkTransportConnectStatus.Failed, failure));
+                        RetainEvent(context.Id);
+                    }
+                }
+
+                _connections.TryRemove(context.Id, out _);
+            }
+        }
+    }
+
+    private void RetainEvent(ConnectionId id)
+    {
+        _pendingEvents.TryGetValue(id, out var count);
+        _pendingEvents[id] = count + 1;
+    }
+
+    private void ReleaseEvent(ConnectionId id)
+    {
+        var count = _pendingEvents[id];
+        if (count == 1)
+        {
+            _pendingEvents.Remove(id);
+        }
+        else
+        {
+            _pendingEvents[id] = count - 1;
+        }
     }
 
     private void ClearQueues()
     {
-        while (_connectResults.TryDequeue(out _))
-        {
-        }
-
-        while (_accepts.TryDequeue(out _))
-        {
-        }
-
-        while (_disconnects.TryDequeue(out _))
-        {
-        }
+        _connectResults.Clear();
+        _accepts.Clear();
+        _disconnects.Clear();
+        _pendingEvents.Clear();
+        _receiveCursor = 0;
     }
 
     private void EnsureRunning()
@@ -816,7 +928,9 @@ public sealed class WebSocketTransport : INetworkTransport
 
         public Task? RunTask { get; set; }
 
+        public object SendSync { get; } = new();
         public int IsActive;
+        public bool PublishedToOwner;
 
         public volatile bool SuppressDisconnect;
 

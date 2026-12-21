@@ -605,12 +605,18 @@ public sealed class ReplicationChannelTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void NewConnection_ReceivesExistingReplicatedEntities(bool protocolEnabled)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void NewConnection_ReceivesExistingReplicatedEntitiesOrDisconnects(
+        bool protocolEnabled, bool saturated)
     {
         using var clientTransport =
-            new LoopbackTransport();
+            new LoopbackTransport(new LoopbackTransportOptions
+            {
+                ReceiveQueueCapacity = saturated ? 1 : 256
+            });
 
         using var serverTransport =
             new LoopbackTransport();
@@ -754,6 +760,21 @@ public sealed class ReplicationChannelTests
             Assert.Empty(clientMap.GetMappings());
             serverSession.Update(); // Admit -> initial snapshot.
             clientSession.Update();
+        }
+
+        if (saturated)
+        {
+            // Initial sync must not silently leave an active connection
+            // with only the first entity delivered.
+            Assert.Empty(serverSession.Connections);
+            Assert.Empty(clientSession.Connections);
+            Assert.Empty(clientMap.GetMappings());
+            if (protocolEnabled)
+            {
+                Assert.Empty(serverSession.Protocol!.Peers);
+                Assert.Empty(clientSession.Protocol!.Peers);
+            }
+            return;
         }
 
         Assert.Equal(

@@ -124,27 +124,65 @@ NetworkTransportCapabilities — flags enum с отдельными битами
 
 LoopbackTransport связывает экземпляры по NetworkEndpoint внутри процесса. Это не сетевой UDP transport и не способ соединения разных процессов или машин.
 
+### LoopbackTransport
+
+`LoopbackTransportOptions` задаёт локальные ограничения: `MaximumConnections = 64`, `MaximumPayloadSizeBytes = 64 KiB`, `ReceiveQueueCapacity = 256` пакетов на соединение, `MaximumReceiveQueueBytes = 1 MiB` на соединение и `MaximumTotalReceiveQueueBytes = 16 MiB` на транспорт. При переполнении очереди получателя `Send` возвращает `false` без сохранения пакета. При переполнении connection capacity `Connect` выбрасывает `InvalidOperationException`. Очереди очищаются при disconnect; локальный тестовый транспорт не имитирует потери и задержки сам по себе.
+
 ### UdpTransport
 
 UdpTransport использует IPv4 и UDP datagrams. Он поддерживает только NetworkChannel.Unreliable. Попытка отправить Reliable packet через сам UdpTransport возвращает false.
 
-Текущая реализация ограничивает размер UDP datagram значением 65507 байт и использует 19 байт собственного packet header. Поэтому Payload одного пакета не должен превышать 65488 байт. При передаче через ReliableNetworkTransport поверх UDP дополнительный 21-байтовый data header уменьшает максимальный исходный payload Reliable-пакета до 65467 байт.
+`UdpTransportOptions`:
 
-UDP Connect начинает асинхронный handshake request/challenge/confirm/established и сразу возвращает локальный `ConnectionId`. Исходящая попытка остаётся в состоянии `Connecting`; после подтверждения transport handshake `UdpTransport` публикует результат `Connected` через `TryReceiveConnectResult()`. Неудачная попытка завершается результатом `Failed` (например, по timeout). Входящий peer публикуется через `TryAccept()` после transport-level establishment. Это подтверждает транспортное соединение, но не protocol admission и не вступление в Game Session.
+| Свойство | По умолчанию | Назначение |
+|---|---:|---|
+| `MaximumDatagramSizeBytes` | 1200 байт | Полный UDP payload, включая engine header; допустимая настройка 20–65507 байт |
+| `MaximumConnections` | 128 | Лимит установленных соединений, pending handshakes и ещё не полученных disconnect-событий; очередь connect results также ограничена |
+| `MaximumDatagramsPerPoll` | 256 | Максимум входящих datagrams за session update или самостоятельный poll, включая некорректные |
+| `ReceiveQueueCapacity` | 64 | Максимум готовых пакетов на соединение |
+| `MaximumReceiveQueueBytes` | 128 KiB | Бюджет payload на соединение |
+| `MaximumTotalReceiveQueueBytes` | 8 MiB | Общий бюджет payload очереди |
+
+При лимите 1200 байт обычный UDP packet может содержать до **1181 байта** прикладного payload (19 байт собственного header). При ReliableNetworkTransport поверх UDP дополнительный 21-байтовый data header уменьшает предел Reliable payload до **1160 байт**; Unreliable по-прежнему до 1181 байта. При других настройках используй меньший предел wrapper и внутреннего транспорта. Это верхние пределы, принятие отправки также зависит от доступного окна и byte budgets. 1200 — консервативный default, не гарантия отсутствия IP fragmentation на любом сетевом пути; engine fragmentation/reassembly не реализованы. Большие сообщения приложение должно разбивать на прикладные блоки либо использовать другой transport.
+
+При превышении размера или отказе сокета `Send` возвращает `false`. Некорректные, слишком большие и не помещающиеся во входящую очередь datagrams отбрасываются. UDP не обеспечивает backpressure получателя или автоматический idle timeout установленного raw peer. Проверки magic/version, типа, длины, endpoint и connection IDs не являются криптографической аутентификацией.
+
+UDP Connect начинает асинхронный handshake request/challenge/confirm/established и сразу возвращает локальный `ConnectionId`. Исходящая попытка остаётся в состоянии `Connecting`; после подтверждения transport handshake `UdpTransport` публикует результат `Connected` через `TryReceiveConnectResult()`. Неудачная попытка завершается результатом `Failed` (например, по timeout). Входящий peer публикуется через `TryAccept()` после transport-level establishment. Это подтверждает транспортное соединение, но не protocol admission и не вступление в Game Session. При исчерпании capacity новая исходящая попытка отклоняется исключением, новая входящая — игнорируется.
 
 ### ReliableNetworkTransport
 
-ReliableNetworkTransport принимает внутренний INetworkTransport, который обязан поддерживать Unreliable. Unreliable пакеты передаются напрямую. Для Reliable-пакетов wrapper:
+ReliableNetworkTransport принимает внутренний INetworkTransport, который обязан поддерживать Unreliable. Unreliable пакеты передаются через него без reliable framing, но также проверяются по размеру и зарезервированным ID. Для Reliable-пакетов wrapper:
 
 1. Добавляет собственный magic/version header, sequence number, исходный PacketId, канал и длину payload.
-2. Передаёт обёрнутый пакет через внутренний Unreliable transport.
-3. Хранит неподтверждённую отправку и повторяет её примерно через каждые 100 мс.
-4. Получает ACK и удаляет соответствующую отправку из pending.
-5. На приёмной стороне фильтрует дубликаты и выдаёт данные в порядке sequence number.
+2. Проверяет send window и byte budgets; передаёт обёрнутый пакет через внутренний Unreliable transport. Если отправка не принята, возвращает false без создания pending send.
+3. Хранит успешно принятую отправку до ACK, повторяет её с ограниченным exponential backoff.
+4. На приёмной стороне проверяет framing и sequence, хранит пакеты в ready/reorder buffers. ACK отправляется только после сохранения пакета или распознавания уже принятой последовательности; отклонённые из-за лимитов новые пакеты не подтверждаются.
+5. Выдаёт Reliable-данные по sequence number, без повторной выдачи при дубликатах. ACK более позднего пакета не продвигает send window за самый ранний неподтверждённый sequence.
 
-На одном соединении последовательности отправки и приёма ведутся независимо. Для переупорядоченных пакетов используется буфер до 1024 пакетов на соединение. В текущей реализации ACK отправляется до проверки свободного места в этом буфере. Если буфер заполнен, внеочередной пакет не сохраняется, несмотря на уже отправленный ACK, поэтому отправитель не запросит его повторно. Это ограничение reliable layer, а не гарантия доставки при произвольной степени переупорядочивания. Wrapper не задаёт публичный лимит количества pending отправок или общего времени повторной отправки.
+На одном соединении последовательности отправки и приёма ведутся независимо. Ready queue имеет отдельный бюджет от reorder buffer; при освобождении места из reorder buffer перемещаются следующие по порядку пакеты. Зарезервированные wrapper PacketId 65534 и 65535 (ACK/Data) нельзя использовать для прикладных пакетов на обоих каналах. Sequence number — UInt64, допустимые значения 1 … UInt64.MaxValue - 1; оборачивание счётчика не поддерживается.
 
-Повторная отправка и обработка входящих данных выполняются во время polling через TryReceive. Приложение должно регулярно вызывать NetworkSession.Update(), который опрашивает транспорт и тем самым продвигает reliable layer. Если приложение перестало опрашивать сессию, обслуживание ACK и retransmit не выполняется.
+`ReliableNetworkTransportOptions`:
+
+| Свойство | По умолчанию |
+|---|---:|
+| `MaximumConnections` | 64 |
+| `SendWindowSize` | 64 последовательности |
+| `ReorderWindowSize` | 64 пакета / расстояние от ожидаемой последовательности |
+| `ReceiveQueueCapacity` | 64 готовых пакета (оба канала) на соединение |
+| `MaximumFramesPerPoll` | 256 |
+| `MaximumPayloadSizeBytes` | 64 KiB (внутренний transport может иметь меньший предел) |
+| `MaximumPendingSendBytes` / `MaximumTotalPendingSendBytes` | 256 KiB / 8 MiB |
+| `MaximumReorderBufferBytes` / `MaximumTotalReorderBufferBytes` | 256 KiB / 8 MiB |
+| `MaximumReceiveQueueBytes` | 256 KiB на соединение |
+| `RetransmitInterval` / `MaximumRetransmitInterval` | 100 мс / 1 с |
+| `MaximumRetransmitAttempts` | 8 повторов после первой принятой отправки |
+| `ReliableDeliveryTimeout` | 10 с с первой принятой отправки |
+
+Pending byte budgets включают 21-байтовый data header; reorder/ready budgets считают payload data. Общий предел ready payload wrapper определяется числом connection slots и per-connection budget; это не полный лимит heap процесса (объекты, временные буферы и внутренний транспорт учитываются отдельно). Лимит connection slots включает ещё не полученные timeout disconnect notifications. При заполнении окно не расширяется, `Send` возвращает `false`; вызывающий код обязан обработать отказ. При заполнении reorder/ready buffer новые Reliable packets не подтверждаются, а новые Unreliable могут быть отброшены.
+
+Повторная отправка выполняется не чаще индивидуального retry deadline: задержка удваивается до заданного максимума. Неуспешный повтор также расходует попытку. Когда истекает абсолютный timeout любого неподтверждённого пакета или исчерпаны повторы и наступил следующий retry deadline, wrapper закрывает всё соединение (пропуск участка ordered stream недопустим), освобождает буферы и публикует локальный disconnect ровно один раз. Удалённый peer может заметить его позднее; автоматического reconnect нет.
+
+Обработка ACK и retransmit выполняется при polling, а не в фоновом потоке. В обычном receive poll сначала обрабатываются доступные в пределах бюджета ACK, затем проверяются deadlines. Если lifecycle backlog отложил packet phase в `NetworkSession.Update()`, доставка всё равно проверяется в конце poll без преждевременного потребления входящих пакетов. Приложение должно регулярно опрашивать сессию; deadline не гарантирует событие в точный момент при остановленном или перегруженном pump.
 
 Пример композиции для UDP с Reliable и Unreliable каналами:
 
@@ -186,20 +224,21 @@ session.Update();
 - `NetworkChannel` восстанавливается как `Reliable`;
 - WebSocket fragmentation собирается внутри transport до публикации пакета.
 
-Текстовые сообщения, нулевой `PacketId`, сообщение без заголовка и сообщение, превышающее лимит, закрывают соединение. По умолчанию `MaximumMessageSizeBytes` равен 1 MiB и включает двухбайтовый заголовок.
+Текстовые сообщения, нулевой `PacketId`, сообщение без заголовка, превышение размера или допустимого числа receive segments закрывают соединение. По умолчанию `MaximumMessageSizeBytes` равен 64 KiB и включает двухбайтовый заголовок (до 65534 байт прикладного payload).
 
 `WebSocketTransportOptions` позволяет настраивать:
 
 | Свойство | По умолчанию | Назначение |
 |---|---:|---|
-| `MaximumConnections` | 64 | Максимум одновременных входящих и исходящих соединений |
+| `MaximumConnections` | 64 | Входящие и исходящие sockets, включая closing и завершённые соединения с ещё не полученными lifecycle events |
 | `SendQueueCapacity` | 8 | Максимум ожидающих исходящих сообщений на соединение |
 | `ReceiveQueueCapacity` | 8 | Максимум ожидающих входящих пакетов на соединение |
 | `MaximumMessageSizeBytes` | 64 KiB | Максимальный размер полного бинарного сообщения вместе с заголовком |
+| `MaximumReceiveSegmentsPerMessage` | 256 | Число receive operations для сообщения, включая частичные чтения и пустые segments |
 | `ConnectTimeout` | 15 секунд | Тайм-аут исходящего WebSocket handshake |
 | `CloseTimeout` | 2 секунды | Время на штатное закрытие до abort |
 
-`Send()` копирует payload в собственный буфер и возвращает `false`, если соединение не готово, пакет не относится к Reliable, превышает размер или исходящая очередь заполнена. При переполнении входящей очереди приём приостанавливается до освобождения места: пакет не отбрасывается, а TCP backpressure распространяется на отправителя.
+`Send()` копирует payload в собственный буфер и возвращает `false`, если соединение не готово, пакет не относится к Reliable, превышает размер или исходящая очередь заполнена. При переполнении входящей очереди приём приостанавливается до освобождения места: пакет не отбрасывается, а TCP backpressure распространяется на отправителя. Пакеты читаются только после публикации establishment, с round-robin между доступными peers и FIFO внутри каждого соединения. Закрытие или завершённое соединение с неполученными событиями продолжает занимать connection slot до освобождения соответствующего ресурса; лимит очереди не включает одно обрабатываемое сообщение и временные I/O buffers.
 
 Пример клиентской композиции:
 
@@ -286,6 +325,20 @@ session.Update();
 ### Polling и состояние соединения
 
 NetworkSession не создаёт фонового сетевого потока. Приложение отвечает за вызов Update() из своего игрового цикла или сетевого pump.
+
+`NetworkSession.PollOptions` настраивается через initializer:
+~~~csharp
+using var session = new NetworkSession(new ReliableNetworkTransport(new UdpTransport()))
+{
+    PollOptions = new NetworkSessionPollOptions
+    {
+        MaximumLifecycleEventsPerKind = 256,
+        MaximumPacketsPerUpdate = 256
+    }
+};
+~~~
+
+Оба значения по умолчанию равны 256 и должны быть положительными. Эти лимиты действуют на один Update: отдельный бюджет для connect results, accepts и disconnects (включая устаревшие события), отдельный — для полученных пакетов. UDP и reliable wrapper дополнительно ограничивают собственные входные batches в рамках Update; standalone transport polls имеют свои лимиты. Если исчерпан lifecycle budget, session откладывает packet phase, чтобы не потерять события/пакеты ещё не зарегистрированных соединений. Protocol deadlines не откладываются; reliable delivery также обслуживается при пропущенной packet phase. Это количественные бюджеты, не гарантия времени выполнения Update и не per-peer rate limiter. Сторонние INetworkTransport implementations отвечают за свои внутренние очереди и стоимость polling. При длительной перегрузке возможны задержки и disconnect по timeout.
 
 Update выполняет последовательность:
 
@@ -410,7 +463,7 @@ var connection = client.Connect(new NetworkEndpoint("127.0.0.1", 7777));
 
 #### Heartbeat и завершение
 
-Сессия проверяет monotonic deadlines в Update до обработки входящих пакетов. Heartbeat обновляется только по соответствующему текущему Ping ответу Pong; обычный игровой трафик, дубликаты и неподходящие Pong не продлевают срок. Если приложение перестало вызывать Update, протокол не обслуживает handshake/heartbeat/deadlines. Для нормальной работы нужен регулярный polling на обеих сторонах.
+Сессия проверяет monotonic deadlines в Update до обработки входящих пакетов. Heartbeat обновляется только по соответствующему текущему Ping ответу Pong; обычный игровой трафик, дубликаты и неподходящие Pong не продлевают срок. При отказе отправки Pong сохраняется не более одного ожидающего ответа на peer, повторяемого при последующих Update до закрытия peer или успешной отправки. Это не продлевает deadline. Неудачные handshake sends по-прежнему завершают admission отказом/закрытием. Если приложение перестало вызывать Update, протокол не обслуживает handshake/heartbeat/deadlines. Для нормальной работы нужен регулярный polling на обеих сторонах.
 
 `Disconnect` для существующего protocol peer инициирует асинхронный обмен Close/CloseAck, сразу отзывая допуск. Инициатор закрывает transport после подтверждения либо по deadline. Причины закрытия: `LocalDisconnect`, `RemoteDisconnect`, `TransportDisconnected`, `AdmissionRejected`, `HandshakeTimeout`, `HeartbeatTimeout`, `ProtocolViolation`, `SessionStopped`, `InternalError`. `RemoteCloseReason` — сообщённая другой стороной причина, но она информационная и не является доказательством события. Timeout и неожиданный disconnect приводят к локальной очистке; удалённая сторона может получить только транспортное отключение или собственный timeout. `Stop` / `Dispose` закрывают соединения принудительно, без ожидания CloseAck.
 
@@ -613,11 +666,12 @@ NetworkCommandChannel.Update() и NetworkStateHashChannel.Update() делеги�
 2. Встроенного discovery, matchmaking, relay, NAT traversal и автоматического восстановления session после разрыва нет.
 3. UdpTransport работает только с IPv4 и не реализует надёжность самостоятельно.
 4. Transport connect и protocol admission — отдельные процедуры; в raw-режиме admission не выполняется. Handshake сам по себе не означает вступления в Game Session.
-5. ReliableNetworkTransport использует ограниченный буфер переупорядочивания (1024 пакета на соединение); переполнение буфера ограничивает гарантию доставки.
+5. NET-02 ограничивает transport memory/queues, окна, polling и повторы. При постоянной перегрузке возможны отказ Send, задержка или отключение; adaptive congestion control, RTT-based pacing, per-peer rate limiting и защита от DDoS не реализованы. WebSocket использует TCP flow/congestion control, а собственный UDP wrapper не является его эквивалентом.
 6. Встроенный FixedNetworkAuthority не выполняет выбор нового authority или migration.
 7. Топологии строятся по переданному приложением списку узлов, а не по автоматически найденному составу сети.
 8. NetworkCommandChannel и NetworkStateHashChannel передают данные, но не запускают tick, не применяют команды и не выполняют rollback.
 9. ECS replication находится в отдельном Engine.Networking.Replication и требует собственной настройки компонентов, registries и channel.
+10. Transport валидирует envelope, но не гарантирует безопасность/стоимость прикладного распаковывания данных. Для admission policy, serializers и command ingress нужны соответствующие ограничения и проверка authority/ownership; подбирай `SerializationContext` под размеры сообщений, а не полагайся только на transport packet limit. Для публичного deployment нужны отдельная проверка сериализаторов, authentication, secure transport и host-level resource/rate limits.
 
 Не считай успешный возврат Send подтверждением того, что удалённая игра обработала сообщение. Для прикладных операций, которым нужно подтверждение бизнес-смысла (например, принятие покупки, сохранение результата матча или подтверждение команды), определяй отдельный ответный протокол.
 
@@ -625,11 +679,11 @@ NetworkCommandChannel.Update() и NetworkStateHashChannel.Update() делеги�
 
 В Engine.Tests/Networking есть проверки для:
 
-- LoopbackTransport — соединение, принятие, отправка и capability;
-- UdpTransport — обмен через реальный локальный UDP socket и capability;
-- WebSocketTransport — lifecycle, reliable-only capability и обмен с ASP.NET Core/Kestrel hosting adapter через реальное WebSocket-соединение;
-- ReliableNetworkTransport — доставка Reliable-пакета через wrapper;
-- NetworkSession — соединения, события PacketReceived и обнаружение disconnect;
+- LoopbackTransport — соединение, принятие, отправка, capability, capacity и byte budgets;
+- UdpTransport — обмен через реальный локальный UDP socket, capability, datagram/queue limits и один bounded receive batch за Update;
+- WebSocketTransport — lifecycle, reliable-only capability, capacity до завершения close/consumption событий, segment limit, fairness и обмен с ASP.NET Core/Kestrel hosting adapter через реальное WebSocket-соединение;
+- ReliableNetworkTransport — ordered delivery, ACK только после сохранения, send/reorder/ready budgets, loss/duplicate/reorder, backoff и timeout, освобождение capacity и ограниченный polling (ReliableNetworkTransportWindowTests);
+- NetworkSession — соединения, события PacketReceived и обнаружение disconnect, lifecycle/packet budgets и сохранение порядка establishment;
 - Protocol — сериализация bounded control messages, compatibility/admission, ёмкость, дубликаты, отзыв ID, фильтрация игрового обмена, тайм-ауты, heartbeat и close; `NetworkPeerRealTransportTests` проверяет допуск, отказ, reconnect и heartbeat через реальные Reliable UDP и WebSocket/Kestrel в локальном Linux-окружении;
 - Messaging — типизированный NetworkMessageChannel;
 - Architecture — NetworkArchitecture, ClientServerNetwork и P2PNetwork;

@@ -333,8 +333,7 @@ SaveAllDocuments;
 
         if (UiDocument is not null)
         {
-            SubscribeUiDocument(
-                UiDocument);
+            SubscribeDocumentForChanges(UiDocument);
 
             if (!Editor.Session.AllDocuments.Contains(
                     UiDocument))
@@ -482,8 +481,7 @@ SaveAllDocuments;
                 files,
                 path);
 
-        SubscribeDocument(
-            document);
+        SubscribeDocumentForChanges(document);
 
         MarkUiDirty();
 
@@ -733,8 +731,7 @@ SaveAllDocuments;
             Editor.OpenDocument(
                 world);
 
-        SubscribeDocument(
-            document);
+        SubscribeDocumentForChanges(document);
 
         MarkUiDirty();
 
@@ -850,7 +847,7 @@ SaveAllDocuments;
             ClearPendingCloseDocument;
 
         Editor.Session.CloseAll();
-        Editor.Session.AnyDocumentClosed += UnsubscribeAnyDocument;
+
         Editor.Session.ActiveEditorDocumentChanged -= OnActiveEditorDocumentChanged;
 
         Editor.Workspace.Changed -=
@@ -1354,44 +1351,6 @@ SaveAllDocuments;
         }
     }
 
-
-    private void SubscribeDocument(
-        EditorDocument document)
-    {
-        if (!_subscribedDocuments.Add(
-                document))
-        {
-            return;
-        }
-        document.ValidationChanged +=
-            MarkUiDirty;
-
-        document.EntitySelection.Changed +=
-            MarkUiDirty;
-
-        document.CommandHistory.Changed +=
-            MarkUiDirty;
-    }
-    private void UnsubscribeDocument(
-    EditorDocument document)
-    {
-        if (!_subscribedDocuments.Remove(
-                document))
-        {
-            return;
-        }
-        document.ValidationChanged -=
-            MarkUiDirty;
-
-        document.EntitySelection.Changed -=
-            MarkUiDirty;
-
-        document.CommandHistory.Changed -=
-            MarkUiDirty;
-
-        MarkUiDirty();
-    }
-
     private void RequestCreateAsset(string? targetDirectory)
     {
         if (Editor.ActiveGameProject is null)
@@ -1463,8 +1422,7 @@ SaveAllDocuments;
                 world,
                 filePath);
 
-        SubscribeDocument(
-            document);
+        SubscribeDocumentForChanges(document);  
 
         MarkUiDirty();
 
@@ -1992,7 +1950,7 @@ SaveAllDocuments;
         var document =
             new EditorUiDocument(name);
 
-        SubscribeUiDocument(document);
+        SubscribeDocumentForChanges(document);
 
         Editor.Session.Open(document);
 

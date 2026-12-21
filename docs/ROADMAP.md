@@ -169,6 +169,8 @@
 **Статус:** выполняется по отдельному решению разработчика, несмотря на отложенный этап 0. Задачи 1.1 и 1.3 проверены; 1.2 реализована с одним дополнительным сценарием проверки; следующая задача — 1.4.  
 **Цель:** дать разработчику возможность создавать и изменять основные данные игры через Editor, сохранять проект и возвращаться к работе без ручного редактирования внутренних файлов.
 
+Функциональные критерии Workspace, Hierarchy, Inspector и Asset Browser остаются здесь; визуальное оформление и удобство принадлежат [ROADMAP_EDITOR_DESIGN](ROADMAP_EDITOR_DESIGN.md). Общий Content workflow остаётся здесь, браузерная адаптация — в [ROADMAP_WEB, этап 3](ROADMAP_WEB.md#этап-3-browser-content-и-ресурсы). CORE-07 согласуется с Content по identity/ownership без повторной реализации.
+
 ### Задачи
 
 1.1. **Документы и история изменений.** **Статус: проверено.**
@@ -233,15 +235,15 @@ Hierarchy поддерживает создание, переименовани�
 
 2.1. **Сцены и 2D-объекты.** Завершить редактирование сущностей, 2D Transform hierarchy, спрайтов, камер и связанного содержимого сцены. Подтвердить round-trip сохранения и повторной загрузки для поддерживаемых компонентов.
 
-2.2. **TileSet и Tilemap.** Согласовать Tilemap authoring/runtime с World и chunk storage. Определить границы между обычной Tilemap, большими картами и chunk streaming; подключать ChunkStreamingService в стандартный runtime workflow только после определения жизненного цикла и сериализации данных.
+2.2. **TileSet и Tilemap.** Общий ROADMAP владеет сквозным authoring/serialization/runtime workflow обычной Tilemap и большими картами как пользовательским сценарием. Chunk lifecycle, storage, streaming и persistence принадлежат [ROADMAP_WORLD, WORLD-04–06](ROADMAP_WORLD.md#world-04--streaming-reliability); адаптер Tilemap/World — [ROADMAP_SYSTEMS, этап 5](ROADMAP_SYSTEMS.md#8-этап-5-tilemap-и-worldchunk-integration); физическая геометрия — [PHYS-06](ROADMAP_PHYSICS.md#phys-06--physicstilemap-collision-integration). Подключать ChunkStreamingService к стандартному workflow после согласования lifecycle и сериализации; не создавать повторную реализацию этих механизмов.
 
-2.3. **Анимация.** Подключить AnimationPlayer/SpriteAnimation к предсказуемому runtime lifecycle: update, назначение сущности/спрайта, загрузка ресурсов, serialization и редакторская настройка. Не оставлять обязательное обновление базовой анимации только на ручной реализации в пользовательском коде, если система является штатной возможностью движка.
+2.3. **Анимация.** Реализация общего playback lifecycle, назначения сущности/спрайта, загрузки ресурсов и serialization принадлежит [ROADMAP_SYSTEMS, этап 3](ROADMAP_SYSTEMS.md#6-этап-3-animation-runtime-integration). Общий ROADMAP сохраняет редакторскую настройку и проверку сквозного 2D workflow; штатная анимация не должна требовать обязательного ручного обновления игровым кодом.
 
-2.4. **UI.** Завершить путь UiAsset → загрузка → создание/обновление UI runtime → input/actions. Определить удобную точку интеграции с EngineGame/Desktop Host и сохранить возможность настройки UI игровым кодом.
+2.4. **UI.** Общий опциональный lifecycle, UiAsset → загрузка → создание/обновление UI runtime → input/actions и интеграция EngineGame/Desktop Host принадлежат [ROADMAP_SYSTEMS, этап 1](ROADMAP_SYSTEMS.md#4-этап-1-engineui--единый-runtime-workflow); Browser adaptation — [ROADMAP_WEB, этап 2](ROADMAP_WEB.md#этап-2-browser-input-и-ui-integration). Общий ROADMAP сохраняет критерий сквозного 2D workflow и возможность настройки UI игровым кодом.
 
 2.5. **2D Lighting и rendering.** Использовать результаты отдельного аудита графики и 2D Lighting. Не повторять уже пройденные проверки и не переписывать работающий RenderPipeline/RenderGraph без конкретного сценария. Новые задачи формулировать по реальным требованиям: ресурсы материалов, normal/emission workflow, корректное сохранение и интеграция с Editor.
 
-2.6. **Physics, Particles, Audio и Camera.** Не переписывать существующие системы, уже включённые в Runtime. Проверить их совместное использование в одной сцене: порядок обновления, ownership ресурсов, сериализация настроек, runtime поведение и диагностические инструменты.
+2.6. **Physics, Particles, Audio и Camera.** Развитие физического механизма принадлежит [ROADMAP_PHYSICS](ROADMAP_PHYSICS.md). Общий ROADMAP владеет оставшимися задачами Particles, Audio и Camera и сквозной проверкой совместного использования всех четырёх систем в одной сцене: порядок обновления, ownership ресурсов, сериализация настроек, runtime поведение и диагностические инструменты. Не переписывать существующие системы без обоснованной потребности.
 
 2.7. **Navigation.** Согласовать grid/chunk navigation с World/Tilemap только при определённом контракте карты и обновления геометрии. Связь AI с Navigation планировать в специализированном направлении.
 
@@ -307,7 +309,7 @@ Hierarchy поддерживает создание, переименовани�
 
 3.3. **Lighting и Shadows.** Выбрать минимальный полноценный набор 3D lights и первую shadow technique. Подтвердить корректность в RenderGraph/RenderPipeline и на целевом backend. Учитывать интеграцию с материалами и управление GPU-ресурсами. Не добавлять множество типов освещения до появления соответствующего workflow.
 
-3.4. **Physics 3D.** Спроектировать и реализовать полный минимальный 3D physics step: broad phase, поддерживаемые narrow-phase shape pairs, contact generation, solver/response, queries и синхронизацию с 3D Transform. Определить самостоятельный контракт шага симуляции и его тестирование до стандартной Runtime-интеграции. Joints и дополнительные shape types добавлять после проверки базовой модели. Существующий `CollisionDetector3D` не считать полноценной физической системой.
+3.4. **Physics 3D.** Реализация минимального самостоятельного 3D physics step (broad/narrow phase, contact generation, solver/response, queries и Transform synchronization) принадлежит [ROADMAP_PHYSICS, PHYS-07–09](ROADMAP_PHYSICS.md#phys-07--physics-3d-narrow-phase--geometry). Сначала самостоятельный контракт шага и проверка базовой модели; joints и дополнительные shapes — после неё. CollisionDetector3D сам по себе не является полноценной системой. Согласование PHYS-09 с задачами 3.8–3.9 сохраняет решение о поздней стандартной Runtime-интеграции: не подключать обязательные 3D-системы раньше согласованной готовности подсистем. Общий ROADMAP сохраняет критерий сквозного 3D workflow, а не вторую реализацию Physics.
 
 3.5. **3D Animation.** Добавить skeleton/bones, skin weights, inverse bind matrices, skinned mesh representation, импорт поддерживаемых animation bindings и независимый механизм обновления анимации. Сначала проверить CPU/data contracts и отдельный preview; подключение к стандартному Runtime выполняется в задаче 3.9.
 
@@ -343,11 +345,13 @@ Hierarchy поддерживает создание, переименовани�
 **Статус:** запланирован  
 **Цель:** сделать ошибки, графические проблемы и узкие места понятными и воспроизводимыми.
 
+Core владеет общими контрактами и оптимизацией собственных горячих путей (CORE-05/06); специализированные ROADMAP — семантикой и измерением своих метрик; SYSTEMS — межсистемной интеграцией. Этот этап владеет Developer Tools, профилированием и сквозными диагностическими сценариями.
+
 ### Задачи
 
 4.1. **Validation workflow.** Показывать конкретные ValidationIssue: severity, code, entity/asset path и описание. Подключать validators в тех слоях, где доступны необходимые каталоги и runtime data. Сохранить возможность получать результаты программно.
 
-4.2. **Debug Visualization.** Завершить жизненный цикл вызова debug rendering, чтобы включённая визуализация действительно появлялась в кадре через понятную точку интеграции. Не делать её обязательной для всех игр; оставить контролируемой и отключаемой.
+4.2. **Debug Visualization.** Общие контракты диагностики принадлежат [CORE-06](ROADMAP_CORE.md#следующие-задачи), межсистемная интеграция debug draw — [ROADMAP_SYSTEMS, этап 6](ROADMAP_SYSTEMS.md#9-этап-6-debugging-и-diagnostics-для-систем). Общий ROADMAP сохраняет Developer Tools workflow: понятная точка включения и отображения в кадре, контролируемый и отключаемый lifecycle без обязательности для всех игр.
 
 4.3. **CPU profiling и benchmark baseline.** Сохранить существующий FrameTimingProfiler и scheduler profiling. Определить повторяемые Release workloads, зафиксировать условия запуска и сохранять baseline для сравнения. Добавлять 3D benchmarks после появления полноценного 3D runtime path.
 
@@ -376,6 +380,8 @@ Hierarchy поддерживает создание, переименовани�
 **Зависимость:** этап 0; расширенная публикация зависит от завершения соответствующих runtime workflows  
 **Статус:** запланирован  
 **Цель:** обеспечить воспроизводимую сборку и поставку игрового проекта, отделив требования Editor от требований запуска готовой игры.
+
+Общий Build/Publish workflow, version manifest и Desktop distribution остаются здесь. Browser-specific packaging, Host/backend и проверки принадлежат [ROADMAP_WEB, этапы 5–7](ROADMAP_WEB.md#этап-5-browser-build-и-publish-через-buildtools). Общие критерии публикации применяются к заявленным платформам без повторной реализации платформенных задач.
 
 ### Задачи
 
@@ -416,7 +422,7 @@ Hierarchy поддерживает создание, переименовани�
 
 6.2. **Scripting.** Завершить пользовательский путь от script definition/asset до назначения объекту, вызова lifecycle, сохранения назначения и runtime fault diagnostics. Явно документировать границы безопасности и то, какие языки/модели исполнения поддерживаются.
 
-6.3. **Networking и Replication.** Зафиксировать модель авторитетности, транспорт, жизненный цикл соединения, сериализацию и recovery. Развивать replication только на основе выбранной сетевой модели и интеграционных сценариев двух или более игровых экземпляров.
+6.3. **Networking и Replication.** Единственный владелец реализации — [ROADMAP_NET](ROADMAP_NET.md): модель авторитетности, транспорт, lifecycle соединения, сериализация, recovery и replication. Общий ROADMAP сохраняет сквозной критерий интеграции в игровой workflow с двумя или более экземплярами; не создавать параллельный сетевой план.
 
 6.4. **Localization.** Связать существующие localization API с Content, проектными ресурсами и Editor workflow. Проверить fallback, pluralization/formatting и runtime switching в рамках определённых требований.
 

@@ -703,6 +703,216 @@ public sealed class GameLoopTests
             });
     }
 
+    [Theory]
+    [InlineData("Initialize")]
+    [InlineData("Update")]
+    [InlineData("UpdateWithDelta")]
+    [InlineData("Render")]
+    [InlineData("Shutdown")]
+    public void ReentrantExecutionIsRejected(string operation)
+    {
+        var application = new CallbackApplication();
+
+        var loop = new GameLoop(
+            application,
+            new SimulationRate(20),
+            new TestClock(),
+            Duration.FromMilliseconds(250),
+            8);
+
+        loop.Initialize();
+
+        Action reentrantAction = operation switch
+        {
+            "Initialize" => loop.Initialize,
+            "Update" => loop.Update,
+            "UpdateWithDelta" => () => loop.Update(Duration.Zero),
+            "Render" => loop.Render,
+            "Shutdown" => loop.Shutdown,
+
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(operation))
+        };
+
+        application.OnUpdate = () =>
+        {
+            var exception =
+                Assert.Throws<InvalidOperationException>(
+                    reentrantAction);
+
+            Assert.Equal(
+                "Game loop does not support reentrant execution.",
+                exception.Message);
+        };
+
+        loop.Update(Duration.Zero);
+
+        Assert.True(loop.IsInitialized);
+        Assert.False(loop.IsShutdown);
+    }
+
+    [Fact]
+    public void InitializeAndShutdownRejectReentrantExecution()
+    {
+        var application = new CallbackApplication();
+
+        var loop = new GameLoop(
+            application,
+            new SimulationRate(20),
+            new TestClock(),
+            Duration.FromMilliseconds(250),
+            8);
+
+        application.OnInitialize = () =>
+        {
+            Assert.Throws<InvalidOperationException>(
+                loop.Initialize);
+        };
+
+        application.OnShutdown = () =>
+        {
+            Assert.Throws<InvalidOperationException>(
+                loop.Shutdown);
+        };
+
+        loop.Initialize();
+        loop.Shutdown();
+
+        Assert.True(loop.IsShutdown);
+    }
+
+    [Theory]
+    [InlineData(SimulationOverloadPolicy.DropBacklog, 0, 0.0)]
+    [InlineData(SimulationOverloadPolicy.DropExcessTicks, 25, 0.5)]
+    [InlineData(SimulationOverloadPolicy.PreserveBacklog, 125, 1.0)]
+    public void OverloadPolicyControlsRemainingAccumulator(
+    SimulationOverloadPolicy policy,
+    int expectedRemainingMilliseconds,
+    double expectedInterpolationAlpha)
+    {
+        var application = new TestApplication();
+
+        var loop = new GameLoop(
+            application,
+            new SimulationRate(20),
+            new TestClock(),
+            Duration.FromMilliseconds(250),
+            2,
+            policy);
+
+        loop.Initialize();
+
+        loop.Update(
+            Duration.FromMilliseconds(225));
+
+        Assert.Equal(2, application.FixedUpdateCount);
+        Assert.Equal(2UL, loop.Tick.Value);
+
+        Assert.Equal(
+            expectedRemainingMilliseconds,
+            loop.Accumulator.TotalMilliseconds);
+
+        Assert.Equal(
+            expectedInterpolationAlpha,
+            loop.InterpolationAlpha);
+
+        Assert.Equal(policy, loop.OverloadPolicy);
+    }
+
+    [Fact]
+    public void PreservedBacklogIsProcessedInSubsequentFrames()
+    {
+        var application = new TestApplication();
+
+        var loop = new GameLoop(
+            application,
+            new SimulationRate(20),
+            new TestClock(),
+            Duration.FromMilliseconds(250),
+            2,
+            SimulationOverloadPolicy.PreserveBacklog);
+
+        loop.Initialize();
+
+        loop.Update(
+            Duration.FromMilliseconds(225));
+
+        Assert.Equal(2, application.FixedUpdateCount);
+        Assert.Equal(125, loop.Accumulator.TotalMilliseconds);
+
+        loop.Update(Duration.Zero);
+
+        Assert.Equal(4, application.FixedUpdateCount);
+        Assert.Equal(25, loop.Accumulator.TotalMilliseconds);
+
+        loop.Update(
+            Duration.FromMilliseconds(25));
+
+        Assert.Equal(5, application.FixedUpdateCount);
+        Assert.Equal(5UL, loop.Tick.Value);
+        Assert.Equal(Duration.Zero, loop.Accumulator);
+    }
+
+    [Fact]
+    public void DefaultOverloadPolicyIsDropBacklog()
+    {
+        var loop = CreateLoop(
+            new TestApplication(),
+            new TestClock());
+
+        Assert.Equal(
+            SimulationOverloadPolicy.DropBacklog,
+            loop.OverloadPolicy);
+    }
+
+    [Fact]
+    public void InvalidOverloadPolicyThrows()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => new GameLoop(
+                new TestApplication(),
+                new SimulationRate(20),
+                new TestClock(),
+                Duration.FromMilliseconds(250),
+                8,
+                (SimulationOverloadPolicy)999));
+    }
+
+    [Fact]
+    public void ExecutionGuardIsReleasedAfterException()
+    {
+        var application = new CallbackApplication();
+
+        var loop = new GameLoop(
+            application,
+            new SimulationRate(20),
+            new TestClock(),
+            Duration.FromMilliseconds(250),
+            8);
+
+        loop.Initialize();
+
+        var originalException =
+            new InvalidOperationException("Update failed.");
+
+        application.OnUpdate = () =>
+            throw originalException;
+
+        var exception =
+            Assert.Throws<InvalidOperationException>(
+                () => loop.Update(Duration.Zero));
+
+        Assert.Same(originalException, exception);
+
+        application.OnUpdate = null;
+
+        loop.Update(Duration.Zero);
+        loop.Render();
+        loop.Shutdown();
+
+        Assert.True(loop.IsShutdown);
+    }
+
     private static GameLoop CreateLoop(
         TestApplication application,
         TestClock clock,
@@ -716,5 +926,40 @@ public sealed class GameLoopTests
             maxFrameDelta ??
             Duration.FromMilliseconds(250),
             maxFixedStepsPerFrame);
+    }
+
+    private sealed class CallbackApplication
+    : Engine.Core.Application.Application
+    {
+        public Action? OnInitialize { get; set; }
+        public Action? OnUpdate { get; set; }
+        public Action? OnFixedUpdate { get; set; }
+        public Action? OnRender { get; set; }
+        public Action? OnShutdown { get; set; }
+
+        public override void Initialize()
+        {
+            OnInitialize?.Invoke();
+        }
+
+        public override void Update(TimeSnapshot time)
+        {
+            OnUpdate?.Invoke();
+        }
+
+        public override void FixedUpdate(SimulationTime time)
+        {
+            OnFixedUpdate?.Invoke();
+        }
+
+        public override void Render(double interpolationAlpha)
+        {
+            OnRender?.Invoke();
+        }
+
+        public override void Shutdown()
+        {
+            OnShutdown?.Invoke();
+        }
     }
 }

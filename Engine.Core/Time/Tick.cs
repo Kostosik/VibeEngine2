@@ -6,11 +6,11 @@ public readonly record struct Tick(ulong Value)
 
     public static Tick operator +(Tick tick, ulong value)
     {
-        return new(tick.Value + value);
+        return new(checked(tick.Value + value));
     }
 
     public static Tick operator ++(Tick tick)
     {
-        return new(tick.Value + 1);
+        return tick + 1UL;
     }
 }

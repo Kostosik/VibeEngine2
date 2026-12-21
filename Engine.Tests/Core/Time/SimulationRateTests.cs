@@ -5,6 +5,40 @@ namespace Engine.Tests.Time;
 public sealed class SimulationRateTests
 {
     [Fact]
+    public void DefaultSimulationRateIsInvalid()
+    {
+        var rate = default(SimulationRate);
+
+        Assert.False(rate.IsValid);
+
+        Assert.Throws<InvalidOperationException>(
+            () => { _ = rate.TickDuration; });
+
+        Assert.Throws<InvalidOperationException>(
+            () => { _ = rate.SimulationDelta; });
+    }
+
+    [Fact]
+    public void ConstructedSimulationRateIsValid()
+    {
+        var rate = new SimulationRate(60);
+
+        Assert.True(rate.IsValid);
+    }
+
+    [Fact]
+    public void TickOverflowThrows()
+    {
+        var tick = new Tick(ulong.MaxValue);
+
+        Assert.Throws<OverflowException>(
+            () => { _ = tick + 1UL; });
+
+        Assert.Throws<OverflowException>(
+            () => { tick++; });
+    }
+
+    [Fact]
     public void TickDurationIsCalculatedCorrectly()
     {
         var rate =

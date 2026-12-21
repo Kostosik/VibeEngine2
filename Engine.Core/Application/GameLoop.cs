@@ -23,10 +23,9 @@ public sealed class GameLoop :
     private bool _shutdownRequested;
     private bool _paused;
     private bool _stepRequested;
-
-    public bool IsPaused =>
-    _paused;
-
+    private readonly SimulationOverloadPolicy _overloadPolicy;
+    public bool IsPaused => _paused;
+    private bool _isExecuting;
     private readonly Duration _tickDuration;
     private readonly Duration _maxFrameDelta;
     private readonly int _maxFixedStepsPerFrame;
@@ -57,15 +56,31 @@ public sealed class GameLoop :
         IClock clock,
         Duration maxFrameDelta,
         int maxFixedStepsPerFrame)
+        : this(
+            application,
+            simulationRate,
+            clock,
+            maxFrameDelta,
+            maxFixedStepsPerFrame,
+            SimulationOverloadPolicy.DropBacklog)
+    {
+    }
+
+    public GameLoop(
+    IApplication application,
+    SimulationRate simulationRate,
+    IClock clock,
+    Duration maxFrameDelta,
+    int maxFixedStepsPerFrame,
+    SimulationOverloadPolicy overloadPolicy)
     {
         ArgumentNullException.ThrowIfNull(application);
         ArgumentNullException.ThrowIfNull(clock);
 
-        if (simulationRate.TicksPerSecond <= 0)
+        if (!simulationRate.IsValid)
         {
             throw new ArgumentOutOfRangeException(
-                nameof(simulationRate),
-                "Simulation rate must be greater than zero.");
+                nameof(simulationRate));
         }
 
         if (maxFrameDelta.Value <= TimeSpan.Zero)
@@ -82,17 +97,20 @@ public sealed class GameLoop :
                 "Maximum fixed steps per frame must be greater than zero.");
         }
 
+        if (!Enum.IsDefined(overloadPolicy))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(overloadPolicy));
+        }
+
         _application = application;
         _clock = clock;
         _simulationRate = simulationRate;
-        _tickDuration =
-            simulationRate.TickDuration;
+        _tickDuration = simulationRate.TickDuration;
 
-        _maxFrameDelta =
-            maxFrameDelta;
-
-        _maxFixedStepsPerFrame =
-            maxFixedStepsPerFrame;
+        _maxFrameDelta = maxFrameDelta;
+        _maxFixedStepsPerFrame = maxFixedStepsPerFrame;
+        _overloadPolicy = overloadPolicy;
     }
 
     public bool IsInitialized =>
@@ -115,7 +133,8 @@ public sealed class GameLoop :
 
     public int MaxFixedStepsPerFrame =>
         _maxFixedStepsPerFrame;
-
+    public SimulationOverloadPolicy OverloadPolicy =>
+    _overloadPolicy;
     public double InterpolationAlpha
     {
         get
@@ -141,8 +160,21 @@ public sealed class GameLoop :
         }
     }
 
-
     public void Initialize()
+    {
+        EnterExecution();
+
+        try
+        {
+            InitializeCore();
+        }
+        finally
+        {
+            ExitExecution();
+        }
+    }
+
+    private void InitializeCore()
     {
         if (_initialized)
         {
@@ -195,19 +227,40 @@ public sealed class GameLoop :
 
     public void Update()
     {
-        EnsureInitialized();
+        EnterExecution();
 
-        var delta =
-            new Duration(
-                _clock.Elapsed);
+        try
+        {
+            EnsureInitialized();
 
-        _clock.Restart();
+            var delta =
+                new Duration(_clock.Elapsed);
 
-        Update(delta);
+            _clock.Restart();
+
+            UpdateCore(delta);
+        }
+        finally
+        {
+            ExitExecution();
+        }
     }
 
-    public void Update(
-        Duration delta)
+    public void Update(Duration delta)
+    {
+        EnterExecution();
+
+        try
+        {
+            UpdateCore(delta);
+        }
+        finally
+        {
+            ExitExecution();
+        }
+    }
+
+    private void UpdateCore(Duration delta)
     {
         EnsureInitialized();
 
@@ -292,17 +345,31 @@ public sealed class GameLoop :
             fixedSteps++;
         }
 
-
-
-        if (_accumulator.Value >=
-            _tickDuration.Value)
+        if (!_shutdownRequested &&
+            !_shutdown &&
+            !_paused &&
+            fixedSteps == _maxFixedStepsPerFrame &&
+            _accumulator.Value >= _tickDuration.Value)
         {
-            _accumulator =
-                Duration.Zero;
+            HandleSimulationOverload();
         }
     }
 
     public void Render()
+    {
+        EnterExecution();
+
+        try
+        {
+            RenderCore();
+        }
+        finally
+        {
+            ExitExecution();
+        }
+    }
+
+    private void RenderCore()
     {
         EnsureInitialized();
 
@@ -337,7 +404,22 @@ public sealed class GameLoop :
 
         _shutdownRequested = true;
     }
+
     public void Shutdown()
+    {
+        EnterExecution();
+
+        try
+        {
+            ShutdownCore();
+        }
+        finally
+        {
+            ExitExecution();
+        }
+    }
+
+    private void ShutdownCore()
     {
         if (!_initialized)
         {
@@ -382,6 +464,21 @@ public sealed class GameLoop :
                 .Capture(clockStopException)
                 .Throw();
         }
+    }
+    private void EnterExecution()
+    {
+        if (_isExecuting)
+        {
+            throw new InvalidOperationException(
+                "Game loop does not support reentrant execution.");
+        }
+
+        _isExecuting = true;
+    }
+
+    private void ExitExecution()
+    {
+        _isExecuting = false;
     }
 
     private void EnsureInitialized()
@@ -438,6 +535,41 @@ public sealed class GameLoop :
         _stepRequested = true;
 
         return true;
+    }
+
+    private void HandleSimulationOverload()
+    {
+        switch (_overloadPolicy)
+        {
+            case SimulationOverloadPolicy.DropBacklog:
+                {
+                    _accumulator = Duration.Zero;
+                    break;
+                }
+
+            case SimulationOverloadPolicy.DropExcessTicks:
+                {
+                    var remainingTicks =
+                        _accumulator.Value.Ticks %
+                        _tickDuration.Value.Ticks;
+
+                    _accumulator = new Duration(
+                        TimeSpan.FromTicks(remainingTicks));
+
+                    break;
+                }
+
+            case SimulationOverloadPolicy.PreserveBacklog:
+                {
+                    break;
+                }
+
+            default:
+                {
+                    throw new InvalidOperationException(
+                        "Unsupported simulation overload policy.");
+                }
+        }
     }
 
     private void ExecuteFixedStep()

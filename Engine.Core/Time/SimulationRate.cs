@@ -26,12 +26,39 @@ public readonly record struct SimulationRate
 
     public int TicksPerSecond { get; }
 
-    public Duration TickDuration =>
-        Duration.FromSeconds(
-            1.0 / TicksPerSecond);
+    public bool IsValid =>
+        TicksPerSecond > 0 &&
+        TicksPerSecond <= Fixed32.One.RawValue;
 
-    public Fixed32 SimulationDelta =>
-        Fixed32.FromRatio(
-            1,
-            TicksPerSecond);
+    public Duration TickDuration
+    {
+        get
+        {
+            EnsureValid();
+
+            return Duration.FromSeconds(
+                1.0 / TicksPerSecond);
+        }
+    }
+
+    public Fixed32 SimulationDelta
+    {
+        get
+        {
+            EnsureValid();
+
+            return Fixed32.FromRatio(
+                1,
+                TicksPerSecond);
+        }
+    }
+
+    private void EnsureValid()
+    {
+        if (!IsValid)
+        {
+            throw new InvalidOperationException(
+                "Simulation rate is not valid.");
+        }
+    }
 }

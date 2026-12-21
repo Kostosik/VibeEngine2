@@ -10,6 +10,18 @@ public sealed class NetworkSession :
     IDisposable
 {
     private readonly INetworkTransport _transport;
+    private readonly NetworkSessionPollOptions _pollOptions = new();
+
+    public NetworkSessionPollOptions PollOptions
+    {
+        get => _pollOptions;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            value.Validate();
+            _pollOptions = value;
+        }
+    }
     private NetworkListenEndpoint? _listenEndpoint;
     private readonly Dictionary<ConnectionId,NetworkConnection> _connections = new();
 
@@ -341,9 +353,18 @@ public sealed class NetworkSession :
 
         _updating = true;
 
+        var scope = _transport as ITransportPollScope;
         try
         {
-            UpdateCore();
+            scope?.BeginPoll();
+            try
+            {
+                UpdateCore(scope);
+            }
+            finally
+            {
+                scope?.EndPoll();
+            }
         }
         finally
         {
@@ -351,11 +372,13 @@ public sealed class NetworkSession :
         }
     }
 
-    private void UpdateCore()
+    private void UpdateCore(ITransportPollScope? scope)
     {
-        // 1. Outbound connection results.
-        while (_started && _transport.TryReceiveConnectResult(
-                   out var result))
+        var limit = _pollOptions.MaximumLifecycleEventsPerKind;
+        var outboundCount = 0;
+        // Count all events, including invalid or stale IDs.
+        for (; outboundCount < limit && _started &&
+             _transport.TryReceiveConnectResult(out var result); outboundCount++)
         {
             if (!result.Connection.IsValid)
             {
@@ -413,9 +436,9 @@ public sealed class NetworkSession :
         }
 
         // 2. Inbound connections.
-        while (_started && _transport.TryAccept(
-                   out var connectionId,
-                   out var remoteEndpoint))
+        var acceptCount = 0;
+        for (; acceptCount < limit && _started &&
+             _transport.TryAccept(out var connectionId, out var remoteEndpoint); acceptCount++)
         {
             if (!connectionId.IsValid ||
                 _connections.ContainsKey(connectionId))
@@ -439,9 +462,14 @@ public sealed class NetworkSession :
             NotifyEstablished(connection, ConnectionAccepted);
         }
 
+        // Preserve lifecycle ordering if we deferred establishment events.
+        // A disconnect for an as-yet unpublished connection must not be lost.
+        var establishmentDrained = outboundCount < limit && acceptCount < limit &&
+            scope?.HasDeferredEstablishmentEvents != true;
+        var disconnectCount = 0;
         // 3. Remote disconnects.
-        while (_started && _transport.TryReceiveDisconnect(
-                   out var disconnected))
+        for (; establishmentDrained && disconnectCount < limit && _started &&
+             _transport.TryReceiveDisconnect(out var disconnected); disconnectCount++)
         {
             if (!_connections.Remove(
                     disconnected,
@@ -471,10 +499,16 @@ public sealed class NetworkSession :
             Protocol?.Update();
         }
 
+        // Do not consume data belonging to a deferred accept/connect result.
+        if (!establishmentDrained || disconnectCount == limit ||
+            scope?.HasDeferredDisconnectEvents == true)
+        {
+            return;
+        }
+
         // 5. Packets.
-        while (_started && _transport.TryReceive(
-                   out var connectionId,
-                   out var packet))
+        for (var i = 0; i < _pollOptions.MaximumPacketsPerUpdate && _started &&
+             _transport.TryReceive(out var connectionId, out var packet); i++)
         {
             if (!_connections.TryGetValue(
                     connectionId,

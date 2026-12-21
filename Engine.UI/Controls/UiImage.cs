@@ -2,6 +2,7 @@
 using Engine.Graphics.Resources;
 using Engine.UI.Core;
 using Engine.UI.Layout;
+using Engine.Graphics.Commands;
 
 namespace Engine.UI.Controls;
 
@@ -22,7 +23,7 @@ public sealed class UiImage : UiWidget
     }
 
     public TextureHandle Texture { get; set; }
-
+    public UiColor Tint { get; set; } = UiColor.White;
     public Vector2 Size { get; set; }
 
     public bool PreserveAspectRatio { get; set; } = true;
@@ -62,7 +63,8 @@ public sealed class UiImage : UiWidget
                 0.0f,
                 0.0f,
                 1.0f,
-                1.0f));
+                1.0f),
+            tint: Tint);
     }
 
     private static UiRect CalculateAspectFit(

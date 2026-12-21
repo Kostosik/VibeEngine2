@@ -30,6 +30,9 @@ public static class EditorPalette
     public static readonly UiColor Selected =
     new(49, 74, 105, 255);
 
+    public static readonly UiColor Icon =
+    new(213, 219, 229, 255);
+
     public static UiTheme CreateTheme(FontHandle font)
     {
         return new UiTheme

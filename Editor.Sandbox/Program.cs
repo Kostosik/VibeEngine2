@@ -334,7 +334,7 @@ var application =
         documentPersistence,
         documentFiles,
         debugConsole: debugConsole, filePreviewTextureManager:
-    window.GraphicsDevice.Textures, clipboard: new WindowsClipboardService(), icons: editorIcons);
+    window.GraphicsDevice.Textures, clipboard: new WindowsClipboardService(), icons: editorIcons, editorIconTextures: editorIconTextures);
 
 void SaveEditorState()
 {

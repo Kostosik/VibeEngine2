@@ -287,7 +287,7 @@ elementId =>
     Vector2 availableSize)
     {
         const float menuHeight = 28.0f;
-        const float toolbarHeight = 34.0f;
+        const float toolbarHeight = 36.0f;
         const float documentTabsHeight = 32.0f;
         const float documentHeight = 24.0f;
 
@@ -336,7 +336,7 @@ elementId =>
     UiRect finalRect)
     {
         const float menuHeight = 28.0f;
-        const float toolbarHeight = 34.0f;
+        const float toolbarHeight = 36.0f;
         const float documentTabsHeight = 32.0f;
         const float documentHeight = 24.0f;
 
@@ -1161,9 +1161,9 @@ view,
         var buttons = new UiStackPanel
         {
             Orientation = UiOrientation.Horizontal,
-            Spacing = 4.0f,
+            Spacing = 5.0f,
             HorizontalAlignment = UiHorizontalAlignment.Left,
-            VerticalAlignment = UiVerticalAlignment.Stretch
+            VerticalAlignment = UiVerticalAlignment.Center
         };
 
         UiButton AddMenuButton(
@@ -1240,12 +1240,16 @@ view,
         {
             var button = new UiButton(text)
             {
-                Width = icon.IsValid ? 32.0f : width,
-                Height = 28.0f,
+                Width = icon.IsValid ? 34.0f : width,
+                Height = 30.0f,
                 FontSize = 14.0f,
-                Padding = new UiThickness(8, 4, 8, 4),
+
+                Padding = new UiThickness(7, 5, 7, 5),
+
                 Icon = icon,
-                IconOnly = true
+                IconOnly = true,
+                IconSize = new(20.0f, 20.0f),
+                IconTint = EditorPalette.Icon
             };
 
             button.Clicked += action;
@@ -1328,8 +1332,6 @@ view,
             "Close", 64.0f,
             () => CloseRequested?.Invoke(),
             _icons?.Close ?? default);
-
-        AddSeparator();
 
         AddSeparator();
 

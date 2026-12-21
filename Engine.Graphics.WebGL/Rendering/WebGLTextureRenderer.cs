@@ -17,7 +17,7 @@ internal sealed class WebGLTextureRenderer : IDisposable
 {
     private const int MaxQuadsPerBatch = 1024;
     private const int VerticesPerQuad = 6;
-    private const int FloatsPerVertex = 4;
+    private const int FloatsPerVertex = 8;
     private const int VertexStrideBytes = FloatsPerVertex * sizeof(float);
 
     private const int MaxVertexCount =
@@ -233,7 +233,8 @@ internal sealed class WebGLTextureRenderer : IDisposable
             command.Position,
             command.Size,
             command.UV,
-            command.RotationDegrees);
+            command.RotationDegrees,
+            command.EffectiveTint);
     }
 
     public void DrawWorld(DrawWorldTextureCommand command)
@@ -295,7 +296,8 @@ internal sealed class WebGLTextureRenderer : IDisposable
         Vector2 position,
         Vector2 size,
         Rectangle uv,
-        float rotationDegrees)
+        float rotationDegrees,
+        UiColor? tint = null)
     {
         if (size.X <= 0.0f || size.Y <= 0.0f)
         {
@@ -330,13 +332,14 @@ internal sealed class WebGLTextureRenderer : IDisposable
                 origin,
                 rotationDegrees));
 
-        AddQuad(texture, quad, uv);
+        AddQuad(texture, quad, uv, tint);
     }
 
     private void AddQuad(
         TextureHandle texture,
         CameraRenderTargetQuad2D quad,
-        Rectangle uv)
+        Rectangle uv,
+        UiColor? tint = null)
     {
         if (!texture.IsValid ||
             !_textures.Exists(texture))
@@ -363,20 +366,29 @@ internal sealed class WebGLTextureRenderer : IDisposable
 
             AddVertex(
                 vertex.Position,
-                vertex.UV);
+                vertex.UV,
+                tint);
         }
     }
 
     private void AddVertex(
         Vector2 position,
-        Vector2 uv)
+        Vector2 uv,
+        UiColor? tint = null)
     {
+        var color = tint ?? UiColor.White;
+
         var index = _vertexCount * FloatsPerVertex;
 
         _vertices[index] = position.X;
         _vertices[index + 1] = position.Y;
         _vertices[index + 2] = uv.X;
         _vertices[index + 3] = uv.Y;
+
+        _vertices[index + 4] = color.R / 255.0f;
+        _vertices[index + 5] = color.G / 255.0f;
+        _vertices[index + 6] = color.B / 255.0f;
+        _vertices[index + 7] = color.A / 255.0f;
 
         _vertexCount++;
     }
@@ -550,9 +562,9 @@ internal sealed class WebGLTextureRenderer : IDisposable
 
     layout(location = 0) in vec2 aPosition;
     layout(location = 1) in vec2 aTexCoord;
-
+    layout(location = 2) in vec4 aTint;
     uniform vec2 uResolution;
-
+    out vec4 vTint;
     out vec2 vTexCoord;
 
     void main()
@@ -571,6 +583,7 @@ internal sealed class WebGLTextureRenderer : IDisposable
             1.0);
 
         vTexCoord = aTexCoord;
+        vTint = aTint;
     }
     """;
 
@@ -578,7 +591,7 @@ internal sealed class WebGLTextureRenderer : IDisposable
     #version 300 es
 
     precision highp float;
-
+    in vec4 vTint;
     in vec2 vTexCoord;
 
     uniform sampler2D uTexture;
@@ -589,7 +602,7 @@ internal sealed class WebGLTextureRenderer : IDisposable
     {
         FragColor = texture(
             uTexture,
-            vTexCoord);
+            vTexCoord) * vTint;
     }
     """;
 }

@@ -284,7 +284,8 @@ public sealed class UiRenderContext
         TextureHandle texture,
         UiRect rect,
         Rectangle uv,
-        int layer = 0)
+        int layer = 0,
+        UiColor? tint = null)
     {
         if (!texture.IsValid ||
             rect.Width <= 0.0f ||
@@ -310,6 +311,8 @@ public sealed class UiRenderContext
                 uv,
                 1000 + LayerOffset + layer,
                 CurrentClip,
-                CurrentRotationDegrees, CurrentClipRegion));
+                CurrentRotationDegrees,
+                CurrentClipRegion,
+                tint));
     }
 }

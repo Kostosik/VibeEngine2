@@ -54,7 +54,7 @@ public sealed class EditorApplication :
     private readonly RebuildEngineCommand? _rebuildEngineCommand;
     private readonly EditorDocumentCloseWorkflow _documentCloseWorkflow;
     public event Action? ApplicationCloseRequested;
-
+    private readonly ITextureResourceManager? _editorIconTextures;
     private readonly EditorErrorDialog _errorDialog;
 
     public EditorApplication(
@@ -70,7 +70,8 @@ public sealed class EditorApplication :
         ITextureManager? filePreviewTextureManager = null,
         IClipboardService? clipboard = null,
         EditorUiDocument? uiDocument = null,
-        string? uiAssetPath = null, EditorIcons? icons = null)
+        string? uiAssetPath = null, EditorIcons? icons = null,
+        ITextureResourceManager? editorIconTextures = null)
     {
 
         ArgumentNullException.ThrowIfNull(editor);
@@ -92,7 +93,7 @@ public sealed class EditorApplication :
             ArgumentException.ThrowIfNullOrWhiteSpace(
                 uiAssetPath);
         }
-
+        _editorIconTextures = editorIconTextures;
         Editor = editor;
         Ui = ui;
         Input = input;
@@ -614,6 +615,7 @@ public sealed class EditorApplication :
         MainShell.SaveRequested -=
             SaveActiveDocument;
         AssetPreviewTextures.Dispose();
+        _editorIconTextures?.Dispose();
     }
 
     private void RequestOpenProjectInIde()

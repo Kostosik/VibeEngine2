@@ -47,7 +47,7 @@ public sealed class UiButton : UiWidget
 
     public string Text { get; set; }
     public TextureHandle Icon { get; set; }
-
+    public UiColor IconTint { get; set; } = UiColor.White;
     public Vector2 IconSize { get; set; } =
         new(16.0f, 16.0f);
 
@@ -260,7 +260,8 @@ public sealed class UiButton : UiWidget
                     0.0f,
                     1.0f,
                     1.0f),
-                layer: 1);
+                layer: 1,
+                tint: IconTint);
         }
 
         context.DrawText(

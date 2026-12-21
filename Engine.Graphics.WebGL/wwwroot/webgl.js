@@ -1544,7 +1544,7 @@ export function configureTextureVertexArray(
             "Texture renderer vertex resources are missing.");
     }
 
-    if (strideInBytes !== 16) {
+    if (strideInBytes !== 32) {
         throw new RangeError(
             "Unexpected texture renderer vertex stride.");
     }
@@ -1578,6 +1578,16 @@ export function configureTextureVertexArray(
             false,
             strideInBytes,
             8);
+
+        // aTint: vec4, offset 16.
+        gl.enableVertexAttribArray(2);
+        gl.vertexAttribPointer(
+            2,
+            4,
+            gl.FLOAT,
+            false,
+            strideInBytes,
+            16);
     }
     finally {
         gl.bindVertexArray(previousVertexArray);

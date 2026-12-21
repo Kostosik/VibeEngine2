@@ -103,8 +103,5 @@ SilkNetDesktopHost.Run(
                     asset => asset.Extension.Equals(
                         ".ui",
                         StringComparison.OrdinalIgnoreCase)));
-
-            loaders.Register(
-                new JsonScriptDefinitionContentLoader());
         }
     });

@@ -71,6 +71,17 @@ public sealed class EditorContext
 
     public void SetActiveGameProject(GameProject? project)
     {
+        SetActiveGameProject(
+            project,
+            Array.Empty<IEditorDocument>());
+    }
+
+    public void SetActiveGameProject(
+        GameProject? project,
+        IReadOnlyCollection<IEditorDocument> approvedDiscards)
+    {
+        ArgumentNullException.ThrowIfNull(approvedDiscards);
+
         if (ReferenceEquals(ActiveGameProject, project))
         {
             return;
@@ -85,7 +96,15 @@ public sealed class EditorContext
             return;
         }
 
-        Session.CloseAll();
+        foreach (var document in Session.AllDocuments)
+        {
+            if (document.IsDirty &&
+                !approvedDiscards.Contains(document))
+            {
+                throw new InvalidOperationException(
+                    "Cannot switch projects with unsaved documents.");
+            }
+        }
 
         var assetRootPath =
             project?.AssetsDirectoryPath
@@ -96,6 +115,8 @@ public sealed class EditorContext
         {
             AssetBrowser.SetRootPath(assetRootPath);
         }
+
+        Session.CloseAll(approvedDiscards);
 
         ActiveGameProject = project;
 

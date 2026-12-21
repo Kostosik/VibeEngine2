@@ -64,7 +64,8 @@ public sealed class EditorApplication :
     private readonly EditorDocumentCloseDialog
     _documentCloseDialog;
 
-    private Action? _pendingCloseOperation;
+    private Action<IReadOnlyCollection<IEditorDocument>>?
+    _pendingCloseOperation;
 
     private readonly HashSet<IEditorDocument>
         _pendingCloseDocuments = new();
@@ -380,11 +381,13 @@ SaveAllDocuments;
     {
         RequestCloseDocuments(
             Editor.Session.AllDocuments,
-            () => CreateProjectCore(request));
+            approvedDiscards =>
+                CreateProjectCore(request, approvedDiscards));
     }
 
     private void CreateProjectCore(
-        ProjectCreationRequest request)
+        ProjectCreationRequest request,
+        IReadOnlyCollection<IEditorDocument> approvedDiscards)
     {
         try
         {
@@ -397,7 +400,7 @@ SaveAllDocuments;
 
             var project = GameProject.Open(manifestPath);
 
-            ActivateGameProject(project);
+            ActivateGameProject(project, approvedDiscards);
 
             _debugConsole?.WriteLine(
                 $"Game project created and activated: {project.Name}");
@@ -819,9 +822,13 @@ SaveAllDocuments;
         Editor.ActiveGameProjectChanged -=
     OnActiveGameProjectChanged;
 
+        foreach (var document in _subscribedDocuments.ToArray())
+        {
+            UnsubscribeAnyDocument(document);
+        }
 
         Editor.Session.AnyDocumentClosed -=
-    UnsubscribeAnyDocument;
+            UnsubscribeAnyDocument;
 
         MainShell.NewProjectRequested -=
     RequestNewProject;
@@ -852,12 +859,6 @@ SaveAllDocuments;
 
         Editor.Workspace.Changed -=
             MarkUiDirty;
-
-        if (UiDocument is not null)
-        {
-            UiDocument.Changed -=
-                MarkUiDirty;
-        }
 
         _errorDialog.Close();
 
@@ -1444,14 +1445,22 @@ SaveAllDocuments;
 
         RequestCloseDocuments(
             Editor.Session.AllDocuments,
-            () => ApplicationCloseRequested?.Invoke());
+            approvedDiscards =>
+            {
+                foreach (var document in approvedDiscards)
+                {
+                    Editor.Session.Discard(document);
+                }
+
+                ApplicationCloseRequested?.Invoke();
+            });
 
         return false;
     }
 
     private bool RequestCloseDocuments(
-    IEnumerable<IEditorDocument> documents,
-    Action operation)
+        IEnumerable<IEditorDocument> documents,
+        Action<IReadOnlyCollection<IEditorDocument>> operation)
     {
         if (_pendingCloseOperation is not null)
         {
@@ -1497,17 +1506,12 @@ SaveAllDocuments;
 
         var operation = _pendingCloseOperation;
 
-        var discardedDocuments =
+        var approvedDiscards =
             _pendingDiscardDocuments.ToArray();
 
         ResetCloseOperation();
 
-        foreach (var document in discardedDocuments)
-        {
-            Editor.Session.Discard(document);
-        }
-
-        operation();
+        operation(approvedDiscards);
 
         MarkUiDirty();
     }
@@ -1666,7 +1670,17 @@ SaveAllDocuments;
 
         RequestCloseDocuments(
             new[] { document },
-            () => Editor.Session.Close(document));
+            approvedDiscards =>
+            {
+                if (approvedDiscards.Contains(document))
+                {
+                    Editor.Session.Discard(document);
+                }
+                else
+                {
+                    Editor.Session.Close(document);
+                }
+            });
     }
 
 
@@ -1722,9 +1736,11 @@ SaveAllDocuments;
 
             RequestCloseDocuments(
                 Editor.Session.AllDocuments,
-                () =>
+                approvedDiscards =>
                 {
-                    ActivateGameProject(project);
+                    ActivateGameProject(
+                        project,
+                        approvedDiscards);
 
                     _debugConsole?.WriteLine(
                         $"Game project opened: {project.Name}");
@@ -1740,12 +1756,17 @@ SaveAllDocuments;
         }
     }
 
-    private void ActivateGameProject(GameProject project)
+    private void ActivateGameProject(
+        GameProject project,
+        IReadOnlyCollection<IEditorDocument>? approvedDiscards = null)
     {
         Directory.CreateDirectory(
             project.AssetsDirectoryPath);
 
-        Editor.SetActiveGameProject(project);
+        Editor.SetActiveGameProject(
+            project,
+            approvedDiscards
+                ?? Array.Empty<IEditorDocument>());
     }
 
     private void DrainEngineRebuildEvents()

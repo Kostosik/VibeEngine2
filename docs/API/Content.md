@@ -24,7 +24,7 @@
 
 ## 2. AssetPath
 
-`AssetPath` — readonly value type из `Engine.Core.Assets`. Он нормализует разделители каталогов в `/` и удаляет разделители по краям строки.
+`AssetPath` — readonly value type из `Engine.Core.Assets`. Общий контракт и правила нормализации описаны в [Core API — AssetPath](Core.md#71-assetpath).
 
 ~~~csharp
 using Engine.Core.Assets;
@@ -37,7 +37,7 @@ string normalized = path.Value;
 
 Путь задаётся относительно корня источника ассетов. Не привязывай игровой код к абсолютным путям рабочей станции или каталогу, из которого случайно запущен процесс.
 
-`AssetPath` нормализует разделители и края строки, но не разрешает путь через файловую систему и не проверяет наличие файла. Проверка доступности выполняется каталогом и источником ассетов.
+`AssetPath` не разрешает путь через файловую систему и не проверяет наличие файла. Проверка доступности выполняется каталогом и источником ассетов.
 
 ## 3. Источник байтов и каталог
 
@@ -53,7 +53,7 @@ ReadOnlyMemory<byte> bytes =
         new AssetPath("Data/config.json"));
 ~~~
 
-Стандартный desktop-host использует `FileAssetSource`. Корневой каталог задаётся через `DesktopGameHostOptions.AssetsDirectory`; по умолчанию используется каталог `Assets` рядом с приложением. Источник ограничивает файловое чтение своим корневым каталогом.
+Стандартный desktop-host использует `FileAssetSource`. Корневой каталог задаётся через `DesktopGameHostOptions.AssetsDirectory`; по умолчанию используется каталог `Assets` рядом с приложением. Источник ограничивает файловое чтение своим корневым каталогом. Общие синхронный и асинхронный контракты источников, а также ограничения безопасности `FileAssetSource` описаны в [Core API — источники данных](Core.md#72-источники-данных).
 
 ### IContentCatalog и ContentAsset
 
@@ -182,6 +182,8 @@ context.Content.Unload<TextureData>(path);
 Стандартный host также регистрирует JSON loaders для particle effects, TileSet и Tilemap. `JsonScriptDefinitionContentLoader` не входит в стандартный набор и добавляется приложением через `DesktopGameHostOptions.ConfigureContentLoaders`; пример регистрации и дальнейшего подключения ScriptDefinition к ScriptRegistry приведён в [Engine.Scripting API](Scripting.md).
 
 ## 5. Кэширование и владение
+
+В отличие от низкоуровневого [ResourceManager<TResource>](Core.md#73-resourcemanager), `ContentManager` управляет типизированным кэшем и ссылками на ресурсы и их зависимости.
 
 Ключ записи кэша включает **тип ресурса и AssetPath**. Один файл может существовать в кэше одновременно как разные типы, если для каждого типа зарегистрирован подходящий loader.
 

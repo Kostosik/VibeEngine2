@@ -151,13 +151,17 @@ Godot — ориентир по функциональности (тела, coll
 
 ### PHYS-06 — Physics/Tilemap Collision Integration
 
-Это конкретизация направления [ROADMAP_SYSTEMS, этап 2](ROADMAP_SYSTEMS.md#5-этап-2-2d-physics-и-tilemap-collision), не вторая независимая реализация.
+Единственный владелец реализации Tilemap/grid collision bridge — PHYS-06. [ROADMAP_SYSTEMS, этап 2](ROADMAP_SYSTEMS.md#5-этап-2-2d-physics-и-tilemap-collision) сохраняет направление и ссылку на эту задачу.
 
-- Определить mapping collision layers/shape/material для tile data, генерацию static geometry, стратегию слияния соседних совместимых форм при доказанной пользе, локальное обновление изменившихся областей.
-- Зафиксировать связь между tile source и сгенерированными collider entities, ownership, unload/cleanup. Не вводить правила разрушаемости, взрывов и игрового мира в Physics.
-- Editor preview и chunk integration выполнять отдельно по согласованию с соответствующими направлениями.
+- Определить независимый от игры контракт collision source: tile IDs/layers, collision shape, layer/mask и material.
+- Реализовать генерацию static collision geometry; оценить объединение соседних совместимых клеток/контуров при доказанной пользе, избегая отдельного PhysicsBody/Collider на каждый tile без необходимости.
+- Обновлять геометрию локально при изменении tile data, без полной пересборки карты при каждой правке.
+- Зафиксировать связь tile source и сгенерированных collider entities, lifecycle, ownership, unload/cleanup; не смешивать их с сущностями Game.
+- Проверить взаимодействие с Transform hierarchy, PhysicsSystem2D, collision layers/masks, triggers и spatial index.
+- Editor preview/diagnostics и chunk integration выполнять отдельно по согласованию с соответствующими направлениями; не превращать Editor в игровой runtime.
+- Проверить статическую карту, частично разрушаемую карту и частые tile updates. Правила разрушения, урона, взрывов и добычи блоков остаются в Game.
 
-**Критерий:** статическая карта и локальные изменения корректно отражаются в симуляции/запросах, удаление карты освобождает коллайдеры. Проверки headless не требуют tilemap rendering.
+**Критерий:** игра может подключить общий Tilemap/grid collision bridge; статическая карта и локальные изменения корректно отражаются в симуляции/запросах, удаление карты освобождает коллайдеры. Engine отвечает только за перевод collision source в физические shapes и их lifecycle. Проверки headless не требуют tilemap rendering.
 
 ### PHYS-07 — Physics 3D Narrow Phase & Geometry
 

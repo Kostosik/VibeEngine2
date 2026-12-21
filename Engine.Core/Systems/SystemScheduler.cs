@@ -11,6 +11,8 @@ public sealed class SystemScheduler : IDisposable
 
     private SystemExecutionPlan<IUpdateSystem>? _updatePlan;
     private int _isExecuting;
+    private int _startedSystemCount;
+    private int _completedSystemCount;
     private SystemExecutionPlan<IFixedUpdateSystem>? _fixedUpdatePlan;
 
     private readonly record struct DispatchState<TContext>(
@@ -40,7 +42,13 @@ public sealed class SystemScheduler : IDisposable
 
     public bool IsBuilt =>
         _built;
+    public SystemExecutionStatistics?
+    LastUpdateStatistics
+    { get; private set; }
 
+    public SystemExecutionStatistics?
+        LastFixedUpdateStatistics
+    { get; private set; }
     /// <summary>
     /// Raised before a system starts execution.
     /// </summary>
@@ -83,9 +91,7 @@ public sealed class SystemScheduler : IDisposable
         var systemType =
             system.GetType();
 
-        if (_registrations.Any(
-                registration =>
-                    registration.SystemType == systemType))
+        if (_registrationsByType.ContainsKey(systemType))
         {
             throw new InvalidOperationException(
                 $"System '{systemType.Name}' is already registered.");
@@ -160,12 +166,32 @@ public sealed class SystemScheduler : IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             EnsureBuilt();
 
-            _updatePlan!.Execute(
-                _executionStrategy,
-                new DispatchState<SystemContext>(
-                    this,
-                    context),
-                s_updateDispatcher);
+            _startedSystemCount = 0;
+            _completedSystemCount = 0;
+
+            var successful = false;
+
+            try
+            {
+                _updatePlan!.Execute(
+                    _executionStrategy,
+                    new DispatchState<SystemContext>(
+                        this,
+                        context),
+                    s_updateDispatcher);
+
+                successful = true;
+            }
+            finally
+            {
+                LastUpdateStatistics =
+                    new SystemExecutionStatistics(
+                        SystemPhase.Update,
+                        _updatePlan!.SystemCount,
+                        _startedSystemCount,
+                        _completedSystemCount,
+                        successful);
+            }
         }
         finally
         {
@@ -183,12 +209,32 @@ public sealed class SystemScheduler : IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             EnsureBuilt();
 
-            _fixedUpdatePlan!.Execute(
-                _executionStrategy,
-                new DispatchState<FixedSystemContext>(
-                    this,
-                    context),
-                s_fixedUpdateDispatcher);
+            _startedSystemCount = 0;
+            _completedSystemCount = 0;
+
+            var successful = false;
+
+            try
+            {
+                _fixedUpdatePlan!.Execute(
+                    _executionStrategy,
+                    new DispatchState<FixedSystemContext>(
+                        this,
+                        context),
+                    s_fixedUpdateDispatcher);
+
+                successful = true;
+            }
+            finally
+            {
+                LastFixedUpdateStatistics =
+                    new SystemExecutionStatistics(
+                        SystemPhase.FixedUpdate,
+                        _fixedUpdatePlan!.SystemCount,
+                        _startedSystemCount,
+                        _completedSystemCount,
+                        successful);
+            }
         }
         finally
         {
@@ -197,8 +243,8 @@ public sealed class SystemScheduler : IDisposable
     }
 
     private void ExecuteUpdateSystem(
-    IUpdateSystem system,
-    SystemContext context)
+        IUpdateSystem system,
+        SystemContext context)
     {
         var registration =
             GetRegistration(system);
@@ -209,7 +255,13 @@ public sealed class SystemScheduler : IDisposable
 
         try
         {
+            Interlocked.Increment(
+                ref _startedSystemCount);
+
             system.Update(context);
+
+            Interlocked.Increment(
+                ref _completedSystemCount);
         }
         catch
         {
@@ -225,8 +277,8 @@ public sealed class SystemScheduler : IDisposable
     }
 
     private void ExecuteFixedUpdateSystem(
-    IFixedUpdateSystem system,
-    FixedSystemContext context)
+        IFixedUpdateSystem system,
+        FixedSystemContext context)
     {
         var registration =
             GetRegistration(system);
@@ -237,7 +289,13 @@ public sealed class SystemScheduler : IDisposable
 
         try
         {
+            Interlocked.Increment(
+                ref _startedSystemCount);
+
             system.FixedUpdate(context);
+
+            Interlocked.Increment(
+                ref _completedSystemCount);
         }
         catch
         {
@@ -319,35 +377,27 @@ public sealed class SystemScheduler : IDisposable
 
     private void ValidateDependencies()
     {
-        var registrations =
-            _registrations.ToDictionary(
-                registration =>
-                    registration.SystemType);
-
         foreach (var registration in _registrations)
         {
             foreach (var dependency in registration.AfterTypes)
             {
                 ValidateDependency(
                     registration,
-                    dependency,
-                    registrations);
+                    dependency);
             }
 
             foreach (var dependency in registration.BeforeTypes)
             {
                 ValidateDependency(
                     registration,
-                    dependency,
-                    registrations);
+                    dependency);
             }
         }
     }
 
-    private static void ValidateDependency(
-        SystemRegistration registration,
-        Type dependency,
-        Dictionary<Type, SystemRegistration> registrations)
+    private void ValidateDependency(
+    SystemRegistration registration,
+    Type dependency)
     {
         if (registration.SystemType == dependency)
         {
@@ -355,7 +405,8 @@ public sealed class SystemScheduler : IDisposable
                 $"System '{registration.SystemType.Name}' " +
                 "cannot depend on itself.");
         }
-        if (!registrations.TryGetValue(
+
+        if (!_registrationsByType.TryGetValue(
                 dependency,
                 out var dependencyRegistration))
         {

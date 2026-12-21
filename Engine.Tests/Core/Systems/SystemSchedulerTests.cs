@@ -862,6 +862,167 @@ public sealed class SystemSchedulerTests
     }
 
     [Fact]
+    public void ExecutionStatisticsAreReplacedAfterEachPass()
+    {
+        using var scheduler = new SystemScheduler();
+
+        var system = new ExceptionProbeSystem();
+
+        scheduler.Add(
+            system,
+            SystemPhase.Update);
+
+        scheduler.Build();
+
+        system.Failure =
+            new InvalidOperationException();
+
+        Assert.Throws<InvalidOperationException>(
+            () => scheduler.Update(default!));
+
+        system.Failure = null;
+
+        scheduler.Update(default!);
+
+        Assert.Equal(
+            new SystemExecutionStatistics(
+                SystemPhase.Update,
+                1, 1, 1, true),
+            scheduler.LastUpdateStatistics!.Value);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0)]
+    [InlineData(1, 1, 0)]
+    [InlineData(2, 1, 1)]
+    public void ExecutionStatisticsReportFailure(
+    int failureStage,
+    int expectedStarted,
+    int expectedCompleted)
+    {
+        using var scheduler = new SystemScheduler();
+
+        var system = new ExceptionProbeSystem();
+
+        var failure =
+            new InvalidOperationException("Execution failed.");
+
+        scheduler.Add(
+            system,
+            SystemPhase.Update);
+
+        scheduler.Build();
+
+        switch (failureStage)
+        {
+            case 0:
+                scheduler.SystemExecuting +=
+                    _ => throw failure;
+                break;
+
+            case 1:
+                system.Failure = failure;
+                break;
+
+            case 2:
+                scheduler.SystemExecuted +=
+                    _ => throw failure;
+                break;
+        }
+
+        var actual =
+            Assert.Throws<InvalidOperationException>(
+                () => scheduler.Update(default!));
+
+        Assert.Same(failure, actual);
+
+        Assert.Equal(
+            new SystemExecutionStatistics(
+                SystemPhase.Update,
+                1,
+                expectedStarted,
+                expectedCompleted,
+                false),
+            scheduler.LastUpdateStatistics!.Value);
+    }
+
+    [Fact]
+    public void ExecutionStatisticsAreTrackedPerPhase()
+    {
+        using var scheduler = new SystemScheduler();
+
+        scheduler.Add(
+            new ExecutionGuardUpdateSystem(),
+            SystemPhase.Update);
+
+        scheduler.Add(
+            new ExecutionGuardFixedSystem(),
+            SystemPhase.FixedUpdate);
+
+        scheduler.Build();
+
+        Assert.Null(scheduler.LastUpdateStatistics);
+        Assert.Null(scheduler.LastFixedUpdateStatistics);
+
+        scheduler.Update(default!);
+
+        Assert.Equal(
+            new SystemExecutionStatistics(
+                SystemPhase.Update,
+                1, 1, 1, true),
+            scheduler.LastUpdateStatistics!.Value);
+
+        Assert.Null(scheduler.LastFixedUpdateStatistics);
+
+        scheduler.FixedUpdate(default!);
+
+        Assert.Equal(
+            new SystemExecutionStatistics(
+                SystemPhase.FixedUpdate,
+                1, 1, 1, true),
+            scheduler.LastFixedUpdateStatistics!.Value);
+
+        Assert.Equal(
+            new SystemExecutionStatistics(
+                SystemPhase.Update,
+                1, 1, 1, true),
+            scheduler.LastUpdateStatistics!.Value);
+    }
+
+    [Fact]
+    public void SequentialExecutionDoesNotAllocate()
+    {
+        using var scheduler = new SystemScheduler();
+
+        var system = new ExceptionProbeSystem();
+
+        scheduler.Add(
+            system,
+            SystemPhase.Update);
+
+        scheduler.Build();
+
+        for (var i = 0; i < 1000; i++)
+        {
+            scheduler.Update(default!);
+        }
+
+        var before =
+            GC.GetAllocatedBytesForCurrentThread();
+
+        for (var i = 0; i < 1000; i++)
+        {
+            scheduler.Update(default!);
+        }
+
+        var allocated =
+            GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(2000, system.ExecutionCount);
+        Assert.Equal(0L, allocated);
+    }
+
+    [Fact]
     public void ExecutionStrategyCannotModifyPlan()
     {
         using var scheduler =

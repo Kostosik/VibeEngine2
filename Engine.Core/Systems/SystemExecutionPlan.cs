@@ -14,12 +14,17 @@ internal sealed class SystemExecutionPlan<TSystem>
 {
     private readonly IReadOnlyList<IReadOnlyList<TSystem>> _batches;
 
-
+    public int SystemCount { get; }
 
     private SystemExecutionPlan(
         IReadOnlyList<IReadOnlyList<TSystem>> batches)
     {
         _batches = batches;
+
+        foreach (var batch in batches)
+        {
+            SystemCount += batch.Count;
+        }
     }
 
     public static SystemExecutionPlan<TSystem> Build(

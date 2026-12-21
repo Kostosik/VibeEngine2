@@ -121,35 +121,30 @@ Data-oriented подход применяется там, где он дейст
 
 # 3. Архитектурные слои
 
-Основная структура движка:
+Основная структура движка (логические группы, не граф ProjectReference):
 
 ```text
-Engine.Core
-    ↓
-Engine.ECS
-Engine.Simulations
-Engine.Transform
-Engine.Physics
-Engine.World
-Engine.Content
-Engine.Serialization
-Engine.Input
-Engine.Audio
-Engine.Graphics
-Engine.Camera
-Engine.UI
-Engine.Networking
-Engine.Tooling
-Engine.Editor
-    ↓
-Concrete Backends / Applications
-    ↓
 Game / Sandbox / Editor.Sandbox
+    Runtime / Hosting / Editor / Tooling
+    Специализированные механизмы:
+        AI, Navigation, Animation, Particles
+        Physics, World, Networking, Replication
+        Graphics, Graphics2D, Graphics3D, Camera
+        Audio, Input, UI, Content, Serialization
+    Общие механизмы:
+        ECS, Simulation, Transform, Jobs, Memory, Core
+    Платформенные реализации и backends
 ```
 
-Это логическая схема, а не требование, чтобы каждый проект напрямую зависел от каждого другого.
+Это логическая схема, а не требование, чтобы каждый проект напрямую зависел от каждого другого. Зависимости специализированных механизмов направлены к необходимым общим контрактам; фундаментальные механизмы не должны зависеть от игровой семантики. Полный перечень проектов и их прямые зависимости описаны в [PROJECT_INDEX](PROJECT_INDEX.md).
 
-Главный принцип — зависимости должны идти от более фундаментальных механизмов к более специализированным слоям.
+### Дополнительные специализированные механизмы
+
+- **AI** — принятие решений, поведение, восприятие и память агентов. Игровые действия определяет игра; готовой автоматической интеграции с Navigation и Physics нет. [AI API](API/AI.md), [практическое руководство](guides/AI.md).
+- **Navigation** — навигационные карты и поиск пути. Построение карты из игрового мира и движение по маршруту остаются ответственностью игры. [Navigation API](API/Navigation.md).
+- **Animation** — данные клипов, воспроизведение и применение значений через bindings; не определяет конкретное представление объекта. [Animation API](API/Animation.md).
+- **Particles** — модель и симуляция частиц, отдельно от Runtime-интеграции и графического представления. [Particles API](API/Particles.md).
+- **Graphics3D** — специализированные 3D-графические механизмы. Наличие отдельных механизмов не означает готовый полный 3D workflow. [Графическая архитектура](architecture/GRAPHICS.md).
 
 ---
 
@@ -865,39 +860,34 @@ Economy
 Упрощённая модель VibeEngine2:
 
 ```text
-                    ┌─────────────────────┐
-                    │        Game         │
-                    │  game meaning/state │
-                    └──────────┬──────────┘
-                               │
-                         uses engine
-                               │
-        ┌──────────────────────┼──────────────────────┐
-        │                      │                      │
-        ▼                      ▼                      ▼
-      Runtime               Tooling                Editor
-        │                      │                      │
-        ├── ECS                ├── Validation         ├── Editor UI
-        ├── Simulation         ├── Debugging          └── Editor tools
-        ├── Transform          ├── Profiling
-        ├── Physics            └── Inspection
-        ├── Networking
-        ├── Graphics
-        ├── Camera
-        ├── Audio
-        ├── Input
-        ├── UI
-        ├── Content
-        ├── Serialization
-        └── World
-                │
-                ▼
-         Backend implementations
-                │
-        ┌───────┴────────┐
-        ▼                ▼
-      OpenGL            OpenAL
+Game (правила, состояние, композиция игровых систем)
+    |
+    +-- Runtime (композиция engine systems)
+    |     +-- ECS / Simulation / Transform / World
+    |     +-- Physics / AI / Navigation
+    |     +-- Networking / Replication
+    |     +-- Animation / Particles
+    |     +-- Graphics / Camera / Audio / Input / UI
+    |     +-- Content / Serialization
+    |
+    +-- Tooling (Validation / Debugging / Profiling / Inspection)
+    +-- Editor (Authoring / Editor UI / Tools)
+
+Hosting (запуск приложения, платформенные сервисы)
+    +-- Desktop
+    +-- Browser
+    +-- Dedicated Server (headless)
+
+Backend implementations (реализации общих контрактов)
+    +-- Graphics: OpenGL / WebGL
+    +-- Audio: OpenAL
 ```
+
+Схема показывает логические области и точки композиции, а не обязательный набор систем каждого Runtime, порядок запуска или прямые зависимости проектов. В частности, AI и Navigation могут подключаться игрой отдельно.
+
+Runtime собирает общие механизмы и управляет их жизненным циклом; Hosting связывает приложение с окружением запуска. Dedicated Server Host не требует клиентских устройств и сам по себе не реализует сетевой протокол или репликацию. Listen Server — способ композиции серверной роли внутри игрового приложения, а не отдельная модель authority.
+
+См. [Runtime API](API/Runtime.md), [Desktop Hosting](API/Hosting-Desktop.md), [Server Hosting](API/Hosting-Server.md), [Browser roadmap](roadmaps/WEB.md). Готовность отдельных платформенных сценариев и ограничения следует проверять по [SUPPORT_MATRIX](SUPPORT_MATRIX.md).
 
 ---
 

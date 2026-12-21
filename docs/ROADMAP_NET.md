@@ -404,6 +404,8 @@ Reconnect tokens, lobby, PlayerId, match snapshot DTO и правила disconne
 
 10.6. После измерений рассмотреть приоритетные оптимизации: delta replication, compression, interest management, bandwidth budgets и более эффективное snapshot scheduling.
 
+**Граница Interest Management:** этап 7 владеет общим authoritative replication lifecycle и выбором получателей (для MVP допустима общая видимость). Этап 10 владеет расширенным per-client interest management после подтверждения baseline и измерений. При согласовании реализации определить per-client sets, enter/leave, Spawn/Update/Despawn, глобальную релевантность, серверную авторизацию и bandwidth budgets. Выход из interest не уничтожает authoritative entity. Проверить reconnect, смену видимости и отсутствие доставки неразрешённого состояния. World предоставляет пространственных кандидатов через [WORLD-07](ROADMAP_WORLD.md#world-07--network-interest-management); Game определяет источники интереса и игровую политику релевантности в пределах серверной авторизации. Не переносить сетевую политику в World и не дублировать пространственный индекс в Replication.
+
 10.7. После работающего baseline отдельно оценивать client-side prediction/reconciliation, rollback netcode и P2P. Не включать их в обязательный server-authoritative MVP.
 
 **Критерий завершения:** известны измеренные пределы выбранной конфигурации, есть диагностические средства и документированная политика отказов/перегрузки.

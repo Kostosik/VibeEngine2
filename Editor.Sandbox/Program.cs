@@ -400,23 +400,6 @@ application.ApplicationCloseRequested += () =>
     window.Close();
 };
 
-application.NewDocumentRequested +=
-    () =>
-    {
-        var newEcsWorld =
-            new Engine.ECS.World();
-
-        var newWorld =
-            new World(
-                new ChunkSize(
-                    32,
-                    32),
-                newEcsWorld);
-
-        application.OpenDocument(
-            newWorld);
-    };
-
 var toolsMenu = new UiContextMenu(ui.Overlays);
 
 toolsMenu.AddItem(

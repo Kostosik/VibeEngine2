@@ -30,6 +30,13 @@ internal sealed class EditorDocumentSaveService
             EditorDocument;
     }
 
+    public bool CanSaveAs(IEditorDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+
+        return document is EditorUiDocument or EditorDocument;
+    }
+
     public bool TrySave(IEditorDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -53,7 +60,46 @@ internal sealed class EditorDocumentSaveService
         }
     }
 
-    public bool TrySaveUiDocument(
+    public bool TrySaveAs(IEditorDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+
+        var initialDirectory = document.FilePath is string filePath
+            ? Path.GetDirectoryName(Path.GetFullPath(filePath))
+            : null;
+
+        switch (document)
+        {
+            case EditorUiDocument uiDocument:
+                {
+                    var path = _fileDialogs.ShowSaveUiFile(initialDirectory);
+
+                    return path is not null &&
+                           TrySaveUiDocument(uiDocument, path);
+                }
+
+            case EditorDocument worldDocument:
+                {
+                    var files = _documentFiles
+                        ?? throw new InvalidOperationException(
+                            "Document file service is not configured.");
+
+                    var path = _fileDialogs.ShowSaveFile(initialDirectory);
+
+                    if (path is null)
+                        return false;
+
+                    files.SaveAs(worldDocument, path);
+                    return true;
+                }
+
+            default:
+                throw new NotSupportedException(
+                    $"Save As is not supported for '{document.DocumentTypeId}'.");
+        }
+    }
+
+    private bool TrySaveUiDocument(
         EditorUiDocument document,
         string? destinationPath = null)
     {

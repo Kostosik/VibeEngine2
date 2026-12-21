@@ -31,56 +31,41 @@ public sealed class EditorApplication :
     public InspectorPropertyEditorRegistry PropertyEditors { get; }
     private readonly ITextInput? _textInput;
     private readonly EditorNewProjectDialog _newProjectDialog;
-    private readonly EditorDocumentSaveService
-    _documentSaveService;
-    private readonly EditorAssetCreationWorkflow
-    _assetCreationWorkflow;
-    private readonly EditorDocumentOpenService
-    _documentOpenService;
+    private readonly EditorDocumentSaveService _documentSaveService;
+    private readonly EditorAssetCreationWorkflow _assetCreationWorkflow;
+    private readonly EditorDocumentOpenService _documentOpenService;
     private readonly IClipboardService? _clipboardService;
     private readonly EditorAssetCreationDialog _assetCreationDialog;
 
-    private readonly HashSet<IEditorDocument>
-    _subscribedDocuments = new();
+    private readonly HashSet<IEditorDocument> _subscribedDocuments = new();
 
     private bool _uiDirty = true;
-    private readonly IEditorDocumentPersistence?
-    _documentPersistence;
+    private readonly IEditorDocumentPersistence? _documentPersistence;
     private readonly IEditorFileDialogService _fileDialogs;
     public EditorUiDocument? UiDocument { get; }
-    private readonly IEditorDocumentFileService?
-    _documentFiles;
+    private readonly IEditorDocumentFileService? _documentFiles;
 
     private readonly ProjectCreationService _projectCreationService = new();
     private readonly GameProjectRunner _gameProjectRunner = new();
-    private readonly GameProjectSessionManager
-    _gameProjectSessionManager = new();
-    private readonly EditorKeyboardShortcutHandler
-    _keyboardShortcutHandler;
-    private readonly GameProjectSessionCommand?
-        _gameProjectSessionCommand;
+    private readonly GameProjectSessionManager _gameProjectSessionManager = new();
+    private readonly EditorKeyboardShortcutHandler _keyboardShortcutHandler;
+    private readonly GameProjectSessionCommand? _gameProjectSessionCommand;
     private readonly DebugConsole? _debugConsole;
     private readonly RebuildEngineCommand? _rebuildEngineCommand;
-    private readonly EditorDocumentCloseDialog
-    _documentCloseDialog;
+    private readonly EditorDocumentCloseDialog _documentCloseDialog;
 
-    private Action<IReadOnlyCollection<IEditorDocument>>?
-    _pendingCloseOperation;
+    private Action<IReadOnlyCollection<IEditorDocument>>? _pendingCloseOperation;
 
-    private readonly HashSet<IEditorDocument>
-        _pendingCloseDocuments = new();
+    private readonly HashSet<IEditorDocument> _pendingCloseDocuments = new();
 
-    private readonly HashSet<IEditorDocument>
-        _pendingDiscardDocuments = new();
+    private readonly HashSet<IEditorDocument> _pendingDiscardDocuments = new();
 
     public event Action? ApplicationCloseRequested;
 
     private IEditorDocument? _pendingCloseDocument;
     private bool _closingDocumentDialogAfterDecision;
 
-    private readonly EditorErrorDialog
-    _errorDialog;
-    public event Action? NewDocumentRequested;
+    private readonly EditorErrorDialog _errorDialog;
     public event Action? OpenDocumentRequested;
     public event Action? SaveDocumentAsRequested;
 
@@ -89,81 +74,23 @@ public sealed class EditorApplication :
         UiSystem ui,
         IInputBackend input,
         ITextureResourceManager assetPreviewTextures,
-        EditorUiDocument? uiDocument,
-        string uiAssetPath,
         IEditorFileDialogService fileDialogs,
         IEditorDocumentPersistence? documentPersistence = null,
         IEditorDocumentFileService? documentFiles = null,
         DebugConsole? debugConsole = null,
-        InspectorPropertyEditorRegistry? propertyEditors = null, ITextureManager? filePreviewTextureManager = null, IClipboardService? clipboard = null)
-        : this(
-            editor,
-            ui,
-            input,
-            assetPreviewTextures,
-            fileDialogs,
-            documentPersistence,
-            documentFiles,
-            debugConsole,
-            propertyEditors,
-            uiDocument,
-            uiAssetPath, filePreviewTextureManager, clipboard)
-    {
-    }
-
-    public EditorApplication(
-        EditorContext editor,
-        UiSystem ui,
-        IInputBackend input,
-        ITextureResourceManager assetPreviewTextures,
-        IEditorFileDialogService fileDialogs,
-        IEditorDocumentPersistence? documentPersistence = null,
-        IEditorDocumentFileService? documentFiles = null,
-        DebugConsole? debugConsole = null,
-        InspectorPropertyEditorRegistry? propertyEditors = null, ITextureManager? filePreviewTextureManager = null, IClipboardService? clipboard = null)
-        : this(
-            editor,
-            ui,
-            input,
-            assetPreviewTextures,
-            fileDialogs,
-            documentPersistence,
-            documentFiles,
-            debugConsole,
-            propertyEditors,
-            null,
-            null, filePreviewTextureManager,clipboard)
-    {
-    }
-
-    private EditorApplication(
-        EditorContext editor,
-        UiSystem ui,
-        IInputBackend input,
-        ITextureResourceManager assetPreviewTextures,
-        IEditorFileDialogService fileDialogs,
-        IEditorDocumentPersistence? documentPersistence,
-        IEditorDocumentFileService? documentFiles,
-        DebugConsole? debugConsole,
-        InspectorPropertyEditorRegistry? propertyEditors,
-        EditorUiDocument? uiDocument,
-        string? uiAssetPath, ITextureManager? filePreviewTextureManager = null, IClipboardService? clipboard = null)
+        InspectorPropertyEditorRegistry? propertyEditors = null,
+        ITextureManager? filePreviewTextureManager = null,
+        IClipboardService? clipboard = null,
+        EditorUiDocument? uiDocument = null,
+        string? uiAssetPath = null)
     {
 
-        ArgumentNullException.ThrowIfNull(
-            editor);
+        ArgumentNullException.ThrowIfNull(editor);
+        ArgumentNullException.ThrowIfNull(ui);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(assetPreviewTextures);
+        ArgumentNullException.ThrowIfNull(fileDialogs);
 
-        ArgumentNullException.ThrowIfNull(
-            ui);
-
-        ArgumentNullException.ThrowIfNull(
-            input);
-
-        ArgumentNullException.ThrowIfNull(
-            assetPreviewTextures);
-
-        ArgumentNullException.ThrowIfNull(
-    fileDialogs);
         _clipboardService = clipboard;
         if (uiDocument is null &&
     uiAssetPath is not null)
@@ -218,15 +145,8 @@ public sealed class EditorApplication :
                 _gameProjectSessionCommand);
         }
 
-        _errorDialog =
-    new EditorErrorDialog(
-        ui.Overlays,
-        ui.Focus);
-
-        _documentCloseDialog =
-    new EditorDocumentCloseDialog(
-        ui.Overlays,
-        ui.Focus);
+        _errorDialog = new EditorErrorDialog(ui.Overlays, ui.Focus);
+        _documentCloseDialog = new EditorDocumentCloseDialog(ui.Overlays, ui.Focus);
 
         _assetCreationDialog =
     new EditorAssetCreationDialog(
@@ -291,19 +211,13 @@ public sealed class EditorApplication :
         _debugConsole);
 
         MainShell.AssetActivated += OnAssetActivated;
-        MainShell.SaveRequested +=
-            SaveActiveDocument;
-        MainShell.SaveAllRequested +=
-SaveAllDocuments;
+        MainShell.SaveRequested += SaveActiveDocument;
+        MainShell.SaveAllRequested += SaveAllDocuments;
         MainShell.AssetCreationRequested += RequestCreateAsset;
 
-        MainShell.NewProjectRequested +=
-            RequestNewProject;
-
-        MainShell.OpenProjectRequested +=
-            RequestOpenProject;
-        MainShell.OpenProjectInIdeRequested +=
-            RequestOpenProjectInIde;
+        MainShell.NewProjectRequested += RequestNewProject;
+        MainShell.OpenProjectRequested += RequestOpenProject;
+        MainShell.OpenProjectInIdeRequested += RequestOpenProjectInIde;
 
         MainShell.PlayRequested += StartGame;
         MainShell.StopRequested += StopGame;
@@ -417,8 +331,6 @@ SaveAllDocuments;
                 exception.Message);
         }
     }
-
-
 
     private void RequestNewProject()
     {
@@ -539,56 +451,40 @@ SaveAllDocuments;
 
     private void SaveActiveDocument()
     {
-        var document =
-            Editor.Session.ActiveEditorDocument;
+        SaveActiveDocumentCore(saveAs: false);
+    }
+
+    private void SaveActiveDocumentCore(bool saveAs)
+    {
+        var document = Editor.Session.ActiveEditorDocument;
 
         if (document is null)
-        {
             return;
-        }
 
-        if (!_documentSaveService.CanSave(document))
+        var canSave = saveAs
+            ? _documentSaveService.CanSaveAs(document)
+            : _documentSaveService.CanSave(document);
+
+        if (!canSave)
         {
             _errorDialog.ShowError(
                 "Saving this document type is not supported.");
-
             return;
         }
 
         try
         {
-            if (!_documentSaveService.TrySave(document))
-            {
+            var saved = saveAs
+                ? _documentSaveService.TrySaveAs(document)
+                : _documentSaveService.TrySave(document);
+
+            if (!saved)
                 return;
-            }
 
-            switch (document)
+            if (!saveAs)
             {
-                case TileSetDocument tileSet:
-                    _debugConsole?.WriteLine(
-                        $"Saved Tile Set: {tileSet.FilePath}");
-                    break;
-                case SpriteAnimationDocument spriteAnimation:
-                    _debugConsole?.WriteLine(
-                        $"Saved sprite animation: {spriteAnimation.FilePath}");
-                    break;
-                case PrefabDocument prefab:
-                    _debugConsole?.WriteLine(
-                        $"Saved Prefab: {prefab.FilePath}");
-                    break;
-                case AnimationClipDocument animationClip:
-                    _debugConsole?.WriteLine(
-                        $"Saved animation clip: {animationClip.FilePath}");
-                    break;
-
-                case ParticleEffectDocument particleEffect:
-                    _debugConsole?.WriteLine(
-                        $"Saved particle effect: {particleEffect.FilePath}");
-                    break;
-                case ScriptDefinitionDocument scriptDefinition:
-                    _debugConsole?.WriteLine(
-                        $"Saved script definition: {scriptDefinition.FilePath}");
-                    break;
+                _debugConsole?.WriteLine(
+                    $"Saved {document.DocumentTypeId}: {document.FilePath}");
             }
 
             MarkUiDirty();
@@ -598,122 +494,6 @@ SaveAllDocuments;
             _errorDialog.ShowError(exception.Message);
         }
     }
-
-    private void SaveSpriteAnimationDocument(
-    SpriteAnimationDocument document)
-    {
-        try
-        {
-            document.Save();
-
-            _debugConsole?.WriteLine(
-                $"Saved sprite animation: {document.FilePath}");
-
-            MarkUiDirty();
-        }
-        catch (Exception exception)
-        {
-            _errorDialog.ShowError(exception.Message);
-        }
-    }
-
-    private void SaveAnimationClipDocument(
-    AnimationClipDocument document)
-    {
-        try
-        {
-            document.Save();
-
-            _debugConsole?.WriteLine(
-                $"Saved animation clip: {document.FilePath}");
-
-            MarkUiDirty();
-        }
-        catch (Exception exception)
-        {
-            _errorDialog.ShowError(exception.Message);
-        }
-    }
-
-    private void SaveUiDocument(
-        EditorUiDocument document)
-    {
-        try
-        {
-            TrySaveUiDocument(document);
-        }
-        catch (Exception exception)
-        {
-            _errorDialog.ShowError(
-                exception.Message);
-        }
-    }
-
-    private void SaveParticleEffectDocument(
-    ParticleEffectDocument document)
-    {
-        try
-        {
-            document.Save();
-
-            _debugConsole?.WriteLine(
-                $"Saved particle effect: {document.FilePath}");
-
-            MarkUiDirty();
-        }
-        catch (Exception exception)
-        {
-            _errorDialog.ShowError(exception.Message);
-        }
-    }
-
-    private void SaveWorldDocument(
-        EditorDocument document)
-    {
-        try
-        {
-            var files =
-                _documentFiles
-                ?? throw new InvalidOperationException(
-                    "Document file service is not configured.");
-
-            if (document.FilePath is null)
-            {
-                SaveWorldDocumentAs(document);
-                return;
-            }
-
-            files.Save(document);
-
-            MarkUiDirty();
-        }
-        catch (Exception exception)
-        {
-            _errorDialog.ShowError(
-                exception.Message);
-        }
-    }
-
-    private void OnActiveDocumentChanged(
-    EditorDocument? document)
-    {
-        MarkUiDirty();
-    }
-
-    private void SaveUiDocument()
-    {
-        var document = ActiveUiDocument;
-
-        if (document is null)
-        {
-            return;
-        }
-
-        TrySaveUiDocument(document);
-    }
-
-    private EditorUiDocument? ActiveUiDocument =>
-    Editor.Session.ActiveEditorDocument as EditorUiDocument;
 
     public EditorContext Editor { get; }
 
@@ -951,33 +731,24 @@ SaveAllDocuments;
     {
         try
         {
-            var documents =
-                Editor.Session.AllDocuments.ToArray();
+            var documents = Editor.Session.AllDocuments.ToArray();
 
             foreach (var document in documents)
             {
                 if (!document.IsDirty)
-                {
                     continue;
-                }
 
                 if (!_documentSaveService.TrySave(document))
-                {
-                    // Save As was cancelled.
-                    MarkUiDirty();
                     return;
-                }
             }
-
-            MarkUiDirty();
         }
         catch (Exception exception)
         {
-            // Some earlier documents may already have been saved.
+            _errorDialog.ShowError(exception.Message);
+        }
+        finally
+        {
             MarkUiDirty();
-
-            _errorDialog.ShowError(
-                exception.Message);
         }
     }
 
@@ -1263,93 +1034,7 @@ SaveAllDocuments;
     private void RequestSaveDocumentAs()
     {
         SaveDocumentAsRequested?.Invoke();
-        switch (Editor.Session.ActiveEditorDocument)
-        {
-            case EditorUiDocument uiDocument:
-                SaveUiDocumentAs(uiDocument);
-                return;
-
-            case EditorDocument worldDocument:
-                SaveWorldDocumentAs(worldDocument);
-                return;
-
-            case null:
-                return;
-
-            default:
-                _errorDialog.ShowError(
-                    "Saving this document type is not supported.");
-                return;
-        }
-    }
-
-    private void SaveUiDocumentAs(
-        EditorUiDocument document)
-    {
-        try
-        {
-            var initialDirectory =
-                document.FilePath is string filePath
-                    ? Path.GetDirectoryName(
-                        Path.GetFullPath(filePath))
-                    : null;
-
-            var path =
-                _fileDialogs.ShowSaveUiFile(
-                    initialDirectory);
-
-            if (path is null)
-            {
-                return;
-            }
-
-            TrySaveUiDocument(
-                document,
-                path);
-        }
-        catch (Exception exception)
-        {
-            _errorDialog.ShowError(
-                exception.Message);
-        }
-    }
-
-    private void SaveWorldDocumentAs(
-        EditorDocument document)
-    {
-        try
-        {
-            var files =
-                _documentFiles
-                ?? throw new InvalidOperationException(
-                    "Document file service is not configured.");
-
-            var initialDirectory =
-                document.FilePath is string filePath
-                    ? Path.GetDirectoryName(
-                        Path.GetFullPath(filePath))
-                    : null;
-
-            var path =
-                _fileDialogs.ShowSaveFile(
-                    initialDirectory);
-
-            if (path is null)
-            {
-                return;
-            }
-
-            files.SaveAs(
-                document,
-                path);
-
-            MarkUiDirty();
-        }
-        catch (Exception exception)
-        {
-            _errorDialog.ShowError(
-                exception.Message);
-        }
+        SaveActiveDocumentCore(saveAs: true);
     }
 
     private void RequestCreateAsset(string? targetDirectory)
@@ -1423,7 +1108,7 @@ SaveAllDocuments;
                 world,
                 filePath);
 
-        SubscribeDocumentForChanges(document);  
+        SubscribeDocumentForChanges(document);
 
         MarkUiDirty();
 
@@ -1689,21 +1374,15 @@ SaveAllDocuments;
         var document = _pendingCloseDocument;
 
         if (document is null)
-        {
             return;
-        }
 
         try
         {
             if (!_documentSaveService.TrySave(document))
-            {
                 return;
-            }
 
             CloseDocumentDialogAfterDecision();
-
             MarkUiDirty();
-
             ContinueCloseOperation();
         }
         catch (Exception exception)
@@ -1944,41 +1623,6 @@ SaveAllDocuments;
         }
     }
 
-    private void RequestNewWorldDocument()
-    {
-        NewDocumentRequested?.Invoke();
-    }
-
-    private void CreateNewUiDocument()
-    {
-        const string baseName = "UI Document";
-
-        var existingNames =
-            Editor.Session.AllDocuments
-                .OfType<EditorUiDocument>()
-                .Select(static document => document.Name)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        var name = baseName;
-
-        for (var suffix = 2;
-             existingNames.Contains(name);
-             suffix++)
-        {
-            name = $"{baseName} {suffix}";
-        }
-
-        var document =
-            new EditorUiDocument(name);
-
-        SubscribeDocumentForChanges(document);
-
-        Editor.Session.Open(document);
-
-        MarkUiDirty();
-    }
-
-
     public void RequestNewDocument()
     {
         RequestCreateAsset(
@@ -1988,22 +1632,5 @@ SaveAllDocuments;
     public void RequestCloseDocument()
     {
         RequestCloseActiveDocument();
-    }
-
-    private bool TrySaveUiDocument(
-        EditorUiDocument document,
-        string? destinationPath = null)
-    {
-        var saved =
-            _documentSaveService.TrySaveUiDocument(
-                document,
-                destinationPath);
-
-        if (saved)
-        {
-            MarkUiDirty();
-        }
-
-        return saved;
     }
 }

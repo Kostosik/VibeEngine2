@@ -91,7 +91,9 @@ P0 — фундамент данного направления; P1 — базо
 
 ### WORLD-07 — Network Interest Management
 
-World предоставляет кандидатов; Replication реализует per-client sets, enter/leave, Spawn/Update/Despawn, глобальную релевантность, серверную политику авторизации и budgets. Выход из interest не уничтожает authoritative entity. Не дублировать ROADMAP_NET этапы 7/10. Критерий: клиенты в разных областях получают только разрешённое релевантное состояние; reconnect и смена видимости корректны.
+Интеграционная задача World и Networking, а не самостоятельная реализация сетевого Interest Management. World предоставляет пространственных кандидатов на основе WORLD-01/02; Game определяет источники интереса и игровую политику релевантности. [ROADMAP_NET, этап 7](ROADMAP_NET.md#этап-7-authoritative-replication) владеет authoritative replication lifecycle, а [этап 10](ROADMAP_NET.md#этап-10-надёжность-производительность-и-расширение) — расширенным per-client interest management после baseline и измерений. Сетевые sets, enter/leave, Spawn/Update/Despawn, глобальная релевантность, серверная авторизация и budgets реализуются только в Networking/Replication. Выход из interest не уничтожает authoritative entity.
+
+Критерий совместной интеграции: клиенты в разных областях получают только разрешённое релевантное состояние; reconnect и смена видимости корректны. World не зависит от peer/session и не определяет сетевую политику.
 
 ### WORLD-08 — Scalability & Diagnostics
 
@@ -103,7 +105,7 @@ World предоставляет кандидатов; Replication реализ�
 
 ## 5. Координация и проверка
 
-- ROADMAP_SYSTEMS этап 5: Tilemap/World bridge; PHYS-06: tile collision lifecycle; WEB-CONTENT: browser asset source и async lifecycle; NET этапы 7/10: authoritative replication и interest. Один владелец реализации каждого механизма.
+- ROADMAP_SYSTEMS этап 5: Tilemap/World bridge; PHYS-06: tile collision lifecycle; WEB-CONTENT: browser asset source и async lifecycle; NET этапы 7/10: authoritative replication и interest; WORLD-07 — интеграция пространственных кандидатов с Replication. Один владелец реализации каждого механизма.
 - Перед началом каждой задачи проверить актуальную master, активные ветки и общие контракты. Ветви независимы, merge последователен и требует отдельного разрешения. Не изменять другие feature-ветки.
 - Использовать существующий Engine.Tests без нового постоянного тестового проекта. Целевой Release build Engine.World/Engine.Worlds.csproj и World-тесты; при изменении lifecycle дополнить ECS, restore/serialization, Runtime и dedicated server проверками по затронутому поведению.
 - Указывать проверенный SHA, команды, результаты, ограничения окружения и статус только после проверки. Не объявлять Browser/Editor или MMO readiness по результату Linux unit tests.

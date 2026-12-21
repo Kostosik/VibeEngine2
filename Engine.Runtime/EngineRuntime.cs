@@ -35,6 +35,7 @@ public sealed class EngineRuntime :
     private bool _disposed;
     private DebugExecutionController? _debugExecution;
     private IFrameTimingGameLoop? _frameTimingGameLoop;
+    private IGameLoopDiagnostics? _gameLoopDiagnostics;
     private RebuildEngineDebugCommand? _rebuildEngineCommand;
     public ValidationService? Validation { get; private set; }
     public DebugVisualizationRenderer? DebugVisualizationRenderer { get; private set; }
@@ -302,7 +303,8 @@ Services.Graphics;
     Profiler?.IsCapturing == true;
 
     public Engine.ECS.World EcsWorld { get; }
-
+    public GameLoopStatistics? LastGameLoopStatistics =>
+    _gameLoopDiagnostics?.LastUpdateStatistics;
     public Engine.Worlds.World World { get; }
 
     public EngineRuntimeServices Services { get; }
@@ -701,6 +703,22 @@ Services.Graphics;
         return Simulation.GetStateHash();
     }
 
+    public void AttachGameLoopDiagnostics(
+    IGameLoopDiagnostics diagnostics)
+    {
+        EnsureNotDisposed();
+
+        ArgumentNullException.ThrowIfNull(diagnostics);
+
+        if (_gameLoopDiagnostics is not null)
+        {
+            throw new InvalidOperationException(
+                "Game loop diagnostics are already attached.");
+        }
+
+        _gameLoopDiagnostics = diagnostics;
+    }
+
     public void AttachGameLoopController(
         IGameLoopController loop)
     {
@@ -855,7 +873,7 @@ Services.Graphics;
         TryCleanup(Simulation.Dispose);
         TryCleanup(World.Dispose);
         TryCleanup(EcsWorld.Dispose);
-
+        _gameLoopDiagnostics = null;
         if (errors.Count > 0)
         {
             throw new AggregateException(

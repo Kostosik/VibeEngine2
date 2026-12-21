@@ -5,7 +5,8 @@ namespace Engine.Core.Application;
 
 public sealed class GameLoop :
     IGameLoopController,
-    IFrameTimingGameLoop
+    IFrameTimingGameLoop,
+    IGameLoopDiagnostics
 {
     public IFrameTimingRecorder? FrameTimingRecorder
     {

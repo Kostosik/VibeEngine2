@@ -1195,6 +1195,53 @@ public sealed class GameLoopTests
     }
 
     [Fact]
+    public void ConstructorAppliesGameLoopOptions()
+    {
+        var options = new GameLoopOptions
+        {
+            MaxFrameDelta = Duration.FromMilliseconds(200),
+            MaxFixedStepsPerFrame = 3,
+            OverloadPolicy =
+                SimulationOverloadPolicy.PreserveBacklog
+        };
+
+        var loop = new GameLoop(
+            new TestApplication(),
+            new SimulationRate(20),
+            options);
+
+        Assert.Equal(
+            options.MaxFrameDelta,
+            loop.MaxFrameDelta);
+
+        Assert.Equal(
+            options.MaxFixedStepsPerFrame,
+            loop.MaxFixedStepsPerFrame);
+
+        Assert.Equal(
+            options.OverloadPolicy,
+            loop.OverloadPolicy);
+    }
+
+    [Fact]
+    public void DefaultOptionsPreserveExistingBehavior()
+    {
+        var loop = new GameLoop(
+            new TestApplication(),
+            new SimulationRate(20));
+
+        Assert.Equal(
+            Duration.FromMilliseconds(250),
+            loop.MaxFrameDelta);
+
+        Assert.Equal(8, loop.MaxFixedStepsPerFrame);
+
+        Assert.Equal(
+            SimulationOverloadPolicy.DropBacklog,
+            loop.OverloadPolicy);
+    }
+
+    [Fact]
     public void FailedUpdatePreservesLastSuccessfulStatistics()
     {
         var application = new CallbackApplication();

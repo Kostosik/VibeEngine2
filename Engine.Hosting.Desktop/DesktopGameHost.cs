@@ -135,7 +135,7 @@ public static class DesktopGameHost
             hostedApplication,
             runtime.SimulationRate,
             runtime.GameLoopOptions);
-
+        runtime.AttachGameLoopDiagnostics(gameLoop);
         if (runtime.DebugRegistry is not null)
         {
             runtime.AttachGameLoopController(gameLoop);

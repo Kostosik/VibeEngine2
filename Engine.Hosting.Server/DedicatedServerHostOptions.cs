@@ -1,22 +1,30 @@
 ﻿using Engine.Content.Loading;
 using Engine.Runtime;
+using Engine.Core.Application;
+using Engine.Core.Time;
 
 namespace Engine.Hosting.Server;
 
 public sealed class DedicatedServerHostOptions
 {
-    /// <summary>
-    /// Maximum elapsed time processed by one server update.
-    /// Larger delays are clamped.
-    /// </summary>
-    public TimeSpan MaximumFrameDelta { get; init; } =
-        TimeSpan.FromMilliseconds(250);
+    private TimeSpan? _maximumFrameDelta;
+    private int? _maximumFixedStepsPerUpdate;
 
-    /// <summary>
-    /// Maximum number of fixed simulation steps per server update.
-    /// Remaining accumulated time is discarded after this limit.
-    /// </summary>
-    public int MaximumFixedStepsPerUpdate { get; init; } = 8;
+    public TimeSpan MaximumFrameDelta
+    {
+        get => _maximumFrameDelta
+            ?? RuntimeOptions.GameLoop.MaxFrameDelta.Value;
+
+        init => _maximumFrameDelta = value;
+    }
+
+    public int MaximumFixedStepsPerUpdate
+    {
+        get => _maximumFixedStepsPerUpdate
+            ?? RuntimeOptions.GameLoop.MaxFixedStepsPerFrame;
+
+        init => _maximumFixedStepsPerUpdate = value;
+    }
 
     public EngineRuntimeOptions RuntimeOptions { get; init; } =
         new()
@@ -30,6 +38,20 @@ public sealed class DedicatedServerHostOptions
     {
         get;
         init;
+    }
+
+    internal GameLoopOptions ResolveGameLoopOptions()
+    {
+        return new GameLoopOptions
+        {
+            MaxFrameDelta = new Duration(MaximumFrameDelta),
+
+            MaxFixedStepsPerFrame =
+                MaximumFixedStepsPerUpdate,
+
+            OverloadPolicy =
+                RuntimeOptions.GameLoop.OverloadPolicy
+        };
     }
 
     public TimeSpan UpdateInterval { get; init; } =

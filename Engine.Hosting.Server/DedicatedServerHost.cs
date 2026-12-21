@@ -29,7 +29,7 @@ public static class DedicatedServerHost
                 "Dedicated server requires ToolingEnabled = false.",
                 nameof(options));
         }
-
+        ArgumentNullException.ThrowIfNull(options.RuntimeOptions.GameLoop);
         if (options.UpdateInterval <= TimeSpan.Zero)
         {
             throw new ArgumentOutOfRangeException(
@@ -92,10 +92,8 @@ public static class DedicatedServerHost
             gameLoop = new GameLoop(
                 hostedApplication,
                 runtime.SimulationRate,
-                new StopwatchClock(),
-                new Duration(options.MaximumFrameDelta),
-                options.MaximumFixedStepsPerUpdate);
-
+                options.ResolveGameLoopOptions());
+            runtime.AttachGameLoopDiagnostics(gameLoop);
             gameLoop.Initialize();
 
             using var timer = new PeriodicTimer(

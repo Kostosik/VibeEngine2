@@ -33,6 +33,89 @@ namespace Engine.Tests.Runtime;
 
 public sealed class EngineRuntimeTests
 {
+    [Fact]
+    public void HeadlessRuntimeExposesGameLoopStatistics()
+    {
+        var options = new EngineRuntimeOptions
+        {
+            ToolingEnabled = false,
+
+            GameLoop = new GameLoopOptions
+            {
+                MaxFrameDelta = Duration.FromMilliseconds(225),
+                MaxFixedStepsPerFrame = 2,
+                OverloadPolicy =
+                    SimulationOverloadPolicy.PreserveBacklog
+            }
+        };
+
+        using var runtime = new EngineRuntime(options);
+
+        Assert.Null(runtime.LastGameLoopStatistics);
+
+        Assert.Same(
+            options.GameLoop,
+            runtime.GameLoopOptions);
+
+        var loop = new GameLoop(
+            new Engine.Tests.Application.TestApplication(),
+            runtime.SimulationRate,
+            runtime.GameLoopOptions);
+
+        runtime.AttachGameLoopDiagnostics(loop);
+
+        loop.Initialize();
+
+        try
+        {
+            loop.Update(Duration.FromMilliseconds(325));
+
+            Assert.True(
+                runtime.LastGameLoopStatistics.HasValue);
+
+            var statistics =
+                runtime.LastGameLoopStatistics.Value;
+
+            Assert.Equal(
+                loop.LastUpdateStatistics,
+                statistics);
+
+            Assert.True(statistics.IsOverloaded);
+            Assert.Equal(2, statistics.FixedSteps);
+
+            Assert.Equal(
+                Duration.FromMilliseconds(125),
+                statistics.Accumulator);
+
+            Assert.Equal(
+                Duration.Zero,
+                statistics.DroppedSimulationTime);
+        }
+        finally
+        {
+            loop.Shutdown();
+        }
+    }
+
+    [Fact]
+    public void RuntimeRejectsDuplicateGameLoopDiagnostics()
+    {
+        using var runtime = new EngineRuntime(
+            new EngineRuntimeOptions
+            {
+                ToolingEnabled = false
+            });
+
+        var loop = new GameLoop(
+            new Engine.Tests.Application.TestApplication(),
+            runtime.SimulationRate);
+
+        runtime.AttachGameLoopDiagnostics(loop);
+
+        Assert.Throws<InvalidOperationException>(
+            () => runtime.AttachGameLoopDiagnostics(loop));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

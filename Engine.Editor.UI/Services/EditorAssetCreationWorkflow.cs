@@ -1,5 +1,6 @@
 ﻿
 using Engine.ECS.Components;
+using Engine.ECS.Entities;
 using Engine.ECS.Prefabs;
 using Engine.Editor;
 using Engine.Editor.Assets;
@@ -84,15 +85,53 @@ internal sealed class EditorAssetCreationWorkflow
             openDocument);
     }
 
-    private void WritePrefabAsset(
-    string name,
-    string path)
+    public bool CanCreatePrefab(
+    EditorDocument document,
+    EntityId entity)
     {
-        var persistence =
-            _documentPersistence as BinaryEditorDocumentPersistence
-            ?? throw new InvalidOperationException(
-                "Binary document persistence is required to create Prefabs.");
+        var world = document.World.EcsWorld;
 
+        return ReferenceEquals(_editor.ActiveDocument, document) &&
+               world.Exists(entity) &&
+               !world.Has<TransformParent2D>(entity) &&
+               _editor.ActiveGameProject is not null &&
+               _editor.AssetBrowser is not null &&
+               _documentPersistence is BinaryEditorDocumentPersistence;
+    }
+
+    public EditorAssetCreationResult CreatePrefab(
+    EditorDocument document,
+    EntityId root)
+    {
+        if (!CanCreatePrefab(document, root))
+            throw new InvalidOperationException(
+                "Cannot create Prefab from this entity.");
+
+        var world = document.World.EcsWorld;
+
+        var name = world.Has<EntityName>(root) &&
+                   world.Get<EntityName>(root).IsValid
+            ? world.Get<EntityName>(root).Value
+            : $"Entity {root.Index}";
+
+        var prefab = PrefabAssetCapture.Create(name, world, root);
+
+        var browser = _editor.AssetBrowser!;
+        var service = new EditorAssetCreationService(browser);
+
+        var path = service.CreateGeneratedFile(
+            SanitizePrefabFileName(name),
+            ".prefab",
+            filePath => WritePrefabAsset(prefab, filePath));
+
+        return new EditorAssetCreationResult(
+            path,
+            browser.RootPath,
+            false);
+    }
+
+    private void WritePrefabAsset(string name, string path)
+    {
         var rootEntity = new PrefabEntityId(1);
 
         var prefab = new PrefabAsset(
@@ -105,8 +144,43 @@ internal sealed class EditorAssetCreationWorkflow
                 Array.Empty<PrefabComponent>())
             });
 
-        var saveLoad =
-            persistence.CreatePrefabAssetSaveLoadService();
+        WritePrefabAsset(prefab, path);
+    }
+
+    private static string SanitizePrefabFileName(string name)
+    {
+        var invalidCharacters = new HashSet<char>(
+            Path.GetInvalidFileNameChars());
+
+        foreach (var character in "<>:\"/\\|?*")
+        {
+            invalidCharacters.Add(character);
+        }
+
+        var result = new string(
+            name.Select(character =>
+                char.IsControl(character) ||
+                invalidCharacters.Contains(character)
+                    ? '_'
+                    : character)
+                .ToArray())
+            .Trim()
+            .TrimEnd('.', ' ');
+
+        return string.IsNullOrWhiteSpace(result) ||
+               result is "." or ".."
+            ? "Prefab"
+            : result;
+    }
+
+    private void WritePrefabAsset(PrefabAsset prefab, string path)
+    {
+        var persistence =
+            _documentPersistence as BinaryEditorDocumentPersistence
+            ?? throw new InvalidOperationException(
+                "Binary document persistence is required to create Prefabs.");
+
+        var saveLoad = persistence.CreatePrefabAssetSaveLoadService();
 
         saveLoad.Save(path, prefab);
     }

@@ -1126,73 +1126,27 @@ public sealed class EditorApplication :
                 order: 50));
     }
 
-    private bool CanCreatePrefab(
-        EditorHierarchyActionContext context)
+    private bool CanCreatePrefab(EditorHierarchyActionContext context)
     {
-        if (context.Document is not { } document ||
-            context.TargetEntity is not EntityId entity)
-        {
-            return false;
-        }
-
-        var world = document.World.EcsWorld;
-
-        return ReferenceEquals(
-                   Editor.ActiveDocument,
-                   document) &&
-               world.Exists(entity) &&
-               !world.Has<TransformParent2D>(entity) &&
-               Editor.ActiveGameProject is not null &&
-               Editor.AssetBrowser is not null &&
-               _documentPersistence is BinaryEditorDocumentPersistence;
+        return context.Document is { } document &&
+               context.TargetEntity is EntityId entity &&
+               _assetCreationWorkflow.CanCreatePrefab(document, entity);
     }
 
     private void CreatePrefabFromHierarchy(
-        EditorHierarchyActionContext context)
+    EditorHierarchyActionContext context)
     {
         if (!CanCreatePrefab(context) ||
             context.Document is not { } document ||
             context.TargetEntity is not EntityId root)
-        {
             return;
-        }
 
         try
         {
-            var world = document.World.EcsWorld;
-
-            var name = world.Has<EntityName>(root) &&
-                       world.Get<EntityName>(root).IsValid
-                ? world.Get<EntityName>(root).Value
-                : $"Entity {root.Index}";
-
-            var prefab = PrefabAssetCapture.Create(
-                name,
-                world,
-                root);
-
-            var browser = Editor.AssetBrowser!;
-
-            var persistence =
-                (BinaryEditorDocumentPersistence)_documentPersistence!;
-
-            var prefabSaveLoad =
-                persistence.CreatePrefabAssetSaveLoadService();
-
-            var assetCreation =
-                new EditorAssetCreationService(browser);
-
-            var fileName = SanitizePrefabFileName(name);
-
-            var path = assetCreation.CreateGeneratedFile(
-                fileName,
-                ".prefab",
-                filePath => prefabSaveLoad.Save(
-                    filePath,
-                    prefab));
+            var result = _assetCreationWorkflow.CreatePrefab(document, root);
 
             _debugConsole?.WriteLine(
-                $"Created Prefab: {Path.GetRelativePath(browser.RootPath, path)}");
+                $"Created Prefab: {Path.GetRelativePath(result.AssetRootPath, result.Path)}");
 
             MainShell.Refresh();
             MarkUiDirty();
@@ -1205,32 +1159,6 @@ public sealed class EditorApplication :
 
             _errorDialog.ShowError(exception.Message);
         }
-    }
-
-    private static string SanitizePrefabFileName(string name)
-    {
-        var invalidCharacters = new HashSet<char>(
-            Path.GetInvalidFileNameChars());
-
-        foreach (var character in "<>:\"/\\|?*")
-        {
-            invalidCharacters.Add(character);
-        }
-
-        var result = new string(
-            name.Select(character =>
-                char.IsControl(character) ||
-                invalidCharacters.Contains(character)
-                    ? '_'
-                    : character)
-                .ToArray())
-            .Trim()
-            .TrimEnd('.', ' ');
-
-        return string.IsNullOrWhiteSpace(result) ||
-               result is "." or ".."
-            ? "Prefab"
-            : result;
     }
 
     private void RequestCloseActiveDocument()

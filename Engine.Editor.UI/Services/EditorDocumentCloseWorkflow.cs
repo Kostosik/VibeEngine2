@@ -152,5 +152,6 @@ internal sealed class EditorDocumentCloseWorkflow : IDisposable
         _dialog.Closed -= OnDialogClosed;
 
         Reset();
+        _dialog.Close();
     }
 }

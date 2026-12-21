@@ -82,59 +82,29 @@ World Pass является источником изображения для P
 
 ## 7. Графические ресурсы
 
+Менеджеры ресурсов отделяют публичные handles и описания от объектов конкретного backend. Правила создания, использования и освобождения ресурсов описаны в [Graphics API](../API/Graphics.md#13-владение-ресурсами-и-практические-правила).
+
 ### Textures
 
-Поддерживаются:
+Загрузка изображений относится к Content Pipeline, а создание GPU-текстур — к графическому менеджеру. В исходном описании загрузчика зафиксированы PNG, JPG / JPEG, BMP и TGA с преобразованием данных в RGBA8. Это не перечень всех форматов GPU-текстур.
 
-- создание и освобождение текстур;
-- Texture Handles;
-- Texture Description;
-- цветовые пространства;
-- настройки фильтрации и адресации;
-- загрузка изображений через Content Pipeline.
-
-Текущие поддерживаемые расширения загрузчика изображений:
-
-- PNG;
-- JPG / JPEG;
-- BMP;
-- TGA.
-
-Данные изображения преобразуются в RGBA8.
+Публичные форматы, color space, фильтрация и адресация описаны в [Graphics API — Текстуры](../API/Graphics.md#7-текстуры).
 
 ### Render Targets
 
-Поддерживаются:
+Render Target Manager управляет связанными Framebuffer, текстурами и Depth Buffer. Цветовая текстура является частью ресурса render target, а не самостоятельным ресурсом приложения.
 
-- создание;
-- изменение размера;
-- получение Color Texture;
-- использование Depth Attachment;
-- освобождение ресурсов.
-
-Render Target Manager управляет связанными Framebuffer, текстурами и Depth Buffer.
+Операции и правила владения описаны в [Graphics API — Render Targets](../API/Graphics.md#10-render-targets).
 
 ### Shaders
 
-Реализованы:
+Менеджер backend отвечает за компиляцию и связывание shader programs, их жизненный цикл и разрешение handles. Общие описания шейдеров не гарантируют поддержку всех языков и стадий конкретным backend.
 
-- создание Shader Programs;
-- Shader Handles;
-- компиляция и связывание программ;
-- управление жизненным циклом;
-- получение программ по Handle.
-
-Текущий OpenGL Shader Manager поддерживает GLSL Vertex и Fragment Shader с точкой входа `main`.
+Контракты и ограничения OpenGL Shader Manager описаны в [Graphics API — Шейдеры](../API/Graphics.md#9-шейдеры).
 
 ### Buffers
 
-Реализованы:
-
-- Graphics Buffer Manager;
-- создание и обновление буферов;
-- Vertex Buffers;
-- Index Buffers;
-- освобождение GPU-ресурсов.
+Graphics Buffer Manager управляет GPU-хранилищем vertex и index buffers. Публичные операции и жизненный цикл описаны в [Graphics API — Графические буферы](../API/Graphics.md#8-графические-буферы).
 
 ### Meshes
 
@@ -216,20 +186,11 @@ Render Target Manager управляет связанными Framebuffer, те�
 
 ## 11. Render State
 
-`RenderState` предоставляет управление:
+`RenderState` описывает состояние прохода независимо от backend: blending, depth test/write/function, culling, polygon mode/offset и scissor test.
 
-- Blending;
-- Depth Test;
-- Depth Write;
-- Depth Function;
-- Culling;
-- Polygon Mode;
-- Polygon Offset;
-- Scissor Test.
+`OpenGLRenderState` хранит текущее состояние и применяет только необходимые изменения, когда его кэш актуален. Также предусмотрена инвалидация кэша состояния.
 
-`OpenGLRenderState` хранит текущее состояние и применяет только необходимые изменения, когда его кэш актуален.
-
-Также предусмотрена инвалидация кэша состояния.
+Публичная конфигурация описана в [Graphics API — RenderState](../API/Graphics.md#renderstate).
 
 ## 12. OpenGL Rendering
 

@@ -150,25 +150,11 @@ Remote Clients в обоих режимах работают одинаково:
 
 ### 5.2. Peer Connection и Protocol Lifecycle
 
-NET-01 реализует опциональный надтранспортный протокол в существующем проекте `Engine.Networking` (namespace Protocol). Он различает «transport Connected» и «peer допущен к прикладному обмену», не вводя новую platform/host зависимость.
+NET-01 реализует опциональный надтранспортный протокол в существующем проекте `Engine.Networking` (namespace Protocol), без новой platform/host зависимости. Transport connection, protocol admission и Game Session Membership — независимые уровни. Их границы и lifecycle определены в [архитектурном контракте соединений](NETWORK_CONNECTION_LIFECYCLE.md#3-разделение-трёх-уровней).
 
-```
-Transport: Connecting -> Connected -----------------------> Disconnected
-                            |
-Protocol peer:        Negotiating -> AwaitingConfirmation -> Admitted
-                           |                  |                |
-                           +------------------+----------------+
-                                              |
-                                           Closing -> Closed
-```
+NetworkSession обеспечивает admission и фильтрацию прикладного обмена. Авторитетный initial Spawn запускается при ApplicationConnectionReady. Одна protocol session использует один reliable-ordered transport; Dedicated и Listen Server используют одинаковую серверную роль. Локальный игрок-хост не получает автоматически сетевой ID: его привязка и общий command ingress определяются при server composition.
 
-`Closing` возможен при отказе, timeout или отключении в любом незавершённом состоянии. `NetworkPeerState` не подменяет `NetworkConnectionState`; состояния authentication и InGame не входят в его API.
-
-ClientHello несёт версию общего протокола, стабильный ID приложения, версию прикладного протокола и ограниченные opaque admission data. Сервер проверяет совместимость и capacity, вызывает синхронную application policy и при успехе резервирует `NetworkClientId`. Клиент подтверждает AdmissionAccepted через AdmissionAck и становится locally Admitted после принятия отправки Ack транспортом; сервер — после получения Ack. Отказ передаётся структурированным кодом и подтверждается CloseAck. Входящие/исходящие прикладные пакеты фильтруются самой NetworkSession, а управляющий PacketId изолирован от game handlers. Авторитетный initial Spawn запускается при ApplicationConnectionReady.
-
-Допуск отзывается сразу при переходе в Closing. Heartbeat и дедлайны обслуживаются в session pump, без внешнего фонового протокольного цикла. При reconnect ID не переиспользуется в пределах экземпляра серверного контроллера; логическая идентичность игрока и восстановление участия остаются у Game Session.
-
-Одна protocol session использует один reliable-ordered transport. Для Dedicated Server и Listen Server используется одинаковая серверная роль; локальный игрок-хост не получает автоматически сетевой ID. Его будущая привязка и общий command ingress определяются при server composition. Подробные опции, события, тайм-ауты и ограничения — в [Networking API](../API/Networking.md#опциональный-режим-peer-protocol-net-01).
+Состояния peer, handshake, ID mapping, причины отказа, heartbeat, deadlines и graceful close описаны в [Networking API](../API/Networking.md#опциональный-режим-peer-protocol-net-01). Логическая идентичность игрока и восстановление участия остаются у Game Session.
 
 Аутентификация и криптографическая защита — разные обязанности. Для недоверенных сетей нельзя считать самодельный magic/version header или случайный Connection ID защитой. До production-доступа необходимы аутентификация peer, целостность и конфиденциальность трафика, защита от replay и явная политика отказа. Криптографические примитивы не следует реализовывать самостоятельно: нужно выбрать и интегрировать проверенное решение/защищённый транспорт.
 
@@ -397,11 +383,9 @@ MVP должен проверить не только передачу данн�
 
 ## 13. Transport connection lifecycle и сторонние реализации
 
-Транспортная реализация подключается к Engine через собственный контракт и adapter. В частности, transport connection не означает, что peer уже прошёл protocol negotiation/admission или вступил в Game Session.
+Транспортная реализация подключается через общий Engine-контракт и adapter. Типы конкретного provider не выходят за пределы adapter; transport establishment не означает protocol admission или Game Session Membership.
 
-Состояния NetworkConnection описывают только транспортный уровень. Исходящий Connect начинает попытку; подтверждённый успех и отказ должны быть отражены асинхронно. Входящее соединение передаётся NetworkSession после установления transport connection. Пользовательские lifecycle events обрабатываются через polling point NetworkSession.Update(), а типы конкретного provider не выходят за пределы adapter.
-
-Подробная целевая модель, переходы состояний, требования к INetworkTransport и проверки зафиксированы в [NETWORK_CONNECTION_LIFECYCLE.md](NETWORK_CONNECTION_LIFECYCLE.md).
+Переходы состояний, асинхронные результаты Connect, polling, требования к backend и контрактные проверки определены в [NETWORK_CONNECTION_LIFECYCLE.md](NETWORK_CONNECTION_LIFECYCLE.md). Публичные операции описаны в [Networking API](../API/Networking.md#3-transport-api).
 
 ## 14. Browser transports и расширяемость
 

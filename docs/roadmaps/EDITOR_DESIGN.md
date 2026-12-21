@@ -63,7 +63,7 @@
 
 ## 6. Связанные документы
 
-- [Основной Roadmap](ROADMAP.md)
-- [Engine.UI API Reference](API/UI.md)
-- [UI Authoring](editor/UI-Authoring.md)
-- [Архитектурный аудит Editor](audits/01-EDITOR.md)
+- [Основной Roadmap](README.md)
+- [Engine.UI API Reference](../API/UI.md)
+- [UI Authoring](../editor/UI-Authoring.md)
+- [Архитектурный аудит Editor](../audits/01-EDITOR.md)

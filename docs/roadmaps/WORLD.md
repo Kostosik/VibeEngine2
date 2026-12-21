@@ -4,7 +4,7 @@
 **Ревизия аудита master:** `a02787533c7e0bdab8bd0a8379152f236780f129`.  
 **Статус на 21.12.2026:** WORLD-01 реализована и интегрирована в master. Последующие задачи требуют отдельного согласования.
 
-Связанные документы: [ROADMAP](ROADMAP.md), [ROADMAP SYSTEMS](ROADMAP_SYSTEMS.md), [ROADMAP NET](ROADMAP_NET.md), [ROADMAP PHYSICS](ROADMAP_PHYSICS.md), [ROADMAP WEB](ROADMAP_WEB.md), [World API](API/Worlds.md), [Chunk lifecycle](API/Chunk-Lifecycle-Streaming-Persistence.md), [Scene and World audit](audits/03-SCENE-AND-WORLD.md).
+Связанные документы: [ROADMAP](README.md), [ROADMAP SYSTEMS](SYSTEMS.md), [ROADMAP NET](NET.md), [ROADMAP PHYSICS](PHYSICS.md), [ROADMAP WEB](WEB.md), [World API](../API/Worlds.md), [Chunk lifecycle](../API/Chunk-Lifecycle-Streaming-Persistence.md), [Scene and World audit](../audits/03-SCENE-AND-WORLD.md).
 
 ## 1. Цель и границы
 
@@ -89,11 +89,11 @@ P0 — фундамент данного направления; P1 — базо
 
 Сохранение/восстановление ECS сущностей населённых территорий, migration через границы, ownership и освобождение ресурсов; взаимодействие Physics, Navigation, Content и Rendering. Критерий: населённая территория выгружается и корректно восстанавливается вместе с изменённым состоянием.
 
-**Граница Tilemap integration (WORLD-04–06):** World предоставляет общие chunk lifecycle, residency, streaming и persistence, включая безопасную загрузку/выгрузку территорий. [ROADMAP_SYSTEMS, этап 5](ROADMAP_SYSTEMS.md#8-этап-5-tilemap-и-worldchunk-integration) владеет адаптером между этими контрактами и Tilemap runtime representation; Graphics2D отвечает за визуальное представление, Content — за ресурсы, PHYS-06 — за физическую геометрию. Не вводить Tilemap-specific streaming/persistence в World и не дублировать World lifecycle в адаптере. Готовность необходимых контрактов согласуется перед реализацией bridge.
+**Граница Tilemap integration (WORLD-04–06):** World предоставляет общие chunk lifecycle, residency, streaming и persistence, включая безопасную загрузку/выгрузку территорий. [ROADMAP_SYSTEMS, этап 5](SYSTEMS.md#8-этап-5-tilemap-и-worldchunk-integration) владеет адаптером между этими контрактами и Tilemap runtime representation; Graphics2D отвечает за визуальное представление, Content — за ресурсы, PHYS-06 — за физическую геометрию. Не вводить Tilemap-specific streaming/persistence в World и не дублировать World lifecycle в адаптере. Готовность необходимых контрактов согласуется перед реализацией bridge.
 
 ### WORLD-07 — Network Interest Management
 
-Интеграционная задача World и Networking, а не самостоятельная реализация сетевого Interest Management. World предоставляет пространственных кандидатов на основе WORLD-01/02; Game определяет источники интереса и игровую политику релевантности. [ROADMAP_NET, этап 7](ROADMAP_NET.md#этап-7-authoritative-replication) владеет authoritative replication lifecycle, а [этап 10](ROADMAP_NET.md#этап-10-надёжность-производительность-и-расширение) — расширенным per-client interest management после baseline и измерений. Сетевые sets, enter/leave, Spawn/Update/Despawn, глобальная релевантность, серверная авторизация и budgets реализуются только в Networking/Replication. Выход из interest не уничтожает authoritative entity.
+Интеграционная задача World и Networking, а не самостоятельная реализация сетевого Interest Management. World предоставляет пространственных кандидатов на основе WORLD-01/02; Game определяет источники интереса и игровую политику релевантности. [ROADMAP_NET, этап 7](NET.md#этап-7-authoritative-replication) владеет authoritative replication lifecycle, а [этап 10](NET.md#этап-10-надёжность-производительность-и-расширение) — расширенным per-client interest management после baseline и измерений. Сетевые sets, enter/leave, Spawn/Update/Despawn, глобальная релевантность, серверная авторизация и budgets реализуются только в Networking/Replication. Выход из interest не уничтожает authoritative entity.
 
 Критерий совместной интеграции: клиенты в разных областях получают только разрешённое релевантное состояние; reconnect и смена видимости корректны. World не зависит от peer/session и не определяет сетевую политику.
 
@@ -101,7 +101,7 @@ P0 — фундамент данного направления; P1 — базо
 
 Измерять residency, активные сущности, стоимость query/stream/persistence, memory и replication volume; воспроизводимые Release workloads, без произвольных абсолютных timeout. Отдельно оценить стоимость полного state hash и совместимость rollback. Критерий: baseline и измеримые ограничения; оптимизации подтверждены сравнением.
 
-WORLD-08 владеет специализированными метриками и нагрузочными сценариями World. Использовать общие контракты [CORE-06](ROADMAP_CORE.md#следующие-задачи) и межсистемную интеграцию [ROADMAP_SYSTEMS, этап 6](ROADMAP_SYSTEMS.md#9-этап-6-debugging-и-diagnostics-для-систем); не создавать отдельную общую инфраструктуру диагностики. Replication volume измеряется совместно с Networking (владелец сетевых счётчиков — ROADMAP_NET, этап 10), без дублирования счётчиков. Сбор/агрегация и визуализация остаются ответственностью Tooling/Editor.
+WORLD-08 владеет специализированными метриками и нагрузочными сценариями World. Использовать общие контракты [CORE-06](CORE.md#следующие-задачи) и межсистемную интеграцию [ROADMAP_SYSTEMS, этап 6](SYSTEMS.md#9-этап-6-debugging-и-diagnostics-для-систем); не создавать отдельную общую инфраструктуру диагностики. Replication volume измеряется совместно с Networking (владелец сетевых счётчиков — ROADMAP_NET, этап 10), без дублирования счётчиков. Сбор/агрегация и визуализация остаются ответственностью Tooling/Editor.
 
 ### WORLD-09 — 3D & Large Coordinate Spaces
 

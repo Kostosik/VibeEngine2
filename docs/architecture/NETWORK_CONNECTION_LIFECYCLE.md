@@ -3,7 +3,7 @@
 **Дата:** 2026-12-17  
 **Статус:** transport connection lifecycle, endpoint separation и WebSocket server accept boundary реализованы; NET-01 добавляет отдельный опциональный peer lifecycle. WebTransport provider остаётся будущим этапом.  
 **Область:** текущий transport connection lifecycle и требования к его использованию новыми backend.  
-**Связанные документы:** [NETWORKING.md](NETWORKING.md), [NETWORK_TRANSPORT_EVALUATION.md](NETWORK_TRANSPORT_EVALUATION.md), [ROADMAP_NET.md](../ROADMAP_NET.md).
+**Связанные документы:** [NETWORKING.md](NETWORKING.md), [NETWORK_TRANSPORT_EVALUATION.md](NETWORK_TRANSPORT_EVALUATION.md), [../roadmaps/NET.md](../roadmaps/NET.md).
 
 ## 1. Назначение
 

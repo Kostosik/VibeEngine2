@@ -15,7 +15,7 @@ Before implementing changes, inspect the relevant source code and documentation:
 - `docs/PROJECT_INDEX.md` — project structure and dependencies.
 - `docs/SUPPORT_MATRIX.md` — supported configurations and limitations.
 - `docs/API/README.md` — public API documentation index.
-- `docs/ROADMAP.md` — general development roadmap.
+- `docs/roadmaps/README.md` — general development roadmap.
 - Relevant subsystem roadmaps and architecture documents.
 
 Read only the documentation relevant to the assigned task. Verify documented behavior against current source code.

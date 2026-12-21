@@ -4,7 +4,7 @@
 **Ветка:** `master`  
 **Ревизия VibeEngine2:** `931803e9597b323fadfeaf057d1a132caa6c2315` (интеграция исследовательского этапа WEB-UI-02)\
 **Проверочный игровой проект:** [Kostosik/BomberMan](https://github.com/Kostosik/BomberMan), ревизия `97e2aba43e196ccc871d1e2423d205ef030ba7e1`.  
-**Связанные планы:** [ROADMAP](ROADMAP.md), [ROADMAP NET](ROADMAP_NET.md), [ROADMAP SYSTEMS](ROADMAP_SYSTEMS.md).  
+**Связанные планы:** [ROADMAP](README.md), [ROADMAP NET](NET.md), [ROADMAP SYSTEMS](SYSTEMS.md).  
 **Статус:** Browser Host, WebGL graphics backend, базовый keyboard/pointer input и Browser `ITextInput` для desktop-browser baseline реализованы; WEB-UI-01 и WEB-CONTENT-01 интегрированы в `master`; исследовательский этап WEB-UI-02 (растеризация TTF в WASM) также интегрирован, но реализация WebGL Font Manager отложена. Browser Asset Source/Catalog, явный preload и публикация ассетов проверены; автоматическая Content-композиция Browser Host остаётся отдельным этапом. BomberMan подтверждает запуск реальной 2D-игры в Browser Host и использование WebSocket. Универсальные Browser Content, Audio, UI workflow и сборка произвольного игрового проекта через BuildTools ещё не завершены.
 
 ---
@@ -128,7 +128,7 @@ BomberMan имеет собственный WASM project, script публика�
 - [x] **WEB-UI-01 — Browser Text Input:** добавить Browser `ITextInput`, DOM textarea/JS Interop, Unicode и специальные клавиши, focus/blur, очистку и повторное создание сессии; сохранить совместимость Desktop Input.
 - [~] **WEB-UI-02 — WebGL Font Manager:** подтверждена управляемая растеризация TTF в browser-wasm; GPU-атлас, менеджер шрифтов и вывод текста через общий UI не реализованы этим этапом. Дальнейшая разработка отложена.
 - [ ] Расширить подтверждение IME, clipboard и системной клавиатуры за пределами проверенного desktop-browser baseline; проверить отсутствие одновременной обработки keyboard events игровыми bindings и UI text controls.
-- [ ] Интегрировать общий опциональный UI lifecycle из [ROADMAP_SYSTEMS, этап 1](ROADMAP_SYSTEMS.md#4-этап-1-engineui--единый-runtime-workflow) в Browser Host; не реализовывать второй общий lifecycle и не делать Engine.UI обязательным для всех игр.
+- [ ] Интегрировать общий опциональный UI lifecycle из [ROADMAP_SYSTEMS, этап 1](SYSTEMS.md#4-этап-1-engineui--единый-runtime-workflow) в Browser Host; не реализовывать второй общий lifecycle и не делать Engine.UI обязательным для всех игр.
 - [ ] Проверить UI rendering через WebGL Graphics, widgets, clipping, fonts/text rendering, `UiAsset` loading, widget layout, pointer/key routing, focus, resize и UiActionRuntime; использовать общие контракты SYSTEMS.
 - [ ] Определить стратегию для смешанного UI: Engine.UI для игровых экранов и DOM overlay для HTML оболочки, загрузочных страниц и нативных web controls. Не дублировать игровое состояние и поведение в C# UI и JS UI; DOM bridge не содержит игровых правил.
 - [~] Добавить проверки на resize, device pixel ratio, focus loss, keyboard/text entry и повторное создание Browser session. Focus loss, keyboard/text entry и повторное создание сессии проверены в WEB-UI-01; resize/DPI и полный UiSystem render/dispose lifecycle остаются открытыми.
@@ -178,7 +178,7 @@ BomberMan имеет собственный WASM project, script публика�
 - BuildTools CLI (Release) — 0 ошибок и предупреждений; Browser Runtime Builder и `runtime verify-browser` прошли на предынтеграционном SHA. `Engine.Content.Browser.dll` присутствует в compile references, runtime assemblies и `_framework`; SHA-256 DLL в WASM boot manifest проверен до и после merge. Запуск Builder выполнен через Linux native apphost, дочерний publish — последовательно (`-m:1`).
 - Chrome Headless Shell 159.0.8154.112: **4/4** C# WASM smoke-запуска до merge и **4/4** на интеграционном коммите. В корне и подкаталоге проверены manifest, JSON, явный preload, typed cache/ref-count, release, отмена запроса и dispose с активной загрузкой, повторный запуск; байты TTF загружены. Ошибок страницы нет; intentional `ERR_ABORTED` соответствует cancellation.
 - Пакет: `asset-catalog.json` и `Assets/`; CLI `assets publish-browser <assetsDirectory> <wwwrootDirectory>`. Каталог immutable, без content hash ассетов; загрузка проверяет длину, обычное async-чтение не удерживает raw bytes.
-- Остаточные ограничения: ручная композиция, полное буферизованное чтение, нет streaming/hot reload, декодирования изображений, font manager, Audio и автоматического Browser Host lifecycle. Desktop Windows UI и широкая матрица браузеров не проверялись. GitHub Actions не предоставил результатов для проверенного head; интеграция основана на выполненных целевых проверках. [Content API](API/Content.md).
+- Остаточные ограничения: ручная композиция, полное буферизованное чтение, нет streaming/hot reload, декодирования изображений, font manager, Audio и автоматического Browser Host lifecycle. Desktop Windows UI и широкая матрица браузеров не проверялись. GitHub Actions не предоставил результатов для проверенного head; интеграция основана на выполненных целевых проверках. [Content API](../API/Content.md).
 
 **Критерий:** игра загружает текстуры, шрифты и игровые данные через общий Content API; JS не передаёт игровые ресурсы в ручном Base64 формате.
 
@@ -235,8 +235,8 @@ BomberMan имеет собственный WASM project, script публика�
 
 ## 5. Связь с другими планами
 
-- [ROADMAP NET](ROADMAP_NET.md) описывает Browser Client → Server транспорт, protocol lifecycle и multiplayer. Browser networking не должен встраиваться в Browser Host как игровое правило.
-- [ROADMAP SYSTEMS](ROADMAP_SYSTEMS.md) описывает общий Engine.UI lifecycle, Input, Animation и 2D system integration. Здесь остаются только Browser-specific backend и hosting tasks.
+- [ROADMAP NET](NET.md) описывает Browser Client → Server транспорт, protocol lifecycle и multiplayer. Browser networking не должен встраиваться в Browser Host как игровое правило.
+- [ROADMAP SYSTEMS](SYSTEMS.md) описывает общий Engine.UI lifecycle, Input, Animation и 2D system integration. Здесь остаются только Browser-specific backend и hosting tasks.
 
 ## 6. Что не входит в обязательный первый Browser baseline
 

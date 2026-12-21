@@ -5,7 +5,7 @@
 **Ветка:** `master`  
 **Ревизия исторической выборочной проверки кода (2026-12-14):** `c8d2a611ae26fc48b3ad7d4421d143270943036d`  
 **Ревизия исходных архитектурных аудитов:** `703dd55c9e2430a5d52251bdc11795782759d528`  
-**Основание:** архитектурные аудиты 00–08, [стратегия развития](ENGINE_DEVELOPMENT_PLAN.md), выборочная проверка актуального `master` и результаты проверок Editor, подтверждённые разработчиком 2026-12-14.
+**Основание:** архитектурные аудиты 00–08, [стратегия развития](../ENGINE_DEVELOPMENT_PLAN.md), выборочная проверка актуального `master` и результаты проверок Editor, подтверждённые разработчиком 2026-12-14.
 
 **Текущий статус:** этап 0 отложен по решению разработчика; функциональный Editor workflow этапа 1 продолжается по согласованным приоритетам. Параллельно развиваются специализированные направления CORE, NET, PHYSICS, WORLD, WEB и EDITOR_DESIGN. Сводка документально подтверждённых результатов приведена в разделе 8; подробные статусы и ограничения ведутся в ROADMAP-владельцах. Актуализация 2026-12-21 выполнена по документации без повторной проверки кода, сборки или тестов.
 
@@ -61,13 +61,13 @@
 
 | ROADMAP | Зона ответственности |
 |---|---|
-| [ROADMAP CORE](ROADMAP_CORE.md) | Платформенно-независимые механизмы времени, событий, scheduler, математики, коллекций и общих диагностических контрактов |
-| [ROADMAP NET](ROADMAP_NET.md) | Transport, peer admission, Game Session, server command ingress, authority, authoritative replication и network interest |
-| [ROADMAP PHYSICS](ROADMAP_PHYSICS.md) | Physics 2D/3D, пространственные запросы, тела, контакты и Tilemap Collision (PHYS-06) |
-| [ROADMAP WORLD](ROADMAP_WORLD.md) | Пространственная организация мира, residency, streaming, persistence и интеграция пространственных кандидатов с Networking |
-| [ROADMAP WEB](ROADMAP_WEB.md) | Browser Host, WebGL, платформенные Input/UI/Content/Audio и Browser Build/Publish |
-| [ROADMAP SYSTEMS](ROADMAP_SYSTEMS.md) | Общие UI lifecycle, Animation, Input composites, Tilemap/World bridge и межсистемная диагностика |
-| [ROADMAP EDITOR DESIGN](ROADMAP_EDITOR_DESIGN.md) | Визуальное качество и удобство редактора без изменения доменной архитектуры |
+| [ROADMAP CORE](CORE.md) | Платформенно-независимые механизмы времени, событий, scheduler, математики, коллекций и общих диагностических контрактов |
+| [ROADMAP NET](NET.md) | Transport, peer admission, Game Session, server command ingress, authority, authoritative replication и network interest |
+| [ROADMAP PHYSICS](PHYSICS.md) | Physics 2D/3D, пространственные запросы, тела, контакты и Tilemap Collision (PHYS-06) |
+| [ROADMAP WORLD](WORLD.md) | Пространственная организация мира, residency, streaming, persistence и интеграция пространственных кандидатов с Networking |
+| [ROADMAP WEB](WEB.md) | Browser Host, WebGL, платформенные Input/UI/Content/Audio и Browser Build/Publish |
+| [ROADMAP SYSTEMS](SYSTEMS.md) | Общие UI lifecycle, Animation, Input composites, Tilemap/World bridge и межсистемная диагностика |
+| [ROADMAP EDITOR DESIGN](EDITOR_DESIGN.md) | Визуальное качество и удобство редактора без изменения доменной архитектуры |
 
 Каждый специализированный ROADMAP является источником актуальных статусов, требований, критериев готовности, результатов проверок и ограничений собственных задач. Ссылки на задачи других ROADMAP не создают отдельную реализацию того же механизма. Общий ROADMAP координирует направления, приоритеты и зависимости; функциональное развитие Editor и уникальные задачи направлений без отдельного ROADMAP остаются здесь. Визуальное развитие Editor ведётся в ROADMAP_EDITOR_DESIGN, не подменяя функциональный Editor workflow.
 
@@ -77,15 +77,15 @@
 
 | Документ | Назначение |
 |---|---|
-| [ENGINE_DEVELOPMENT_PLAN](ENGINE_DEVELOPMENT_PLAN.md) | Долгосрочная стратегия развития |
-| [ROADMAP](ROADMAP.md) | Общие приоритеты, координация, зависимости, сквозные сценарии и уникальные задачи без специализированного плана |
+| [ENGINE_DEVELOPMENT_PLAN](../ENGINE_DEVELOPMENT_PLAN.md) | Долгосрочная стратегия развития |
+| [ROADMAP](README.md) | Общие приоритеты, координация, зависимости, сквозные сценарии и уникальные задачи без специализированного плана |
 | Специализированные ROADMAP | Требования, задачи, зависимости, критерии готовности, статусы, результаты проверок и ограничения собственного направления |
-| [ENGINE](ENGINE.md) и architecture/ | Общая архитектура и архитектурные решения отдельных направлений |
-| [API](API/README.md) | Публичные контракты и использование механизмов |
-| [SUPPORT_MATRIX](SUPPORT_MATRIX.md) | Подтверждённые возможности и ограничения |
-| [PROJECT_INDEX](PROJECT_INDEX.md) | Назначение проектов движка |
+| [ENGINE](../ENGINE.md) и architecture/ | Общая архитектура и архитектурные решения отдельных направлений |
+| [API](../API/README.md) | Публичные контракты и использование механизмов |
+| [SUPPORT_MATRIX](../SUPPORT_MATRIX.md) | Подтверждённые возможности и ограничения |
+| [PROJECT_INDEX](../PROJECT_INDEX.md) | Назначение проектов движка |
 | audits/ | Результаты аудитов на указанных ревизиях |
-| [READINESS_REPORT](READINESS_REPORT.md) | Датированный снимок готовности движка |
+| [READINESS_REPORT](../READINESS_REPORT.md) | Датированный снимок готовности движка |
 
 Правила актуализации:
 
@@ -143,7 +143,7 @@
 7. Developer Tools не имеют полного diagnostic/visualization workflow; Frame Debugger и GPU timing остаются будущими направлениями.
 8. Публикация самостоятельной игры и запуск результата из publish output не проверены. Текущая подтверждённая целевая конфигурация остаётся Windows x64 + .NET 8.
 
-Подробные исторические основания находятся в отчётах аудита и [матрице поддержки](SUPPORT_MATRIX.md). Матрицу и отчёт готовности следует актуализировать отдельно, когда соответствующие области будут повторно проверены.
+Подробные исторические основания находятся в отчётах аудита и [матрице поддержки](../SUPPORT_MATRIX.md). Матрицу и отчёт готовности следует актуализировать отдельно, когда соответствующие области будут повторно проверены.
 
 ## 4. Последовательность реализации
 
@@ -198,7 +198,7 @@
 **Статус:** выполняется по отдельному решению разработчика, несмотря на отложенный этап 0. Задачи 1.1 и 1.3 проверены; 1.2 реализована с одним дополнительным сценарием проверки; следующая задача — 1.4.  
 **Цель:** дать разработчику возможность создавать и изменять основные данные игры через Editor, сохранять проект и возвращаться к работе без ручного редактирования внутренних файлов.
 
-Функциональные критерии Workspace, Hierarchy, Inspector и Asset Browser остаются здесь; визуальное оформление и удобство принадлежат [ROADMAP_EDITOR_DESIGN](ROADMAP_EDITOR_DESIGN.md). Общий Content workflow остаётся здесь, браузерная адаптация — в [ROADMAP_WEB, этап 3](ROADMAP_WEB.md#этап-3-browser-content-и-ресурсы). CORE-07 согласуется с Content по identity/ownership без повторной реализации.
+Функциональные критерии Workspace, Hierarchy, Inspector и Asset Browser остаются здесь; визуальное оформление и удобство принадлежат [ROADMAP_EDITOR_DESIGN](EDITOR_DESIGN.md). Общий Content workflow остаётся здесь, браузерная адаптация — в [ROADMAP_WEB, этап 3](WEB.md#этап-3-browser-content-и-ресурсы). CORE-07 согласуется с Content по identity/ownership без повторной реализации.
 
 ### Задачи
 
@@ -264,15 +264,15 @@ Hierarchy поддерживает создание, переименовани�
 
 2.1. **Сцены и 2D-объекты.** Завершить редактирование сущностей, 2D Transform hierarchy, спрайтов, камер и связанного содержимого сцены. Подтвердить round-trip сохранения и повторной загрузки для поддерживаемых компонентов.
 
-2.2. **TileSet и Tilemap.** Общий ROADMAP владеет сквозным authoring/serialization/runtime workflow обычной Tilemap и большими картами как пользовательским сценарием. Chunk lifecycle, storage, streaming и persistence принадлежат [ROADMAP_WORLD, WORLD-04–06](ROADMAP_WORLD.md#world-04--streaming-reliability); адаптер Tilemap/World — [ROADMAP_SYSTEMS, этап 5](ROADMAP_SYSTEMS.md#8-этап-5-tilemap-и-worldchunk-integration); физическая геометрия — [PHYS-06](ROADMAP_PHYSICS.md#phys-06--physicstilemap-collision-integration). Подключать ChunkStreamingService к стандартному workflow после согласования lifecycle и сериализации; не создавать повторную реализацию этих механизмов.
+2.2. **TileSet и Tilemap.** Общий ROADMAP владеет сквозным authoring/serialization/runtime workflow обычной Tilemap и большими картами как пользовательским сценарием. Chunk lifecycle, storage, streaming и persistence принадлежат [ROADMAP_WORLD, WORLD-04–06](WORLD.md#world-04--streaming-reliability); адаптер Tilemap/World — [ROADMAP_SYSTEMS, этап 5](SYSTEMS.md#8-этап-5-tilemap-и-worldchunk-integration); физическая геометрия — [PHYS-06](PHYSICS.md#phys-06--physicstilemap-collision-integration). Подключать ChunkStreamingService к стандартному workflow после согласования lifecycle и сериализации; не создавать повторную реализацию этих механизмов.
 
-2.3. **Анимация.** Реализация общего playback lifecycle, назначения сущности/спрайта, загрузки ресурсов и serialization принадлежит [ROADMAP_SYSTEMS, этап 3](ROADMAP_SYSTEMS.md#6-этап-3-animation-runtime-integration). Общий ROADMAP сохраняет редакторскую настройку и проверку сквозного 2D workflow; штатная анимация не должна требовать обязательного ручного обновления игровым кодом.
+2.3. **Анимация.** Реализация общего playback lifecycle, назначения сущности/спрайта, загрузки ресурсов и serialization принадлежит [ROADMAP_SYSTEMS, этап 3](SYSTEMS.md#6-этап-3-animation-runtime-integration). Общий ROADMAP сохраняет редакторскую настройку и проверку сквозного 2D workflow; штатная анимация не должна требовать обязательного ручного обновления игровым кодом.
 
-2.4. **UI.** Общий опциональный lifecycle, UiAsset → загрузка → создание/обновление UI runtime → input/actions и интеграция EngineGame/Desktop Host принадлежат [ROADMAP_SYSTEMS, этап 1](ROADMAP_SYSTEMS.md#4-этап-1-engineui--единый-runtime-workflow); Browser adaptation — [ROADMAP_WEB, этап 2](ROADMAP_WEB.md#этап-2-browser-input-и-ui-integration). Общий ROADMAP сохраняет критерий сквозного 2D workflow и возможность настройки UI игровым кодом.
+2.4. **UI.** Общий опциональный lifecycle, UiAsset → загрузка → создание/обновление UI runtime → input/actions и интеграция EngineGame/Desktop Host принадлежат [ROADMAP_SYSTEMS, этап 1](SYSTEMS.md#4-этап-1-engineui--единый-runtime-workflow); Browser adaptation — [ROADMAP_WEB, этап 2](WEB.md#этап-2-browser-input-и-ui-integration). Общий ROADMAP сохраняет критерий сквозного 2D workflow и возможность настройки UI игровым кодом.
 
 2.5. **2D Lighting и rendering.** Использовать результаты отдельного аудита графики и 2D Lighting. Не повторять уже пройденные проверки и не переписывать работающий RenderPipeline/RenderGraph без конкретного сценария. Новые задачи формулировать по реальным требованиям: ресурсы материалов, normal/emission workflow, корректное сохранение и интеграция с Editor.
 
-2.6. **Physics, Particles, Audio и Camera.** Развитие физического механизма принадлежит [ROADMAP_PHYSICS](ROADMAP_PHYSICS.md). Общий ROADMAP владеет оставшимися задачами Particles, Audio и Camera и сквозной проверкой совместного использования всех четырёх систем в одной сцене: порядок обновления, ownership ресурсов, сериализация настроек, runtime поведение и диагностические инструменты. Не переписывать существующие системы без обоснованной потребности.
+2.6. **Physics, Particles, Audio и Camera.** Развитие физического механизма принадлежит [ROADMAP_PHYSICS](PHYSICS.md). Общий ROADMAP владеет оставшимися задачами Particles, Audio и Camera и сквозной проверкой совместного использования всех четырёх систем в одной сцене: порядок обновления, ownership ресурсов, сериализация настроек, runtime поведение и диагностические инструменты. Не переписывать существующие системы без обоснованной потребности.
 
 2.7. **Navigation.** Согласовать grid/chunk navigation с World/Tilemap только при определённом контракте карты и обновления геометрии. Связь AI с Navigation планировать в специализированном направлении.
 
@@ -338,7 +338,7 @@ Hierarchy поддерживает создание, переименовани�
 
 3.3. **Lighting и Shadows.** Выбрать минимальный полноценный набор 3D lights и первую shadow technique. Подтвердить корректность в RenderGraph/RenderPipeline и на целевом backend. Учитывать интеграцию с материалами и управление GPU-ресурсами. Не добавлять множество типов освещения до появления соответствующего workflow.
 
-3.4. **Physics 3D.** Реализация минимального самостоятельного 3D physics step (broad/narrow phase, contact generation, solver/response, queries и Transform synchronization) принадлежит [ROADMAP_PHYSICS, PHYS-07–09](ROADMAP_PHYSICS.md#phys-07--physics-3d-narrow-phase--geometry). Сначала самостоятельный контракт шага и проверка базовой модели; joints и дополнительные shapes — после неё. CollisionDetector3D сам по себе не является полноценной системой. Согласование PHYS-09 с задачами 3.8–3.9 сохраняет решение о поздней стандартной Runtime-интеграции: не подключать обязательные 3D-системы раньше согласованной готовности подсистем. Общий ROADMAP сохраняет критерий сквозного 3D workflow, а не вторую реализацию Physics.
+3.4. **Physics 3D.** Реализация минимального самостоятельного 3D physics step (broad/narrow phase, contact generation, solver/response, queries и Transform synchronization) принадлежит [ROADMAP_PHYSICS, PHYS-07–09](PHYSICS.md#phys-07--physics-3d-narrow-phase--geometry). Сначала самостоятельный контракт шага и проверка базовой модели; joints и дополнительные shapes — после неё. CollisionDetector3D сам по себе не является полноценной системой. Согласование PHYS-09 с задачами 3.8–3.9 сохраняет решение о поздней стандартной Runtime-интеграции: не подключать обязательные 3D-системы раньше согласованной готовности подсистем. Общий ROADMAP сохраняет критерий сквозного 3D workflow, а не вторую реализацию Physics.
 
 3.5. **3D Animation.** Добавить skeleton/bones, skin weights, inverse bind matrices, skinned mesh representation, импорт поддерживаемых animation bindings и независимый механизм обновления анимации. Сначала проверить CPU/data contracts и отдельный preview; подключение к стандартному Runtime выполняется в задаче 3.9.
 
@@ -380,7 +380,7 @@ Core владеет общими контрактами и оптимизаци�
 
 4.1. **Validation workflow.** Показывать конкретные ValidationIssue: severity, code, entity/asset path и описание. Подключать validators в тех слоях, где доступны необходимые каталоги и runtime data. Сохранить возможность получать результаты программно.
 
-4.2. **Debug Visualization.** Общие контракты диагностики принадлежат [CORE-06](ROADMAP_CORE.md#следующие-задачи), межсистемная интеграция debug draw — [ROADMAP_SYSTEMS, этап 6](ROADMAP_SYSTEMS.md#9-этап-6-debugging-и-diagnostics-для-систем). Общий ROADMAP сохраняет Developer Tools workflow: понятная точка включения и отображения в кадре, контролируемый и отключаемый lifecycle без обязательности для всех игр.
+4.2. **Debug Visualization.** Общие контракты диагностики принадлежат [CORE-06](CORE.md#следующие-задачи), межсистемная интеграция debug draw — [ROADMAP_SYSTEMS, этап 6](SYSTEMS.md#9-этап-6-debugging-и-diagnostics-для-систем). Общий ROADMAP сохраняет Developer Tools workflow: понятная точка включения и отображения в кадре, контролируемый и отключаемый lifecycle без обязательности для всех игр.
 
 4.3. **CPU profiling и benchmark baseline.** Сохранить существующий FrameTimingProfiler и scheduler profiling. Определить повторяемые Release workloads, зафиксировать условия запуска и сохранять baseline для сравнения. Добавлять 3D benchmarks после появления полноценного 3D runtime path.
 
@@ -410,7 +410,7 @@ Core владеет общими контрактами и оптимизаци�
 **Статус:** запланирован  
 **Цель:** обеспечить воспроизводимую сборку и поставку игрового проекта, отделив требования Editor от требований запуска готовой игры.
 
-Общий Build/Publish workflow, version manifest и Desktop distribution остаются здесь. Browser-specific packaging, Host/backend и проверки принадлежат [ROADMAP_WEB, этапы 5–7](ROADMAP_WEB.md#этап-5-browser-build-и-publish-через-buildtools). Общие критерии публикации применяются к заявленным платформам без повторной реализации платформенных задач.
+Общий Build/Publish workflow, version manifest и Desktop distribution остаются здесь. Browser-specific packaging, Host/backend и проверки принадлежат [ROADMAP_WEB, этапы 5–7](WEB.md#этап-5-browser-build-и-publish-через-buildtools). Общие критерии публикации применяются к заявленным платформам без повторной реализации платформенных задач.
 
 ### Задачи
 
@@ -451,7 +451,7 @@ Core владеет общими контрактами и оптимизаци�
 
 6.2. **Scripting.** Завершить пользовательский путь от script definition/asset до назначения объекту, вызова lifecycle, сохранения назначения и runtime fault diagnostics. Явно документировать границы безопасности и то, какие языки/модели исполнения поддерживаются.
 
-6.3. **Networking и Replication.** Единственный владелец реализации — [ROADMAP_NET](ROADMAP_NET.md): модель авторитетности, транспорт, lifecycle соединения, сериализация, recovery и replication. Общий ROADMAP сохраняет сквозной критерий интеграции в игровой workflow с двумя или более экземплярами; не создавать параллельный сетевой план.
+6.3. **Networking и Replication.** Единственный владелец реализации — [ROADMAP_NET](NET.md): модель авторитетности, транспорт, lifecycle соединения, сериализация, recovery и replication. Общий ROADMAP сохраняет сквозной критерий интеграции в игровой workflow с двумя или более экземплярами; не создавать параллельный сетевой план.
 
 6.4. **Localization.** Связать существующие localization API с Content, проектными ресурсами и Editor workflow. Проверить fallback, pluralization/formatting и runtime switching в рамках определённых требований.
 
@@ -554,13 +554,13 @@ Core владеет общими контрактами и оптимизаци�
 
 | Направление | Документально зафиксированный результат | Следующее направление / ограничения |
 |---|---|---|
-| [CORE](ROADMAP_CORE.md) | CORE-01 завершён; CORE-02–03 приняты, локальные проверки подтверждены разработчиком | CORE-04; независимый запуск тестов не выполнен |
-| [NET](ROADMAP_NET.md) | NET-01–02 интегрированы | NET-03 (Server Composition); production security остаётся открытой |
-| [PHYSICS](ROADMAP_PHYSICS.md) | PHYS-01–02 интегрированы и проверены | PHYS-03; последующие задачи требуют согласования |
-| [WORLD](ROADMAP_WORLD.md) | WORLD-01 интегрирована | WORLD-02 не начата |
-| [WEB](ROADMAP_WEB.md) | WEB-UI-01 и WEB-CONTENT-01 интегрированы; исследование растеризации TTF в WEB-UI-02 интегрировано | WebGL Font Manager отложен; полный UI/Content workflow и платформенное расширение остаются открытыми |
-| [SYSTEMS](ROADMAP_SYSTEMS.md) | Границы ответственности согласованы в DOC-01; собственные задачи не начаты, если явно не отмечено иное | Общий UI lifecycle и другие задачи по согласованному порядку |
-| [EDITOR_DESIGN](ROADMAP_EDITOR_DESIGN.md) | EDITOR-DESIGN-01–03 завершены | EDITOR-DESIGN-04 (Hierarchy) |
+| [CORE](CORE.md) | CORE-01 завершён; CORE-02–03 приняты, локальные проверки подтверждены разработчиком | CORE-04; независимый запуск тестов не выполнен |
+| [NET](NET.md) | NET-01–02 интегрированы | NET-03 (Server Composition); production security остаётся открытой |
+| [PHYSICS](PHYSICS.md) | PHYS-01–02 интегрированы и проверены | PHYS-03; последующие задачи требуют согласования |
+| [WORLD](WORLD.md) | WORLD-01 интегрирована | WORLD-02 не начата |
+| [WEB](WEB.md) | WEB-UI-01 и WEB-CONTENT-01 интегрированы; исследование растеризации TTF в WEB-UI-02 интегрировано | WebGL Font Manager отложен; полный UI/Content workflow и платформенное расширение остаются открытыми |
+| [SYSTEMS](SYSTEMS.md) | Границы ответственности согласованы в DOC-01; собственные задачи не начаты, если явно не отмечено иное | Общий UI lifecycle и другие задачи по согласованному порядку |
+| [EDITOR_DESIGN](EDITOR_DESIGN.md) | EDITOR-DESIGN-01–03 завершены | EDITOR-DESIGN-04 (Hierarchy) |
 
 ### Функциональный Editor workflow и базовый цикл проекта
 
@@ -595,15 +595,15 @@ Core владеет общими контрактами и оптимизаци�
 
 ## 9. Связанные документы
 
-- [Стратегия развития движка](ENGINE_DEVELOPMENT_PLAN.md)
-- [Матрица поддержки и ограничений](SUPPORT_MATRIX.md)
-- [Итоговая оценка готовности](READINESS_REPORT.md)
-- [Аудит общей архитектуры](audits/00-ARCHITECTURE.md)
-- [Аудит Editor](audits/01-EDITOR.md)
-- [Аудит Content Pipeline](audits/02-CONTENT-PIPELINE.md)
-- [Аудит Scene и World](audits/03-SCENE-AND-WORLD.md)
-- [Аудит Runtime](audits/04-RUNTIME.md)
-- [Аудит 2D Engine](audits/05-2D-ENGINE.md)
-- [Аудит 3D Engine](audits/06-3D-ENGINE.md)
-- [Аудит Developer Tools](audits/07-DEVELOPER-TOOLS.md)
-- [Аудит Build и Platforms](audits/08-BUILD-AND-PLATFORMS.md)
+- [Стратегия развития движка](../ENGINE_DEVELOPMENT_PLAN.md)
+- [Матрица поддержки и ограничений](../SUPPORT_MATRIX.md)
+- [Итоговая оценка готовности](../READINESS_REPORT.md)
+- [Аудит общей архитектуры](../audits/00-ARCHITECTURE.md)
+- [Аудит Editor](../audits/01-EDITOR.md)
+- [Аудит Content Pipeline](../audits/02-CONTENT-PIPELINE.md)
+- [Аудит Scene и World](../audits/03-SCENE-AND-WORLD.md)
+- [Аудит Runtime](../audits/04-RUNTIME.md)
+- [Аудит 2D Engine](../audits/05-2D-ENGINE.md)
+- [Аудит 3D Engine](../audits/06-3D-ENGINE.md)
+- [Аудит Developer Tools](../audits/07-DEVELOPER-TOOLS.md)
+- [Аудит Build и Platforms](../audits/08-BUILD-AND-PLATFORMS.md)

@@ -3,7 +3,7 @@
 **Дата:** 2026-12-17  
 **Статус:** WebSocket и WebTransport приняты к проектированию для Browser → Dedicated Server. Server-side WebTransport feasibility требует отдельного прототипа; общий native UDP/security stack не выбран.  
 **Область:** этап 1.1 ROADMAP NET.  
-**Связанные документы:** [Сетевая архитектура](NETWORKING.md), [ROADMAP NET](../ROADMAP_NET.md).
+**Связанные документы:** [Сетевая архитектура](NETWORKING.md), [ROADMAP NET](../roadmaps/NET.md).
 
 ## 1. Вывод
 

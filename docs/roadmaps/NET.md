@@ -3,7 +3,7 @@
 **Дата формирования:** 2026-12-15  
 **Ветка:** `master`  
 **Исходная ревизия:** `0d78d73ccf05eae73bee7947c03ef642e6b16862`  
-**Связанный документ:** [Сетевая архитектура](architecture/NETWORKING.md)  
+**Связанный документ:** [Сетевая архитектура](../architecture/NETWORKING.md)  
 **Статус:** WebSocket localhost transport подтверждён; Browser WebAssembly → Kestrel используется в реальном BomberMan sample. Общая server-authoritative multiplayer-инфраструктура движка остаётся незавершённой.  
 **Последнее обновление:** 18.12.2026.  
 **Проверочные ревизии:** VibeEngine2 `5e57dc106f9168447fa8e064c58c3854c924e9e2`; BomberMan `97e2aba43e196ccc871d1e2423d205ef030ba7e1`.
@@ -104,7 +104,7 @@ BomberMan подтверждает, что текущие сетевые transpo
 - В NET-02 добавлены bounded ACK/reorder/ready buffers, pending sends и retransmit limits; adaptive congestion control для UDP, per-peer rate limiting и production security остаются открытыми.
 - Существует транзитивная зависимость `Engine.Runtime -> Engine.Simulations -> Engine.Networking` из-за размещения `NetworkLockstep` в `Engine.Simulations`; её архитектурное решение остаётся отдельной задачей.
 
-Подробное описание существующих контрактов находится в [NETWORKING.md](architecture/NETWORKING.md) и API-документах Networking, Replication и Simulation.
+Подробное описание существующих контрактов находится в [NETWORKING.md](../architecture/NETWORKING.md) и API-документах Networking, Replication и Simulation.
 
 ## 4. Этапы реализации
 
@@ -119,7 +119,7 @@ BomberMan подтверждает, что текущие сетевые transpo
 - [x] Зафиксировать текущие ограничения и целевую Server-Authoritative Client–Server модель.
 - [x] Разделить Dedicated Server и Player-Hosted / Listen Server как два способа размещения одной серверной роли.
 - [x] Зафиксировать требование общего command ingress для локального игрока-хоста и удалённых клиентов.
-- [x] Создать [архитектурный документ NETWORKING.md](architecture/NETWORKING.md).
+- [x] Создать [архитектурный документ NETWORKING.md](../architecture/NETWORKING.md).
 - [ ] Закрыть оставшиеся архитектурные решения из раздела 5 до закрепления новых публичных API.
 
 **Критерий завершения:** целевая модель согласована; открытые решения перечислены, а не скрыты внутри предположений реализации.
@@ -140,7 +140,7 @@ BomberMan подтверждает, что текущие сетевые transpo
 
 1.5. Зафиксировать, какие гарантии предоставляет транспорт, а какие требуют прикладного ответа/подтверждения.
 
-1.6. Зафиксировать независимый от provider transport connection lifecycle: исходящий Connect начинает Connecting, подтверждение/отказ приходит асинхронно, входящее соединение считается принятым только после transport-level establishment. Состояния transport не смешивать с protocol admission и Game Session membership. См. [NETWORK_CONNECTION_LIFECYCLE.md](architecture/NETWORK_CONNECTION_LIFECYCLE.md).
+1.6. Зафиксировать независимый от provider transport connection lifecycle: исходящий Connect начинает Connecting, подтверждение/отказ приходит асинхронно, входящее соединение считается принятым только после transport-level establishment. Состояния transport не смешивать с protocol admission и Game Session membership. См. [NETWORK_CONNECTION_LIFECYCLE.md](../architecture/NETWORK_CONNECTION_LIFECYCLE.md).
 
 ### Принятое решение: браузерные transport backend (17–18.12.2026)
 
@@ -200,7 +200,7 @@ Reconnect tokens, lobby, PlayerId, match snapshot DTO и правила disconne
 
 Проверено: Debian 13 / .NET 8.0.428; 155/155 тестов (Networking + NetworkLockstep — 146, включая 8 новых интеграционных проверок на UDP с reliable wrapper и WebSocket/Kestrel; Dedicated Server — 9). Регрессионные тесты перед интеграцией пройдены на обновлённой ветке `28b77abd4f685981bdc0289c9583968595a6fa26`; дерево merge-коммита `d50322bc79a7ff24b39c3235324f861827f37218` идентично протестированному. Тесты Dedicated Server подтверждают отсутствие регрессий headless host, но не сквозную игровую интеграцию NET-01 с ним.
 
-Контракты и способы использования зафиксированы в [Networking API](API/Networking.md) и [NETWORKING.md](architecture/NETWORKING.md). Не считать проверенными browser WASM в protocol mode, WSS/public security, потери/перегрузку внешней сети и Game Session membership/reconnect policy. Изменения не добавляют прямую зависимость Runtime от Networking; существующая транзитивная зависимость через Simulations остаётся отдельной задачей.
+Контракты и способы использования зафиксированы в [Networking API](../API/Networking.md) и [NETWORKING.md](../architecture/NETWORKING.md). Не считать проверенными browser WASM в protocol mode, WSS/public security, потери/перегрузку внешней сети и Game Session membership/reconnect policy. Изменения не добавляют прямую зависимость Runtime от Networking; существующая транзитивная зависимость через Simulations остаётся отдельной задачей.
 
 ## Этап 3. Надёжность, ограничения и безопасность транспорта
 
@@ -250,7 +250,7 @@ Reconnect tokens, lobby, PlayerId, match snapshot DTO и правила disconne
 
 **Граница готовности:** NET-02 завершает согласованный localhost/trusted-network baseline, но не закрывает весь production security gate этапа 3. Перед публичным deployment отдельно требуется защищённый transport stack/authentication, per-peer rate limits, проверка прикладного deserialization/command ingress, host resource limits и проверка в условиях внешней сети. Browser WASM с новой реализацией, WSS, длительная нагрузка и полномасштабный multiplayer не проверены. `ReplicationChannel` streaming/atomic initial sync и очистка replica World при disconnect остаются задачами этапа 7.
 
-Контракты: [Networking API](API/Networking.md), [Networking Replication API](API/Networking-Replication.md), [NETWORKING.md](architecture/NETWORKING.md).
+Контракты: [Networking API](../API/Networking.md), [Networking Replication API](../API/Networking-Replication.md), [NETWORKING.md](../architecture/NETWORKING.md).
 
 ## Этап 4. Общая Server Composition для разных Host
 
@@ -404,7 +404,7 @@ Reconnect tokens, lobby, PlayerId, match snapshot DTO и правила disconne
 
 10.6. После измерений рассмотреть приоритетные оптимизации: delta replication, compression, interest management, bandwidth budgets и более эффективное snapshot scheduling.
 
-**Граница Interest Management:** этап 7 владеет общим authoritative replication lifecycle и выбором получателей (для MVP допустима общая видимость). Этап 10 владеет расширенным per-client interest management после подтверждения baseline и измерений. При согласовании реализации определить per-client sets, enter/leave, Spawn/Update/Despawn, глобальную релевантность, серверную авторизацию и bandwidth budgets. Выход из interest не уничтожает authoritative entity. Проверить reconnect, смену видимости и отсутствие доставки неразрешённого состояния. World предоставляет пространственных кандидатов через [WORLD-07](ROADMAP_WORLD.md#world-07--network-interest-management); Game определяет источники интереса и игровую политику релевантности в пределах серверной авторизации. Не переносить сетевую политику в World и не дублировать пространственный индекс в Replication.
+**Граница Interest Management:** этап 7 владеет общим authoritative replication lifecycle и выбором получателей (для MVP допустима общая видимость). Этап 10 владеет расширенным per-client interest management после подтверждения baseline и измерений. При согласовании реализации определить per-client sets, enter/leave, Spawn/Update/Despawn, глобальную релевантность, серверную авторизацию и bandwidth budgets. Выход из interest не уничтожает authoritative entity. Проверить reconnect, смену видимости и отсутствие доставки неразрешённого состояния. World предоставляет пространственных кандидатов через [WORLD-07](WORLD.md#world-07--network-interest-management); Game определяет источники интереса и игровую политику релевантности в пределах серверной авторизации. Не переносить сетевую политику в World и не дублировать пространственный индекс в Replication.
 
 10.7. После работающего baseline отдельно оценивать client-side prediction/reconciliation, rollback netcode и P2P. Не включать их в обязательный server-authoritative MVP.
 

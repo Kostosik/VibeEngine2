@@ -5,7 +5,7 @@
 **Статус:** Physics 2D интегрирована в Runtime; Physics 3D представляет низкоуровневую основу без полноценной симуляции. PHYS-01 и PHYS-02 интегрированы и проверены в master (PR #16 и #23).\
 **Последнее обновление:** 21.12.2026.
 
-Связанные документы: [ROADMAP](ROADMAP.md), [ROADMAP SYSTEMS](ROADMAP_SYSTEMS.md) (этап 2 — Tilemap Collision), [ROADMAP NET](ROADMAP_NET.md), [Physics API](API/Physics.md), [Runtime API](API/Runtime.md), [Simulations API](API/Simulations.md), [ECS Transforms](API/ECS/Transforms.md), [Hosting Server](API/Hosting-Server.md), [Support Matrix](SUPPORT_MATRIX.md).
+Связанные документы: [ROADMAP](README.md), [ROADMAP SYSTEMS](SYSTEMS.md) (этап 2 — Tilemap Collision), [ROADMAP NET](NET.md), [Physics API](../API/Physics.md), [Runtime API](../API/Runtime.md), [Simulations API](../API/Simulations.md), [ECS Transforms](../API/ECS/Transforms.md), [Hosting Server](../API/Hosting-Server.md), [Support Matrix](../SUPPORT_MATRIX.md).
 
 ## 1. Цель
 
@@ -122,7 +122,7 @@ Godot — ориентир по функциональности (тела, coll
 - Debian 13 Linux x64, .NET SDK 8.0.428, Release: Engine.Tests и зависимости собраны (без ошибок; существующие предупреждения CS8602, CS0618). Целевые тесты Physics, ECS, World, Runtime, Simulations, Serialization, PhysicsValidatorTests: **360/360 успешно**, 0 failed, 0 skipped. После merge тот же фильтр и проверенное неизменное дерево master с `--no-build --no-restore`: **360/360 успешно**. Один тест `BinaryFileSerializerTests.Save_WhenReplacingLockedFileFails_PreservesOriginalAndRemovesTemporaryFile` заранее исключён: ошибка воспроизводится на baseline Linux. Полный Windows/GUI/WASM suite не запускался; GitHub Actions не вернул результатов проверок для PR. Последующие интеграции не входят в проверенный SHA.
 - Оптимизация: пропуск обхода потерянных контактов при отсутствии sleeping dynamic bodies (включая проверку тел без transform/collider), обмен переиспользуемых словарей истории вместо копирования, пропуск нулевого damping. Без изменения solver или новых абстракций.
 - Производительность: диагностические парные Release-замеры CPU-времени на одной CPU, 90 warm-up ticks для каждой версии, 16 пар по 6 ticks, одинаковые зависимости, один процесс с изолированными AssemblyLoadContext, повтор с обратным порядком. Медиана попарных отношений времени PHYS-02/master: sparse 5000 тел **+9,0% / +0,8%**; dense 3811 контактов **+0,9% / +9,2%**; 1000 sleeping dynamic + 1000 static supports **+2,5% / +14,0%**; 1000 awake dynamic + 1000 static supports **+4,0% / +12,6%**. Один повтор sleeping дал суммарное время около +17%, третий замер (24 пары) — +2,6% по медиане, +3,4% по сумме. Устойчивое превышение контрольного порога +15% не воспроизведено; в стабильных сценах существенного дополнительного allocation не обнаружено. Это ограниченные облачные workloads с вариативностью результатов, не гарантия production performance; диагностический harness не входит в PR. Системное профилирование и воспроизводимый benchmark suite — PHYS-05.
-- Оставшиеся ограничения: Exit может содержать идентификатор уже уничтоженной сущности и последний manifold; перед обращением к ECS необходимо проверить актуальность entity/components. Restore/reset инвалидирует историю, но не внешнюю очередь EventBus и не воспроизводит solver state; выполняется на безопасной границе симуляции. Нет гарантий обнаружения контактов, существовавших только внутри substeps, CCD или полноценного rollback/replay. Motion API и управление персонажами остаются отдельными задачами; PHYS-03 не начата. Подробные контракты: [Physics API](API/Physics.md), [ECS State and Snapshots](API/ECS/State-and-Snapshots.md).
+- Оставшиеся ограничения: Exit может содержать идентификатор уже уничтоженной сущности и последний manifold; перед обращением к ECS необходимо проверить актуальность entity/components. Restore/reset инвалидирует историю, но не внешнюю очередь EventBus и не воспроизводит solver state; выполняется на безопасной границе симуляции. Нет гарантий обнаружения контактов, существовавших только внутри substeps, CCD или полноценного rollback/replay. Motion API и управление персонажами остаются отдельными задачами; PHYS-03 не начата. Подробные контракты: [Physics API](../API/Physics.md), [ECS State and Snapshots](../API/ECS/State-and-Snapshots.md).
 
 ### PHYS-03 — Physics 2D Spatial Query & Motion foundation
 
@@ -151,7 +151,7 @@ Godot — ориентир по функциональности (тела, coll
 
 ### PHYS-06 — Physics/Tilemap Collision Integration
 
-Единственный владелец реализации Tilemap/grid collision bridge — PHYS-06. [ROADMAP_SYSTEMS, этап 2](ROADMAP_SYSTEMS.md#5-этап-2-2d-physics-и-tilemap-collision) сохраняет направление и ссылку на эту задачу.
+Единственный владелец реализации Tilemap/grid collision bridge — PHYS-06. [ROADMAP_SYSTEMS, этап 2](SYSTEMS.md#5-этап-2-2d-physics-и-tilemap-collision) сохраняет направление и ссылку на эту задачу.
 
 - Определить независимый от игры контракт collision source: tile IDs/layers, collision shape, layer/mask и material.
 - Реализовать генерацию static collision geometry; оценить объединение соседних совместимых клеток/контуров при доказанной пользе, избегая отдельного PhysicsBody/Collider на каждый tile без необходимости.

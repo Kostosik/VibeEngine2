@@ -6,7 +6,7 @@
 **Проверочный игровой проект:** [Kostosik/BomberMan](https://github.com/Kostosik/BomberMan), ревизия `97e2aba43e196ccc871d1e2423d205ef030ba7e1`.  
 **Актуализация границ ответственности:** 2026-12-21 (DOC-01).  
 **Статус:** план общих подсистем и межсистемной интеграции на основе пробелов, обнаруженных при создании браузерной сетевой 2D-игры. Статусы делегированных задач ведутся в специализированных ROADMAP; собственные задачи не начаты, если явно не отмечено иное.  
-**Связанные планы:** [ROADMAP](ROADMAP.md), [ROADMAP WEB](ROADMAP_WEB.md), [ROADMAP NET](ROADMAP_NET.md), [ROADMAP PHYSICS](ROADMAP_PHYSICS.md), [ROADMAP WORLD](ROADMAP_WORLD.md), [ROADMAP CORE](ROADMAP_CORE.md).
+**Связанные планы:** [ROADMAP](README.md), [ROADMAP WEB](WEB.md), [ROADMAP NET](NET.md), [ROADMAP PHYSICS](PHYSICS.md), [ROADMAP WORLD](WORLD.md), [ROADMAP CORE](CORE.md).
 
 ---
 
@@ -70,7 +70,7 @@ BomberMan использует собственную BoardState и BoardPhysics
 ## 4. Этап 1. Engine.UI — единый runtime workflow
 
 **Приоритет:** P1.  
-**Текущее состояние:** Engine.UI имеет widgets, layout, focus, pointer/key routing, screens, overlays, UiAsset и UiActionRuntime. Общий опциональный lifecycle остаётся задачей этого этапа. Browser ITextInput реализован в WEB-UI-01 для проверенного desktop-browser baseline; полноценный WebGL Font Manager не завершён. Платформенные ограничения и результаты проверок ведутся в [ROADMAP_WEB, этап 2](ROADMAP_WEB.md#этап-2-browser-input-и-ui-integration).
+**Текущее состояние:** Engine.UI имеет widgets, layout, focus, pointer/key routing, screens, overlays, UiAsset и UiActionRuntime. Общий опциональный lifecycle остаётся задачей этого этапа. Browser ITextInput реализован в WEB-UI-01 для проверенного desktop-browser baseline; полноценный WebGL Font Manager не завершён. Платформенные ограничения и результаты проверок ведутся в [ROADMAP_WEB, этап 2](WEB.md#этап-2-browser-input-и-ui-integration).
 
 ### Задачи
 
@@ -78,9 +78,9 @@ BomberMan использует собственную BoardState и BoardPhysics
 
 1.2. [ ] Подключить общий lifecycle к Host/EngineGame через явную optional composition. Проверить порядок относительно game input, update и rendering. Browser-specific адаптация принадлежит ROADMAP_WEB.
 
-1.3. Browser ITextInput — [WEB-UI-01](ROADMAP_WEB.md#web-ui-01--результат-интеграции-2026-12-20); оставшиеся платформенные ограничения ведутся в ROADMAP_WEB.
+1.3. Browser ITextInput — [WEB-UI-01](WEB.md#web-ui-01--результат-интеграции-2026-12-20); оставшиеся платформенные ограничения ведутся в ROADMAP_WEB.
 
-1.4. Browser UI rendering и интеграционные проверки — [ROADMAP_WEB, этап 2](ROADMAP_WEB.md#этап-2-browser-input-и-ui-integration).
+1.4. Browser UI rendering и интеграционные проверки — [ROADMAP_WEB, этап 2](WEB.md#этап-2-browser-input-и-ui-integration).
 
 1.5. [ ] Проверить общие контракты UiAsset/UiAssetLoader/UiActionRuntime и Desktop workflow. Игровые UI actions должны обращаться к общим событиям/командам. Browser-specific загрузка и проверки принадлежат ROADMAP_WEB.
 
@@ -94,7 +94,7 @@ BomberMan использует собственную BoardState и BoardPhysics
 
 **Приоритет:** P1 для tile-based игр.  
 **Статус:** не начато.  
-**Владелец реализации:** [PHYS-06 — Physics/Tilemap Collision Integration](ROADMAP_PHYSICS.md#phys-06--physicstilemap-collision-integration).
+**Владелец реализации:** [PHYS-06 — Physics/Tilemap Collision Integration](PHYSICS.md#phys-06--physicstilemap-collision-integration).
 
 Направление сохраняется в общем порядке развития подсистем. Требования бывших задач 2.1–2.7 и критерии готовности объединены в PHYS-06; отдельная реализация в ROADMAP_SYSTEMS не планируется. Editor preview/diagnostics и chunk integration согласуются с соответствующими направлениями.
 
@@ -144,7 +144,7 @@ BomberMan использует собственную BoardState и BoardPhysics
 
 **Приоритет:** P2; требуется в первую очередь для больших или бесшовных миров.
 
-**Границы:** это межсистемная интеграция, а не второй механизм streaming/persistence. [ROADMAP_WORLD, WORLD-04–06](ROADMAP_WORLD.md#world-04--streaming-reliability) владеет chunk lifecycle, residency, streaming и persistence; Graphics2D — Tilemap asset/runtime rendering и визуальным представлением; Content — загрузкой ресурсов, кэшем и ownership; [PHYS-06](ROADMAP_PHYSICS.md#phys-06--physicstilemap-collision-integration) — генерацией и обновлением физической геометрии; Editor — workflow редактирования.
+**Границы:** это межсистемная интеграция, а не второй механизм streaming/persistence. [ROADMAP_WORLD, WORLD-04–06](WORLD.md#world-04--streaming-reliability) владеет chunk lifecycle, residency, streaming и persistence; Graphics2D — Tilemap asset/runtime rendering и визуальным представлением; Content — загрузкой ресурсов, кэшем и ownership; [PHYS-06](PHYSICS.md#phys-06--physicstilemap-collision-integration) — генерацией и обновлением физической геометрии; Editor — workflow редактирования.
 
 ### Задачи
 
@@ -164,7 +164,7 @@ BomberMan использует собственную BoardState и BoardPhysics
 
 **Приоритет:** P2.
 
-**Границы:** межсистемная интеграция диагностики. [CORE-06](ROADMAP_CORE.md#следующие-задачи) владеет общими контрактами диагностики и логирования; Runtime обеспечивает доступ и lifecycle без обязательной зависимости от Tooling/Editor. Подсистемы владеют семантикой своих метрик и событий, Tooling — сбором, агрегацией и профилированием, Editor — инструментами отображения, Graphics — механизмами debug draw. Не создавать второй общий Diagnostics API.
+**Границы:** межсистемная интеграция диагностики. [CORE-06](CORE.md#следующие-задачи) владеет общими контрактами диагностики и логирования; Runtime обеспечивает доступ и lifecycle без обязательной зависимости от Tooling/Editor. Подсистемы владеют семантикой своих метрик и событий, Tooling — сбором, агрегацией и профилированием, Editor — инструментами отображения, Graphics — механизмами debug draw. Не создавать второй общий Diagnostics API.
 
 ### Задачи
 

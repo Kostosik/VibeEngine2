@@ -2,8 +2,8 @@
 
 **Дата формирования:** 20.12.2026.  
 **Исходная ревизия master:** `242b7bace8f3301992c440a8971c8699f03d670e`.  
-**Статус:** Physics 2D интегрирована в Runtime; Physics 3D представляет низкоуровневую основу без полноценной симуляции. PHYS-01 интегрирована и проверена в master (PR #16); PHYS-02 не начата.  
-**Последнее обновление:** 20.12.2026.
+**Статус:** Physics 2D интегрирована в Runtime; Physics 3D представляет низкоуровневую основу без полноценной симуляции. PHYS-01 и PHYS-02 интегрированы и проверены в master (PR #16 и #23).\
+**Последнее обновление:** 21.12.2026.
 
 Связанные документы: [ROADMAP](ROADMAP.md), [ROADMAP SYSTEMS](ROADMAP_SYSTEMS.md) (этап 2 — Tilemap Collision), [ROADMAP NET](ROADMAP_NET.md), [Physics API](API/Physics.md), [Runtime API](API/Runtime.md), [Simulations API](API/Simulations.md), [ECS Transforms](API/ECS/Transforms.md), [Hosting Server](API/Hosting-Server.md), [Support Matrix](SUPPORT_MATRIX.md).
 
@@ -70,12 +70,12 @@ Godot — ориентир по функциональности (тела, coll
 
 Статусы: `Не начато`, `В работе`, `Реализовано в ветке`, `Интегрировано и проверено`, `Отложено`. «Реализовано в ветке» не означает готовность на master.
 
-Ниже PHYS-02 и последующие — предлагаемые границы независимых задач для отдельного согласования; не разрешение на их реализацию.
+Ниже PHYS-03 и последующие — предлагаемые границы независимых задач для отдельного согласования; не разрешение на их реализацию.
 
 | ID | Задача | Приоритет | Зависимости | Статус |
 |---|---|---|---|---|
 | PHYS-01 | Physics 2D Query Consistency | P0 | Нет | Интегрировано и проверено |
-| PHYS-02 | Physics 2D Contact & Lifecycle Reliability | P0 | PHYS-01 — последовательная интеграция | Не начато |
+| PHYS-02 | Physics 2D Contact & Lifecycle Reliability | P0 | PHYS-01, WORLD-01 (единый StateRestoreVersion) | Интегрировано и проверено |
 | PHYS-03 | Physics 2D Spatial Query & Motion foundation | P1 | PHYS-01, PHYS-02 | Не начато |
 | PHYS-04 | Physics 2D Character Movement | P1 | PHYS-03 | Не начато |
 | PHYS-05 | Physics Simulation Stability & Performance | P1 | PHYS-01, PHYS-02 | Не начато |
@@ -86,7 +86,7 @@ Godot — ориентир по функциональности (тела, coll
 | PHYS-10 | Physics 3D Character Movement | P2 | PHYS-09 | Не начато |
 | PHYS-11 | Physics API, Shapes, Constraints & Authoring extensions | P2/по потребности | Проверенная 2D/3D основа | Не начато |
 
-Рекомендуемый ближайший порядок (PHYS-01 завершена): отдельное согласование и проектирование PHYS-02 → PHYS-03 → PHYS-04. PHYS-05 и PHYS-06 вести после соответствующих зависимостей; PHYS-07 можно проектировать независимо от 2D и NET. При конфликте общих файлов/контрактов задачи выполняются последовательно.
+Рекомендуемый ближайший порядок (PHYS-01 и PHYS-02 завершены): отдельное согласование и проектирование PHYS-03 → PHYS-04. PHYS-05 и PHYS-06 вести после соответствующих зависимостей; PHYS-07 можно проектировать независимо от 2D и NET. При конфликте общих файлов/контрактов задачи выполняются последовательно.
 
 ## 5. Содержание и критерии готовности задач
 
@@ -113,6 +113,16 @@ Godot — ориентир по функциональности (тела, coll
 - Сохранить существующие EventBus и phase semantics, исправлять воспроизводимые проблемы.
 
 **Критерий:** нет stale contacts, ссылок на уничтоженные сущности и ошибочных query results после lifecycle transitions; документирован контракт contact events при reset/restore; тесты проверяют выбранную семантику событий и ресурсы в headless режиме.
+
+**Фактический статус: интегрировано и проверено 21.12.2026.** [PR #23](https://github.com/Kostosik/VibeEngine2/pull/23), ветка [feature/phys-02-contact-lifecycle-reliability](https://github.com/Kostosik/VibeEngine2/tree/feature/phys-02-contact-lifecycle-reliability).
+
+- Надёжность Enter/Stay/Exit при изменении компонентов, типов контактов и generation сущностей; события отражают итог fixed-step, не все промежуточные подшаги. Sleeping dynamic bodies пробуждаются при изменении или потере опоры, включая временное отсутствие transform. Reset/restore и завершение Runtime инвалидируют производное контактное состояние; query index перестраивается после restore.
+- Совместимость с [WORLD-01 (PR #21)](https://github.com/Kostosik/VibeEngine2/pull/21): используется единый `World.StateRestoreVersion`. Engine.ECS/World.cs и Engine.World не изменены относительно master; архитектура, порядок fixed-систем и зависимости сохранены. В PR 9 файлов (Physics, Runtime, тесты, документация Physics/ECS).
+- База интеграции: `ee6b12a0d0d34faabd7ed14d48d57da39f424d0f` (master с WORLD-01 и исправлением тестового контракта Editor). Проверенный HEAD PR: [a766ab51512ff3db094a0beb3c1be446e24061f8](https://github.com/Kostosik/VibeEngine2/commit/a766ab51512ff3db094a0beb3c1be446e24061f8). Merge в master: [4ec2f53b87380a06b4a9b3c214c0147f27e31de5](https://github.com/Kostosik/VibeEngine2/commit/4ec2f53b87380a06b4a9b3c214c0147f27e31de5). Дерево обоих коммитов `a6acca4dc94bb6cad4dab71b8cd2552a56feae53` совпадает с локально протестированным.
+- Debian 13 Linux x64, .NET SDK 8.0.428, Release: Engine.Tests и зависимости собраны (без ошибок; существующие предупреждения CS8602, CS0618). Целевые тесты Physics, ECS, World, Runtime, Simulations, Serialization, PhysicsValidatorTests: **360/360 успешно**, 0 failed, 0 skipped. После merge тот же фильтр и проверенное неизменное дерево master с `--no-build --no-restore`: **360/360 успешно**. Один тест `BinaryFileSerializerTests.Save_WhenReplacingLockedFileFails_PreservesOriginalAndRemovesTemporaryFile` заранее исключён: ошибка воспроизводится на baseline Linux. Полный Windows/GUI/WASM suite не запускался; GitHub Actions не вернул результатов проверок для PR. Последующие интеграции не входят в проверенный SHA.
+- Оптимизация: пропуск обхода потерянных контактов при отсутствии sleeping dynamic bodies (включая проверку тел без transform/collider), обмен переиспользуемых словарей истории вместо копирования, пропуск нулевого damping. Без изменения solver или новых абстракций.
+- Производительность: диагностические парные Release-замеры CPU-времени на одной CPU, 90 warm-up ticks для каждой версии, 16 пар по 6 ticks, одинаковые зависимости, один процесс с изолированными AssemblyLoadContext, повтор с обратным порядком. Медиана попарных отношений времени PHYS-02/master: sparse 5000 тел **+9,0% / +0,8%**; dense 3811 контактов **+0,9% / +9,2%**; 1000 sleeping dynamic + 1000 static supports **+2,5% / +14,0%**; 1000 awake dynamic + 1000 static supports **+4,0% / +12,6%**. Один повтор sleeping дал суммарное время около +17%, третий замер (24 пары) — +2,6% по медиане, +3,4% по сумме. Устойчивое превышение контрольного порога +15% не воспроизведено; в стабильных сценах существенного дополнительного allocation не обнаружено. Это ограниченные облачные workloads с вариативностью результатов, не гарантия production performance; диагностический harness не входит в PR. Системное профилирование и воспроизводимый benchmark suite — PHYS-05.
+- Оставшиеся ограничения: Exit может содержать идентификатор уже уничтоженной сущности и последний manifold; перед обращением к ECS необходимо проверить актуальность entity/components. Restore/reset инвалидирует историю, но не внешнюю очередь EventBus и не воспроизводит solver state; выполняется на безопасной границе симуляции. Нет гарантий обнаружения контактов, существовавших только внутри substeps, CCD или полноценного rollback/replay. Motion API и управление персонажами остаются отдельными задачами; PHYS-03 не начата. Подробные контракты: [Physics API](API/Physics.md), [ECS State and Snapshots](API/ECS/State-and-Snapshots.md).
 
 ### PHYS-03 — Physics 2D Spatial Query & Motion foundation
 
@@ -231,7 +241,7 @@ dotnet run --project Engine.Benchmarks/Engine.Benchmarks.csproj -c Release -- --
 ## 9. Ближайшее действие
 
 1. PHYS-01: ревью, исправление, интеграция и регрессионные проверки завершены (PR #16).
-2. После отдельного согласования спроектировать PHYS-02: конкретные воспроизводимые lifecycle сценарии, границы изменений, тесты и совместимость ECS/Simulation. PHYS-02 пока не начата; не приступать к реализации без согласования.
+2. PHYS-02: интеграция, проверка совместимости WORLD-01 и регрессии завершены (PR #23). После отдельного разрешения спроектировать PHYS-03; не приступать к реализации без согласования.
 3. При наличии отдельного исполнителя рассмотреть независимый PHYS-07 (только 3D geometry/detector), не меняя общие контракты параллельно.
 
 ## 10. Вне текущего плана

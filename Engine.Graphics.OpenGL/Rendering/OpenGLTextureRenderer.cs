@@ -15,7 +15,7 @@ internal sealed class OpenGLTextureRenderer : IDisposable
     private readonly OpenGLTextureManager _textures;
     private const int SpritesPerBatch = 1024;
     private const int MaxTexturesPerBatch = 16;
-
+    private const int FloatsPerVertex = 9;
     private readonly GL _gl;
     private readonly Camera2D _camera;
     private readonly OpenGLShaderProgram _shader;
@@ -31,7 +31,7 @@ internal sealed class OpenGLTextureRenderer : IDisposable
         new float[
             SpritesPerBatch *
             6 *
-            5];
+            FloatsPerVertex];
 
     private int _vertexCount;
     private int _batchTextureCount;
@@ -162,7 +162,7 @@ internal sealed class OpenGLTextureRenderer : IDisposable
 
         // Если для следующего спрайта недостаточно места,
         // отправляем текущий пакет на отрисовку.
-        if (_vertexCount + 6 > _vertices.Length / 5)
+        if (_vertexCount + 6 > _vertices.Length / FloatsPerVertex)
         {
             Flush();
         }
@@ -233,7 +233,7 @@ internal sealed class OpenGLTextureRenderer : IDisposable
         float height,
         Rectangle uv,
         ClipRegion region,
-        float rotationDegrees)
+        float rotationDegrees, UiColor? tint = null)
     {
         if (width <= 0.0f ||
             height <= 0.0f ||
@@ -300,19 +300,19 @@ internal sealed class OpenGLTextureRenderer : IDisposable
                 clipped[0].Position.X,
                 clipped[0].Position.Y,
                 clipped[0].UV.X,
-                clipped[0].UV.Y);
+                clipped[0].UV.Y,tint);
 
             AddVertex(
                 clipped[i].Position.X,
                 clipped[i].Position.Y,
                 clipped[i].UV.X,
-                clipped[i].UV.Y);
+                clipped[i].UV.Y,tint);
 
             AddVertex(
                 clipped[i + 1].Position.X,
                 clipped[i + 1].Position.Y,
                 clipped[i + 1].UV.X,
-                clipped[i + 1].UV.Y);
+                clipped[i + 1].UV.Y, tint);
         }
     }
 
@@ -336,7 +336,7 @@ internal sealed class OpenGLTextureRenderer : IDisposable
                 command.Size.Y,
                 command.UV,
                 region,
-                command.RotationDegrees);
+                command.RotationDegrees, tint: command.EffectiveTint);
 
             return;
         }
@@ -351,7 +351,7 @@ internal sealed class OpenGLTextureRenderer : IDisposable
                 command.Size.Y,
                 command.UV,
                 command.ClipRect.Value,
-                command.RotationDegrees);
+                command.RotationDegrees, tint: command.EffectiveTint);
 
             return;
         }
@@ -361,7 +361,7 @@ internal sealed class OpenGLTextureRenderer : IDisposable
             command.Position,
             command.Size,
             command.UV,
-            command.RotationDegrees);
+            command.RotationDegrees, tint: command.EffectiveTint);
     }
 
     private void AddClippedQuad(
@@ -373,7 +373,7 @@ internal sealed class OpenGLTextureRenderer : IDisposable
         Rectangle uv,
         Rectangle clip,
         float rotationDegrees = 0.0f,
-        Vector2? rotationOrigin = null)
+        Vector2? rotationOrigin = null, UiColor? tint = null)
     {
         if (width <= 0.0f ||
             height <= 0.0f ||
@@ -429,7 +429,7 @@ internal sealed class OpenGLTextureRenderer : IDisposable
             bottom - top,
             clippedUv,
             rotationDegrees,
-            origin);
+            origin,tint);
     }
 
     public void Draw(
@@ -506,7 +506,7 @@ internal sealed class OpenGLTextureRenderer : IDisposable
         Vector2 position,
         Vector2 size,
         Rectangle uv,
-        float rotationDegrees = 0.0f)
+        float rotationDegrees = 0.0f, UiColor? tint = null)
     {
         if (!PrepareTextureBatch(texture))
         {
@@ -519,7 +519,7 @@ internal sealed class OpenGLTextureRenderer : IDisposable
             size.X,
             size.Y,
             uv,
-            rotationDegrees);
+            rotationDegrees,null,tint);
     }
 
     public void End()
@@ -604,7 +604,7 @@ internal sealed class OpenGLTextureRenderer : IDisposable
     float height,
     Rectangle uv,
     float rotationDegrees = 0.0f,
-    Vector2? rotationOrigin = null)
+    Vector2? rotationOrigin = null, UiColor? tint = null)
     {
         var right = x + width;
         var bottom = y + height;
@@ -640,14 +640,17 @@ internal sealed class OpenGLTextureRenderer : IDisposable
                 topRight,
                 bottomRight,
                 bottomLeft),
-            uv);
+            uv,tint);
     }
 
     private void AddQuad(
         CameraRenderTargetQuad2D quad,
-        Rectangle uv)
+        Rectangle uv,
+        UiColor? tint = null)
     {
-        for (var i = 0; i < CameraRenderTargetQuad2D.VertexCount; i++)
+        for (var i = 0;
+            i < CameraRenderTargetQuad2D.VertexCount;
+            i++)
         {
             var vertex = quad.GetVertex(i, uv);
 
@@ -655,7 +658,8 @@ internal sealed class OpenGLTextureRenderer : IDisposable
                 vertex.Position.X,
                 vertex.Position.Y,
                 vertex.UV.X,
-                vertex.UV.Y);
+                vertex.UV.Y,
+                tint);
         }
     }
 
@@ -685,16 +689,24 @@ internal sealed class OpenGLTextureRenderer : IDisposable
         float x,
         float y,
         float u,
-        float v)
+        float v,
+        UiColor? tint = null)
     {
+        var color = tint ?? UiColor.White;
+
         var index =
-            _vertexCount * 5;
+            _vertexCount * FloatsPerVertex;
 
         _vertices[index] = x;
         _vertices[index + 1] = y;
         _vertices[index + 2] = u;
         _vertices[index + 3] = v;
         _vertices[index + 4] = _currentTextureSlot;
+
+        _vertices[index + 5] = color.R / 255.0f;
+        _vertices[index + 6] = color.G / 255.0f;
+        _vertices[index + 7] = color.B / 255.0f;
+        _vertices[index + 8] = color.A / 255.0f;
 
         _vertexCount++;
     }
@@ -734,7 +746,7 @@ internal sealed class OpenGLTextureRenderer : IDisposable
 
             var vertexData = _vertices.AsSpan(
                 0,
-                _vertexCount * 5);
+                _vertexCount * FloatsPerVertex);
 
             _gl.BufferData<float>(
                 BufferTargetARB.ArrayBuffer,
@@ -799,7 +811,7 @@ internal sealed class OpenGLTextureRenderer : IDisposable
                     BufferUsageARB.DynamicDraw);
 
                 const uint stride =
-                    5 * sizeof(float);
+                    FloatsPerVertex * sizeof(float);
 
                 _gl.VertexAttribPointer(
                     0,
@@ -830,6 +842,16 @@ internal sealed class OpenGLTextureRenderer : IDisposable
                     4 * sizeof(float));
 
                 _gl.EnableVertexAttribArray(2);
+
+                _gl.VertexAttribPointer(
+                    3,
+                    4,
+                    VertexAttribPointerType.Float,
+                    false,
+                    stride,
+                    5 * sizeof(float));
+
+                _gl.EnableVertexAttribArray(3);
             }
             finally
             {
@@ -929,10 +951,11 @@ internal sealed class OpenGLTextureRenderer : IDisposable
     layout (location = 0) in vec2 aPosition;
     layout (location = 1) in vec2 aTexCoord;
     layout (location = 2) in float aTextureIndex;
-
+    layout (location = 3) in vec4 aTint;
     uniform vec2 uResolution;
 
     out vec2 vTexCoord;
+    out vec4 vTint;
     flat out int vTextureIndex;
 
     void main()
@@ -955,6 +978,7 @@ internal sealed class OpenGLTextureRenderer : IDisposable
 
         vTexCoord = aTexCoord;
         vTextureIndex = int(aTextureIndex);
+        vTint = aTint;
     }
     """;
 
@@ -962,6 +986,7 @@ internal sealed class OpenGLTextureRenderer : IDisposable
     #version 330 core
 
     in vec2 vTexCoord;
+    in vec4 vTint;
     flat in int vTextureIndex;
 
     uniform sampler2D uTextures[16];
@@ -991,6 +1016,7 @@ internal sealed class OpenGLTextureRenderer : IDisposable
 
             default: FragColor = vec4(1.0, 0.0, 1.0, 1.0); break;
         }
+        FragColor *= vTint;
     }
     """;
 }

@@ -50,6 +50,20 @@ public sealed class UiInputRouter
 
     public bool IsDragging => _dragDrop.IsDragging;
 
+    internal UiWidget? HoveredWidget =>
+    _hoveredWidget;
+
+    internal Engine.Core.Math.Vector2 PointerPosition =>
+        _pointer.Position;
+
+    internal bool IsPointerBusy =>
+        _capturedWidget is not null ||
+        IsDragging ||
+        _pointer.IsDown(InputMouseButton.Left) ||
+        _pointer.IsDown(InputMouseButton.Middle) ||
+        _pointer.IsDown(InputMouseButton.Right) ||
+        MathF.Abs(_pointer.ScrollDelta) > 0.0001f;
+
     public float DragStartThreshold
     {
         get => _dragDrop.DragStartThreshold;

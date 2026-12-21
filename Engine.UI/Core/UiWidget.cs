@@ -11,7 +11,7 @@ public abstract class UiWidget
     public UiContainer? Parent { get; internal set; }
 
     public bool Visible { get; set; } = true;
-
+    public string? Tooltip { get; set; }
     public bool Enabled { get; set; } = true;
     public float RotationDegrees { get; set; }
     public bool Focusable { get; set; }

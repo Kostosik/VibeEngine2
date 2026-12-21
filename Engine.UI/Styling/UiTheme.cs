@@ -11,6 +11,21 @@ public sealed class UiTheme
     public UiColor PanelBackground { get; init; } =
         new(20, 20, 20, 220);
 
+    public UiColor TooltipBackground { get; init; } =
+    new(35, 35, 35, 255);
+
+    public UiColor TooltipBorder { get; init; } =
+        new(80, 80, 80, 255);
+
+    public UiColor TooltipText { get; init; } =
+        UiColor.White;
+
+    public float TooltipFontSize { get; init; } =
+        14.0f;
+
+    public UiThickness TooltipPadding { get; init; } =
+        new(8.0f, 4.0f, 8.0f, 4.0f);
+
     public float ButtonWidth { get; init; } = 180.0f;
 
     public float ButtonHeight { get; init; } = 42.0f;

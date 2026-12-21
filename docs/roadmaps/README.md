@@ -67,6 +67,7 @@
 | [ROADMAP WORLD](WORLD.md) | Пространственная организация мира, residency, streaming, persistence и интеграция пространственных кандидатов с Networking |
 | [ROADMAP WEB](WEB.md) | Browser Host, WebGL, платформенные Input/UI/Content/Audio и Browser Build/Publish |
 | [ROADMAP SYSTEMS](SYSTEMS.md) | Общие UI lifecycle, Animation, Input composites, Tilemap/World bridge и межсистемная диагностика |
+| [ROADMAP NAVIGATION](NAVIGATION.md) | Grid/Graph, NavMesh 2D/3D, запросы, карты, агенты и интеграция навигации |
 | [ROADMAP EDITOR DESIGN](EDITOR_DESIGN.md) | Визуальное качество и удобство редактора без изменения доменной архитектуры |
 
 Каждый специализированный ROADMAP является источником актуальных статусов, требований, критериев готовности, результатов проверок и ограничений собственных задач. Ссылки на задачи других ROADMAP не создают отдельную реализацию того же механизма. Общий ROADMAP координирует направления, приоритеты и зависимости; функциональное развитие Editor и уникальные задачи направлений без отдельного ROADMAP остаются здесь. Визуальное развитие Editor ведётся в ROADMAP_EDITOR_DESIGN, не подменяя функциональный Editor workflow.
@@ -274,7 +275,7 @@ Hierarchy поддерживает создание, переименовани�
 
 2.6. **Physics, Particles, Audio и Camera.** Развитие физического механизма принадлежит [ROADMAP_PHYSICS](PHYSICS.md). Общий ROADMAP владеет оставшимися задачами Particles, Audio и Camera и сквозной проверкой совместного использования всех четырёх систем в одной сцене: порядок обновления, ownership ресурсов, сериализация настроек, runtime поведение и диагностические инструменты. Не переписывать существующие системы без обоснованной потребности.
 
-2.7. **Navigation.** Согласовать grid/chunk navigation с World/Tilemap только при определённом контракте карты и обновления геометрии. Связь AI с Navigation планировать в специализированном направлении.
+2.7. **Navigation.** Сквозной 2D workflow использует [ROADMAP NAVIGATION](NAVIGATION.md); интеграция Grid/Chunk Navigation с World/Tilemap принадлежит NAV-04. Не дублировать реализацию специализированного плана.
 
 ### Критерии завершения
 
@@ -447,7 +448,7 @@ Core владеет общими контрактами и оптимизаци�
 
 ### Направления
 
-6.1. **AI и Navigation.** Подключить AISystem и scheduler к стандартному Runtime при определённом контракте жизненного цикла. Согласовать navigation grids/chunks с World/Tilemap. Проверить path queries, perception, memory, Behavior Trees и Utility AI на реальном игровом сценарии. Оценивать алгоритмы по назначению и производительности, а не только по названиям API.
+6.1. **AI и Navigation.** Подключить AISystem и scheduler к стандартному Runtime при определённом контракте жизненного цикла. Проверить perception, memory, Behavior Trees и Utility AI на реальном игровом сценарии. Навигационные запросы, runtime и агенты принадлежат [ROADMAP NAVIGATION](NAVIGATION.md); AI сохраняет ответственность за выбор целей и решений. Оценивать алгоритмы по назначению и производительности.
 
 6.2. **Scripting.** Завершить пользовательский путь от script definition/asset до назначения объекту, вызова lifecycle, сохранения назначения и runtime fault diagnostics. Явно документировать границы безопасности и то, какие языки/модели исполнения поддерживаются.
 
@@ -503,6 +504,7 @@ Core владеет общими контрактами и оптимизаци�
 | WORLD и NET | WORLD-07 использует пространственные кандидаты WORLD-01/02 и authoritative replication baseline NET; сетевой interest принадлежит NET |
 | SYSTEMS, WORLD и PHYSICS | Tilemap/World bridge зависит от необходимых контрактов WORLD-04–06 и PHYS-06; готовность проверяется перед интеграцией |
 | SYSTEMS и WEB | Общий UI lifecycle принадлежит SYSTEMS, платформенная адаптация — WEB; сквозной UI workflow требует согласования обоих направлений |
+| NAVIGATION, CORE, WORLD, PHYSICS и SYSTEMS | Проверять пересечения каждого NAV-этапа; Navigation владеет навигационными данными и маршрутами, не дублирует Jobs, streaming и collision; внешние зависимости определяются по сценарию |
 | Content и WEB | Общие контракты Content и платформенный Browser asset workflow согласуются без дублирования механизмов |
 | PHYSICS и общий 3D workflow | PHYS-07/08 развиваются самостоятельно; PHYS-09 согласуется с задачами 3.8–3.9 и решением о поздней стандартной 3D Runtime-интеграции |
 | Editor workflow и EDITOR_DESIGN | Функциональные критерии и визуальное развитие разделены; общие точки изменения согласуются |
@@ -560,6 +562,7 @@ Core владеет общими контрактами и оптимизаци�
 | [WORLD](WORLD.md) | WORLD-01 интегрирована | WORLD-02 не начата |
 | [WEB](WEB.md) | WEB-UI-01 и WEB-CONTENT-01 интегрированы; исследование растеризации TTF в WEB-UI-02 интегрировано | WebGL Font Manager отложен; полный UI/Content workflow и платформенное расширение остаются открытыми |
 | [SYSTEMS](SYSTEMS.md) | Границы ответственности согласованы в DOC-01; собственные задачи не начаты, если явно не отмечено иное | Общий UI lifecycle и другие задачи по согласованному порядку |
+| [NAVIGATION](NAVIGATION.md) | План NAV-01–10 согласован; реализация не начата | Отдельный аудит и согласование NAV-01 |
 | [EDITOR_DESIGN](EDITOR_DESIGN.md) | EDITOR-DESIGN-01–03 завершены | EDITOR-DESIGN-04 (Hierarchy) |
 
 ### Функциональный Editor workflow и базовый цикл проекта

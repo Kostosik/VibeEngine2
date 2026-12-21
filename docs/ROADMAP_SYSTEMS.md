@@ -5,7 +5,7 @@
 **Ревизия Engine:** `5e57dc106f9168447fa8e064c58c3854c924e9e2`  
 **Проверочный игровой проект:** [Kostosik/BomberMan](https://github.com/Kostosik/BomberMan), ревизия `97e2aba43e196ccc871d1e2423d205ef030ba7e1`.  
 **Статус:** сформирован план по интеграционным пробелам, обнаруженным при создании браузерной сетевой 2D-игры. Реализация задач этого roadmap не начиналась, если явно не отмечено иное.  
-**Связанные планы:** [ROADMAP](ROADMAP.md), [ROADMAP WEB](ROADMAP_WEB.md), [ROADMAP NET](ROADMAP_NET.md).
+**Связанные планы:** [ROADMAP](ROADMAP.md), [ROADMAP WEB](ROADMAP_WEB.md), [ROADMAP NET](ROADMAP_NET.md), [ROADMAP PHYSICS](ROADMAP_PHYSICS.md).
 
 ---
 
@@ -81,25 +81,10 @@ BomberMan использует собственную BoardState и BoardPhysics
 ## 5. Этап 2. 2D Physics и Tilemap Collision
 
 **Приоритет:** P1 для tile-based игр.  
-**Текущее состояние:** Physics2D уже предоставляет тела, формы, слои, материалы, запросы и систему столкновений. TileSet/Tilemap имеют отдельные assets/rendering, но не предоставляют готового общего механизма создания и обновления физической геометрии из выбранных tile layers.
+**Статус:** не начато.  
+**Владелец реализации:** [PHYS-06 — Physics/Tilemap Collision Integration](ROADMAP_PHYSICS.md#phys-06--physicstilemap-collision-integration).
 
-### Задачи
-
-2.1. [ ] Определить независимый от игры контракт collision source для Tilemap/grid data: какие tile IDs/layers создают collision, как задаются collision shape, layer/mask и material.
-
-2.2. [ ] Реализовать построение static collision geometry из tile data. Оценить объединение соседних клеток/контуров, чтобы не создавать отдельный PhysicsBody/Collider на каждый tile без необходимости.
-
-2.3. [ ] Реализовать обновление collision geometry при изменении тайлов. Изменения должны обновлять ограниченную область/region, а не пересобирать всю карту при каждой правке.
-
-2.4. [ ] Определить lifecycle, ownership и cleanup сгенерированных collider entities. Не смешивать их с игровыми сущностями, которые принадлежат Game.
-
-2.5. [ ] Проверить взаимодействие с Transform hierarchy, PhysicsSystem2D, collision layers/masks, triggers и spatial index.
-
-2.6. [ ] Добавить Editor preview/diagnostics для tile collision там, где это не требует превращать Editor в игровой runtime.
-
-2.7. [ ] Проверить статическую карту, частично разрушаемую карту и частые tile updates. Не реализовывать правила разрушения, урон, взрыв или добычу блоков в Engine.
-
-**Критерий:** игра может подключить общую Tilemap/grid collision generation, а Engine отвечает только за перевод данных collision source в физические shapes и их lifecycle.
+Направление сохраняется в общем порядке развития подсистем. Требования бывших задач 2.1–2.7 и критерии готовности объединены в PHYS-06; отдельная реализация в ROADMAP_SYSTEMS не планируется. Editor preview/diagnostics и chunk integration согласуются с соответствующими направлениями.
 
 ## 6. Этап 3. Animation Runtime Integration
 

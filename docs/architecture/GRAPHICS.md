@@ -119,52 +119,21 @@ Graphics Buffer Manager управляет GPU-хранилищем vertex и in
 
 ## 8. 2D Rendering
 
-Основные компоненты:
+2D renderer-ы используют общий Graphics API и очередь команд, не создавая отдельный графический pipeline. SpriteRenderer, TilemapRenderer и renderer частиц отвечают за визуализацию, а ECS, World Transform, Content и Runtime предоставляют данные и организуют их использование.
 
-- `SpriteComponent`;
-- `SpriteMaterialComponent`;
-- `SpriteRenderSystem`;
-- `SpriteRenderer`;
-- `TilemapRenderer`;
-- рендереры частиц.
+SpriteRenderSystem связывает SpriteComponent и SpriteMaterialComponent с WorldTransform2D и ресурсами текстур. Позиция WorldTransform2D задаёт центр спрайта; при формировании команды она преобразуется в верхний левый угол. Это отличается от непосредственного вызова SpriteRenderer.DrawWorld, принимающего верхний левый угол.
 
-Для спрайтов реализованы:
-
-- загрузка текстур;
-- изменение размеров;
-- позиционирование;
-- вращение;
-- отрицательный масштаб и отражение UV;
-- использование слоёв;
-- Camera Culling;
-- поддержка дополнительных каналов материала.
-
-Отрисовка спрайтов использует ECS и World Transform.
-
-Позиция Transform используется как центр спрайта.
+Подробные контракты спрайтов, размеров, вращения, отражения UV, слоёв и camera culling описаны в [Graphics2D API — Sprite и SpriteRenderer](../API/Graphics2D.md#2-sprite-и-spriterenderer) и [ECS SpriteRenderSystem и Runtime](../API/Graphics2D.md#5-ecs-spriterendersystem-и-runtime). Порядок взаимодействия renderer-ов описан в [порядке Runtime-отрисовки](../API/Graphics2D.md#10-порядок-runtime-отрисовки).
 
 ## 9. Normal Mapping и Lighting
 
-Для 2D предусмотрена работа с дополнительными каналами материалов:
+Материалы спрайтов передают графическим командам albedo и дополнительные каналы normal/emission. SpriteRenderSystem разрешает пути ресурсов и формирует команды с данными материала. Публичные параметры и требования к текстурам описаны в [Graphics2D API — SpriteMaterial](../API/Graphics2D.md#3-spritematerial-albedo-normal-и-emission).
 
-- Albedo;
-- Normal;
-- Emission.
+В OpenGL backend `OpenGLNormalBufferRenderer2D` отвечает за отрисовку normal maps в отдельном Normal Buffer Pass. При этом учитываются Normal Transform, сила Normal Mapping, преобразования камеры, вращение и отражения.
 
-`SpriteMaterialComponent` содержит пути дополнительных текстур и параметры материала.
+Модель вкладов освещения отделена от GPU-исполнения: providers собирают данные, LightingCore2D группирует вклады по каналам, а LightingRenderGraphExtension2D интегрирует normal buffer, lighting channels и composite pass после World Pass. Composite output становится источником последующей постобработки.
 
-`SpriteRenderSystem` загружает необходимые ресурсы и формирует графические команды с данными материала.
-
-В OpenGL backend присутствует `OpenGLNormalBufferRenderer2D`.
-
-Поддерживаются:
-
-- отрисовка Normal Maps;
-- передача Normal Transform;
-- изменение силы Normal Mapping;
-- преобразование координат с учётом камеры;
-- обработка вращения и отражений;
-- работа с отдельным Normal Buffer Pass.
+Контракты providers, подключение расширения, владение шейдерами и ограничения встроенных renderer-ов описаны в [Graphics2D API — 2D Lighting](../API/Graphics2D.md#4-2d-lighting). Наличие канала в модели освещения не означает поддержку его вкладов встроенным renderer.
 
 ## 10. 3D Graphics
 

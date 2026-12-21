@@ -4,7 +4,7 @@
 **Ветка:** `master`  
 **Ревизия VibeEngine2:** `931803e9597b323fadfeaf057d1a132caa6c2315` (интеграция исследовательского этапа WEB-UI-02)\
 **Проверочный игровой проект:** [Kostosik/BomberMan](https://github.com/Kostosik/BomberMan), ревизия `97e2aba43e196ccc871d1e2423d205ef030ba7e1`.  
-**Связанные планы:** [ROADMAP](README.md), [ROADMAP NET](NET.md), [ROADMAP SYSTEMS](SYSTEMS.md).  
+**Связанные планы:** [ROADMAP](README.md), [ROADMAP NET](NET.md), [ROADMAP SYSTEMS](SYSTEMS.md), [ROADMAP AUDIO](AUDIO.md).  
 **Статус:** Browser Host, WebGL graphics backend, базовый keyboard/pointer input и Browser `ITextInput` для desktop-browser baseline реализованы; WEB-UI-01 и WEB-CONTENT-01 интегрированы в `master`; исследовательский этап WEB-UI-02 (растеризация TTF в WASM) также интегрирован, но реализация WebGL Font Manager отложена. Browser Asset Source/Catalog, явный preload и публикация ассетов проверены; автоматическая Content-композиция Browser Host остаётся отдельным этапом. BomberMan подтверждает запуск реальной 2D-игры в Browser Host и использование WebSocket. Универсальные Browser Content, Audio, UI workflow и сборка произвольного игрового проекта через BuildTools ещё не завершены.
 
 ---
@@ -183,6 +183,8 @@ BomberMan имеет собственный WASM project, script публика�
 **Критерий:** игра загружает текстуры, шрифты и игровые данные через общий Content API; JS не передаёт игровые ресурсы в ручном Base64 формате.
 
 ## Этап 4. Browser Audio
+
+Общие контракты и развитие Engine.Audio принадлежат [ROADMAP_AUDIO](AUDIO.md). WEB владеет Web Audio backend, JavaScript interop, autoplay policy и Browser Host integration. Согласовать необходимые lifecycle и capabilities (AUDIO-01/02); завершение всего AUDIO не является предпосылкой Browser Audio. Не дублировать общие механизмы.
 
 **Приоритет:** P1 для игр со звуком; не блокирует беззвучный Browser prototype.
 

@@ -34,7 +34,6 @@ public sealed class EditorApplication :
     private readonly EditorDocumentSaveService _documentSaveService;
     private readonly EditorAssetCreationWorkflow _assetCreationWorkflow;
     private readonly EditorDocumentOpenService _documentOpenService;
-    private readonly IClipboardService? _clipboardService;
     private readonly EditorAssetCreationDialog _assetCreationDialog;
 
     private readonly HashSet<IEditorDocument> _subscribedDocuments = new();
@@ -52,22 +51,10 @@ public sealed class EditorApplication :
     private readonly GameProjectSessionCommand? _gameProjectSessionCommand;
     private readonly DebugConsole? _debugConsole;
     private readonly RebuildEngineCommand? _rebuildEngineCommand;
-    private readonly EditorDocumentCloseDialog _documentCloseDialog;
-
-    private Action<IReadOnlyCollection<IEditorDocument>>? _pendingCloseOperation;
-
-    private readonly HashSet<IEditorDocument> _pendingCloseDocuments = new();
-
-    private readonly HashSet<IEditorDocument> _pendingDiscardDocuments = new();
-
+    private readonly EditorDocumentCloseWorkflow _documentCloseWorkflow;
     public event Action? ApplicationCloseRequested;
 
-    private IEditorDocument? _pendingCloseDocument;
-    private bool _closingDocumentDialogAfterDecision;
-
     private readonly EditorErrorDialog _errorDialog;
-    public event Action? OpenDocumentRequested;
-    public event Action? SaveDocumentAsRequested;
 
     public EditorApplication(
         EditorContext editor,
@@ -91,7 +78,6 @@ public sealed class EditorApplication :
         ArgumentNullException.ThrowIfNull(assetPreviewTextures);
         ArgumentNullException.ThrowIfNull(fileDialogs);
 
-        _clipboardService = clipboard;
         if (uiDocument is null &&
     uiAssetPath is not null)
         {
@@ -146,7 +132,6 @@ public sealed class EditorApplication :
         }
 
         _errorDialog = new EditorErrorDialog(ui.Overlays, ui.Focus);
-        _documentCloseDialog = new EditorDocumentCloseDialog(ui.Overlays, ui.Focus);
 
         _assetCreationDialog =
     new EditorAssetCreationDialog(
@@ -164,15 +149,6 @@ public sealed class EditorApplication :
         fileDialogs);
 
         _newProjectDialog.CreateRequested += CreateProject;
-
-        _documentCloseDialog.SaveRequested +=
-            SavePendingDocument;
-
-        _documentCloseDialog.DiscardRequested +=
-            DiscardPendingDocument;
-
-        _documentCloseDialog.Closed +=
-            ClearPendingCloseDocument;
 
         if (UiDocument is not null)
         {
@@ -273,6 +249,12 @@ public sealed class EditorApplication :
             (_documentPersistence as BinaryEditorDocumentPersistence)
                 ?.CreatePrefabAssetSaveLoadService();
 
+        _documentCloseWorkflow = new EditorDocumentCloseWorkflow(
+            new EditorDocumentCloseDialog(ui.Overlays, ui.Focus),
+            _documentSaveService,
+            _errorDialog,
+            MarkUiDirty);
+
         _documentOpenService = new EditorDocumentOpenService(
             Editor,
             _documentFiles,
@@ -293,7 +275,7 @@ public sealed class EditorApplication :
     private void CreateProject(
         ProjectCreationRequest request)
     {
-        RequestCloseDocuments(
+        _documentCloseWorkflow.RequestClose(
             Editor.Session.AllDocuments,
             approvedDiscards =>
                 CreateProjectCore(request, approvedDiscards));
@@ -507,20 +489,6 @@ public sealed class EditorApplication :
 
     public EditorMainShell MainShell { get; }
 
-    public EditorDocument OpenDocument(
-        World world)
-    {
-        var document =
-            Editor.OpenDocument(
-                world);
-
-        SubscribeDocumentForChanges(document);
-
-        MarkUiDirty();
-
-        return document;
-    }
-
     public void Initialize()
     {
         MarkUiDirty();
@@ -623,16 +591,7 @@ public sealed class EditorApplication :
 
         MainShell.CloseRequested -=
             RequestCloseDocument;
-
-        _documentCloseDialog.SaveRequested -=
-            SavePendingDocument;
-
-        _documentCloseDialog.DiscardRequested -=
-            DiscardPendingDocument;
-
-        _documentCloseDialog.Closed -=
-            ClearPendingCloseDocument;
-
+        _documentCloseWorkflow.Dispose();
         Editor.Session.CloseAll();
 
         Editor.Session.ActiveEditorDocumentChanged -= OnActiveEditorDocumentChanged;
@@ -756,7 +715,6 @@ public sealed class EditorApplication :
     {
         try
         {
-            OpenDocumentRequested?.Invoke();
             var activeDocument =
                 Editor.Session.ActiveEditorDocument;
 
@@ -1033,7 +991,6 @@ public sealed class EditorApplication :
 
     private void RequestSaveDocumentAs()
     {
-        SaveDocumentAsRequested?.Invoke();
         SaveActiveDocumentCore(saveAs: true);
     }
 
@@ -1117,7 +1074,7 @@ public sealed class EditorApplication :
 
     public bool RequestApplicationClose()
     {
-        if (_pendingCloseOperation is not null)
+        if (_documentCloseWorkflow.IsActive)
         {
             return false;
         }
@@ -1128,7 +1085,7 @@ public sealed class EditorApplication :
             return true;
         }
 
-        RequestCloseDocuments(
+        _documentCloseWorkflow.RequestClose(
             Editor.Session.AllDocuments,
             approvedDiscards =>
             {
@@ -1141,73 +1098,6 @@ public sealed class EditorApplication :
             });
 
         return false;
-    }
-
-    private bool RequestCloseDocuments(
-        IEnumerable<IEditorDocument> documents,
-        Action<IReadOnlyCollection<IEditorDocument>> operation)
-    {
-        if (_pendingCloseOperation is not null)
-        {
-            return false;
-        }
-
-        _pendingCloseDocuments.Clear();
-        _pendingDiscardDocuments.Clear();
-
-        foreach (var document in documents)
-        {
-            _pendingCloseDocuments.Add(document);
-        }
-
-        _pendingCloseOperation = operation;
-
-        ContinueCloseOperation();
-
-        return true;
-    }
-
-    private void ContinueCloseOperation()
-    {
-        if (_pendingCloseOperation is null)
-        {
-            return;
-        }
-
-        foreach (var document in _pendingCloseDocuments)
-        {
-            if (!document.IsDirty ||
-                _pendingDiscardDocuments.Contains(document))
-            {
-                continue;
-            }
-
-            _pendingCloseDocument = document;
-
-            _documentCloseDialog.ShowFor(document);
-
-            return;
-        }
-
-        var operation = _pendingCloseOperation;
-
-        var approvedDiscards =
-            _pendingDiscardDocuments.ToArray();
-
-        ResetCloseOperation();
-
-        operation(approvedDiscards);
-
-        MarkUiDirty();
-    }
-
-    private void ResetCloseOperation()
-    {
-        _pendingCloseOperation = null;
-        _pendingCloseDocument = null;
-
-        _pendingCloseDocuments.Clear();
-        _pendingDiscardDocuments.Clear();
     }
 
     private void RefreshIfNeeded()
@@ -1353,8 +1243,8 @@ public sealed class EditorApplication :
             return;
         }
 
-        RequestCloseDocuments(
-            new[] { document },
+        _documentCloseWorkflow.RequestClose(
+            new[] { document }, 
             approvedDiscards =>
             {
                 if (approvedDiscards.Contains(document))
@@ -1366,29 +1256,6 @@ public sealed class EditorApplication :
                     Editor.Session.Close(document);
                 }
             });
-    }
-
-
-    private void SavePendingDocument()
-    {
-        var document = _pendingCloseDocument;
-
-        if (document is null)
-            return;
-
-        try
-        {
-            if (!_documentSaveService.TrySave(document))
-                return;
-
-            CloseDocumentDialogAfterDecision();
-            MarkUiDirty();
-            ContinueCloseOperation();
-        }
-        catch (Exception exception)
-        {
-            _errorDialog.ShowError(exception.Message);
-        }
     }
 
     private void RequestOpenProject()
@@ -1413,12 +1280,12 @@ public sealed class EditorApplication :
                 return;
             }
 
-            RequestCloseDocuments(
+            _documentCloseWorkflow.RequestClose(
                 Editor.Session.AllDocuments,
                 approvedDiscards =>
                 {
                     ActivateGameProject(
-                        project,
+                        project,    
                         approvedDiscards);
 
                     _debugConsole?.WriteLine(
@@ -1575,52 +1442,6 @@ public sealed class EditorApplication :
             OperatingSystem.IsWindows()
                 ? StringComparison.OrdinalIgnoreCase
                 : StringComparison.Ordinal);
-    }
-
-    private void CloseDocumentDialogAfterDecision()
-    {
-        _closingDocumentDialogAfterDecision = true;
-
-        try
-        {
-            _documentCloseDialog.Close();
-        }
-        finally
-        {
-            _closingDocumentDialogAfterDecision = false;
-        }
-    }
-
-    private void DiscardPendingDocument()
-    {
-        var document = _pendingCloseDocument;
-
-        if (document is null)
-        {
-            return;
-        }
-
-        try
-        {
-            _pendingDiscardDocuments.Add(document);
-
-            CloseDocumentDialogAfterDecision();
-
-            ContinueCloseOperation();
-        }
-        catch (Exception exception)
-        {
-            _errorDialog.ShowError(exception.Message);
-        }
-    }
-    private void ClearPendingCloseDocument()
-    {
-        _pendingCloseDocument = null;
-
-        if (!_closingDocumentDialogAfterDecision)
-        {
-            ResetCloseOperation();
-        }
     }
 
     public void RequestNewDocument()

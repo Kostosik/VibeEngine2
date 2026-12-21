@@ -132,19 +132,21 @@ BomberMan использует собственную BoardState и BoardPhysics
 
 **Приоритет:** P2; требуется в первую очередь для больших или бесшовных миров.
 
+**Границы:** это межсистемная интеграция, а не второй механизм streaming/persistence. [ROADMAP_WORLD, WORLD-04–06](ROADMAP_WORLD.md#world-04--streaming-reliability) владеет chunk lifecycle, residency, streaming и persistence; Graphics2D — Tilemap asset/runtime rendering и визуальным представлением; Content — загрузкой ресурсов, кэшем и ownership; [PHYS-06](ROADMAP_PHYSICS.md#phys-06--physicstilemap-collision-integration) — генерацией и обновлением физической геометрии; Editor — workflow редактирования.
+
 ### Задачи
 
-5.1. [ ] Зафиксировать границы Tilemap asset/runtime renderer и `Engine.World` chunk storage/streaming. Это разные модели данных и их не нужно сливать.
+5.1. [ ] Зафиксировать границы Tilemap asset/runtime renderer и World chunk storage/streaming. Это разные модели данных; не сливать их и не дублировать World lifecycle.
 
-5.2. [ ] Спроектировать адаптер/bridge для загрузки и отображения tile data по world chunks, сохраняя адресацию, ownership и persistence каждого слоя.
+5.2. [ ] Спроектировать адаптер/bridge для загрузки и отображения tile data по world chunks через существующие контракты World и Content, сохраняя адресацию, ownership и persistence каждого слоя.
 
-5.3. [ ] Определить incremental update/unload для изменившихся chunk regions и согласование с spatial index.
+5.3. [ ] Согласовать incremental update/unload визуального представления изменившихся chunk regions с World lifecycle и spatial index; физическую геометрию обновлять через PHYS-06. Не реализовывать отдельные streaming queues, persistence backend или пространственный индекс в bridge.
 
-5.4. [ ] Проверить Editor workflow для выбора/редактирования chunked tilemap без полного materialization большого мира.
+5.4. [ ] Проверить Editor workflow для выбора/редактирования chunked tilemap без полного materialization большого мира; изменения инструментов согласовать отдельно с Editor.
 
-5.5. [ ] Измерить память и время загрузки на representative map до выбора размера чанков и стратегии кэширования.
+5.5. [ ] Измерить память и время загрузки на representative map до выбора размера чанков и стратегии кэширования; использовать измерения World и Content, не дублировать их механизмы диагностики.
 
-**Критерий:** большие Tilemap world могут использовать chunk streaming/persistence без копирования всей карты в один монолитный TilemapDefinition.
+**Критерий:** большие Tilemap world могут использовать chunk streaming/persistence без копирования всей карты в один монолитный TilemapDefinition; загрузка, локальное обновление и выгрузка согласованы с lifecycle World, Content, Rendering и Physics. Перед реализацией проверить готовность необходимых контрактов WORLD-04–06 и PHYS-06; не начинать эти задачи автоматически.
 
 ## 9. Этап 6. Debugging и diagnostics для систем
 

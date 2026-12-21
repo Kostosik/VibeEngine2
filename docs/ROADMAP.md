@@ -59,14 +59,17 @@
 
 ### Специализированные планы
 
-- [ROADMAP WEB](ROADMAP_WEB.md) — Browser Host, WebGL, Browser Input/UI/Content/Audio и Build/Publish.
-- [ROADMAP NET](ROADMAP_NET.md) — transport, peer admission, Game Session, server command ingress и authoritative replication.
-- [ROADMAP SYSTEMS](ROADMAP_SYSTEMS.md) — общие улучшения UI, 2D Physics/Tilemap, Animation, Input и World integration.
+| ROADMAP | Зона ответственности |
+|---|---|
+| [ROADMAP CORE](ROADMAP_CORE.md) | Платформенно-независимые механизмы времени, событий, scheduler, математики, коллекций и общих диагностических контрактов |
+| [ROADMAP NET](ROADMAP_NET.md) | Transport, peer admission, Game Session, server command ingress, authority, authoritative replication и network interest |
+| [ROADMAP PHYSICS](ROADMAP_PHYSICS.md) | Physics 2D/3D, пространственные запросы, тела, контакты и Tilemap Collision (PHYS-06) |
+| [ROADMAP WORLD](ROADMAP_WORLD.md) | Пространственная организация мира, residency, streaming, persistence и интеграция пространственных кандидатов с Networking |
+| [ROADMAP WEB](ROADMAP_WEB.md) | Browser Host, WebGL, платформенные Input/UI/Content/Audio и Browser Build/Publish |
+| [ROADMAP SYSTEMS](ROADMAP_SYSTEMS.md) | Общие UI lifecycle, Animation, Input composites, Tilemap/World bridge и межсистемная диагностика |
+| [ROADMAP EDITOR DESIGN](ROADMAP_EDITOR_DESIGN.md) | Визуальное качество и удобство редактора без изменения доменной архитектуры |
 
-- [ROADMAP EDITOR DESIGN](ROADMAP_EDITOR_DESIGN.md) — визуальное развитие редактора.
-
-Основной ROADMAP сохраняет общую последовательность развития Editor и движка. Специализированные документы уточняют отдельные направления и не должны противоречить его архитектурным принципам.
-
+Каждый специализированный ROADMAP является источником актуальных статусов, требований, критериев готовности, результатов проверок и ограничений собственных задач. Ссылки на задачи других ROADMAP не создают отдельную реализацию того же механизма. Общий ROADMAP координирует направления, приоритеты и зависимости; функциональное развитие Editor и уникальные задачи направлений без отдельного ROADMAP остаются здесь. Визуальное развитие Editor ведётся в ROADMAP_EDITOR_DESIGN, не подменяя функциональный Editor workflow.
 
 ## 3. Текущее исходное состояние
 

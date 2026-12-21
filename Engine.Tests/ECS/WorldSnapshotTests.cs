@@ -86,6 +86,34 @@ public sealed class WorldSnapshotTests
                 second).Value);
     }
 
+    [Fact]
+    public void StateRestoreVersion_ChangesOnlyWhenApplyingRestore()
+    {
+        using var world = new Engine.ECS.World();
+        using var other = new Engine.ECS.World();
+        var initialVersion = world.StateRestoreVersion;
+        var entity = world.CreateEntity();
+        world.Add(entity, new TestComponent { Value = 10 });
+        var snapshot = world.CreateSnapshot();
+        var state = world.CaptureState();
+        var originalHash = GetHash(world);
+        world.ValidateState(state);
+        world.Get<TestComponent>(entity).Value = 20;
+        Assert.Equal(initialVersion, world.StateRestoreVersion);
+
+        Assert.Throws<InvalidOperationException>(() => world.RestoreSnapshot(other.CreateSnapshot()));
+        Assert.Equal(initialVersion, world.StateRestoreVersion);
+
+        world.RestoreSnapshot(snapshot);
+        var snapshotVersion = world.StateRestoreVersion;
+        Assert.True(snapshotVersion > initialVersion);
+        Assert.Equal(originalHash, GetHash(world));
+
+        world.RestoreState(state);
+        Assert.True(world.StateRestoreVersion > snapshotVersion);
+        Assert.Equal(originalHash, GetHash(world));
+    }
+
     private static DeterministicStateHash GetHash(
         Engine.ECS.World world)
     {

@@ -28,6 +28,17 @@ public sealed class EngineRuntimeServices
         Camera2D camera,
         InputActionMap? inputActions = null,
         IPointerInput? pointerInput = null)
+        : this(graphics, input, camera, inputActions, pointerInput, null)
+    {
+    }
+
+    public EngineRuntimeServices(
+        IGraphicsDevice graphics,
+        IInput input,
+        Camera2D camera,
+        InputActionMap? inputActions,
+        IPointerInput? pointerInput,
+        ITextInput? textInput)
     {
         ArgumentNullException.ThrowIfNull(graphics);
         ArgumentNullException.ThrowIfNull(input);
@@ -38,6 +49,7 @@ public sealed class EngineRuntimeServices
         _camera = camera;
         _inputActions = inputActions ?? new InputActionMap();
         _pointerInput = pointerInput;
+        _textInput = textInput;
     }
 
 
@@ -48,6 +60,19 @@ public sealed class EngineRuntimeServices
         IAudioManager audio,
         IContentManager content,
         InputActionMap? inputActions = null, IPointerInput? pointerInput = null)
+        : this(graphics, input, camera, audio, content, inputActions, pointerInput, null)
+    {
+    }
+
+    public EngineRuntimeServices(
+        IGraphicsDevice graphics,
+        IInput input,
+        Camera2D camera,
+        IAudioManager audio,
+        IContentManager content,
+        InputActionMap? inputActions,
+        IPointerInput? pointerInput,
+        ITextInput? textInput)
     {
         ArgumentNullException.ThrowIfNull(graphics);
         ArgumentNullException.ThrowIfNull(input);
@@ -62,6 +87,7 @@ public sealed class EngineRuntimeServices
         _content = content;
         _inputActions = inputActions ?? new InputActionMap();
         _pointerInput = pointerInput;
+        _textInput = textInput;
     }
 
     public EngineRuntimeServices(
@@ -77,6 +103,10 @@ public sealed class EngineRuntimeServices
     public IPointerInput? PointerInput => _pointerInput;
 
     public bool HasPointerInput => _pointerInput is not null;
+
+    public ITextInput? TextInput => _textInput;
+
+    public bool HasTextInput => _textInput is not null;
 
     public IGraphicsDevice Graphics =>
         _graphics
@@ -115,6 +145,7 @@ public sealed class EngineRuntimeServices
     private readonly IContentManager? _content;
     private readonly InputActionMap? _inputActions;
     private readonly IPointerInput? _pointerInput;
+    private readonly ITextInput? _textInput;
     public bool HasGraphics => _graphics is not null;
 
     public bool HasInput => _input is not null;

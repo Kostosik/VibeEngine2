@@ -19,4 +19,8 @@
 		<ProjectReference Include="..\Engine.Runtime\Engine.Runtime.csproj" />
 		<ProjectReference Include="..\Engine.Hosting.Browser\Engine.Hosting.Browser.csproj" />
 	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\Engine.Content.Browser\Engine.Content.Browser.csproj" />
+	</ItemGroup>
 </Project>

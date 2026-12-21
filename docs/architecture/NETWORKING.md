@@ -1,7 +1,7 @@
 # Сетевая архитектура VibeEngine2
 
-**Статус:** архитектурная основа для ROADMAP NET; целевая модель предложена, не вся описанная функциональность реализована.  
-**Дата:** 2026-12-17  
+**Статус:** архитектурная основа для ROADMAP NET; transport и опциональный Peer Protocol (NET-01) реализованы, остальные слои целевой модели развиваются отдельно.  
+**Дата:** 2026-12-17, уточнение NET-01 — 2026-12-20  
 **Репозиторий:** Kostosik/VibeEngine2  
 **База аудита:** актуальная ветка `master` на момент подготовки документа.
 
@@ -34,7 +34,7 @@
 
 | Проект | Прямые зависимости | Текущая ответственность |
 |---|---|---|
-| `Engine.Networking` | `Engine.Core`, `Engine.Serialization` | Transport, connections, NetworkSession, typed messaging, topology, authority и сетевые каналы |
+| `Engine.Networking` | `Engine.Core`, `Engine.Serialization` | Transport, connections, NetworkSession, optional Peer Protocol, typed messaging, topology, authority и сетевые каналы |
 | `Engine.Networking.Replication` | `Engine.ECS`, `Engine.Networking`, `Engine.Serialization` | Network identity, mapping сущностей и передача ECS-состояния |
 | `Engine.Simulations` | `Engine.Core`, `Engine.ECS`, `Engine.Networking`, `Engine.World` | Simulation, LockstepCoordinator, NetworkLockstep и RollbackBuffer |
 | `Engine.Runtime` | Включает `Engine.Simulations` и общие игровые подсистемы | Композиция ECS, Simulation, Physics, Scripts и других Runtime-систем |
@@ -55,6 +55,7 @@
 - `NetworkEndpoint` для удалённого адреса, `NetworkListenEndpoint` для локального прослушивания, локальный `ConnectionId`, направление и состояние соединения.
 - `NetworkSession` владеет переданным transport, принимает/отправляет пакеты и публикует события.
 - Сеть обслуживается polling-вызовом `NetworkSession.Update()`; выделенного сетевого потока внутри Session нет.
+- NET-01 добавляет опциональный `NetworkPeerProtocol` с независимыми состояниями, проверкой совместимости и admission, временным серверным ID, ограничением игрового обмена и heartbeat/close. Raw-режим и transport lifecycle остаются доступными.
 
 **Messages и topology**
 - Типизированные сообщения сериализуются через `IBinarySerializer<T>` и `SerializationContext`.
@@ -73,14 +74,14 @@
 - `NetworkIdentity`, `NetworkEntityMap` и `NetworkIdentityMapSynchronizer` связывают локальные сущности с сетевыми ID.
 - `ReplicatedComponentRegistry` содержит явно зарегистрированные value-type компоненты и serializers.
 - `ReplicationStateService` захватывает и применяет полный набор зарегистрированных компонентов сущности.
-- `ReplicationChannel` поддерживает Spawn/Update/Despawn и автоматическую отправку начального Spawn для уже известных сущностей новому соединению на authority.
+- `ReplicationChannel` поддерживает Spawn/Update/Despawn и автоматическую отправку начального Spawn для уже известных сущностей готовому соединению на authority (`ApplicationConnectionReady`, после admission в protocol mode).
 - Последующие Update/Despawn и выбор клиентов для рассылки определяет приложение.
 
 Подробности текущих API и ограничений описаны в [Networking API](../API/Networking.md), [Networking Replication API](../API/Networking-Replication.md) и [Simulation API](../API/Simulations.md).
 
 ### 3.3. Что уже проверяется
 
-В тестах есть отдельные сценарии для Loopback, реального локального UDP, Reliable UDP, NetworkSession, typed messaging, topology, authority, command/hash channels, lockstep и ECS Replication.
+В тестах есть отдельные сценарии для Loopback, реального локального UDP, Reliable UDP, NetworkSession, typed messaging, topology, authority, command/hash channels, lockstep и ECS Replication. NET-01 проверен через unit/Loopback и реальные Reliable UDP / WebSocket Kestrel-соединения в headless Linux. Это подтверждает peer protocol, но не внешнюю сеть, browser WASM в protocol mode и полный Listen/Dedicated Game Session workflow.
 
 В `Game.Sandbox` есть probes для UDP ping/pong, Spawn/Update/Despawn и потока позиции игрока. Это полезные интеграционные полигоны. Текущий `Game.Sandbox` запускается через `SilkNetDesktopHost` и для server-role, и для client-role, то есть показывает, что сетевые роли можно компоновать в Desktop-приложении. Однако это ещё не оформленный повторно используемый Listen Server workflow и не сквозной тест полноценной кооперативной игры. Пробы также не доказывают работу через `DedicatedServerHost`.
 
@@ -118,12 +119,12 @@ Remote Clients в обоих режимах работают одинаково:
 | Local listen endpoint | Локальные host и port транспорта, если backend принимает входящие подключения | `NetworkListenEndpoint?` |
 | Connection ID | Локальный ID транспорта/соединения в одном процессе | `ConnectionId` |
 | Network Node | Участник топологии/процесс | `NetworkNodeId` |
-| `NetworkClientId` | Назначенная сервером идентичность подключённого клиента после admission | Пока отдельного контракта нет |
+| `NetworkClientId` | Назначенная сервером временная идентичность после admission | `Engine.Networking.Protocol.NetworkClientId`; уникальна в пределах экземпляра серверной сессии |
 | Player ID | Игровая идентичность персонажа/участника; правила принадлежат Game | Определяется игрой |
 | Network Entity ID | Идентификатор реплицируемой сущности между экземплярами World | `NetworkEntityId` |
 | Game Session | Логическая игровая сессия/экземпляр матча с участниками и lifecycle | Пока отдельного контракта нет |
 
-`NetworkSession` уже является объектом транспортного уровня, который управляет соединениями. Не следует превращать его в логическую игровую сессию или перегружать новым смыслом. Для игровой сессии нужен отдельный сервис/контракт с собственным lifecycle.
+`NetworkSession` управляет транспортными соединениями и опционально компонует верхний `NetworkPeerProtocol`. Не следует превращать её в логическую игровую сессию или перегружать новым смыслом. Для игровой сессии нужен отдельный сервис/контракт с собственным lifecycle.
 
 Связи между понятиями должны задаваться явно. Сервер хранит соответствие admitted client → connection → player/owned entities. Сетевой ID сущности не является удостоверением клиента и не доказывает право клиента управлять этой сущностью.
 
@@ -149,28 +150,25 @@ Remote Clients в обоих режимах работают одинаково:
 
 ### 5.2. Peer Connection и Protocol Lifecycle
 
-Поверх транспортного соединения должен существовать протокол, который отличает «транспорт может передать пакет» от «клиент принят в игру».
-
-Предлагаемая последовательность состояний:
+NET-01 реализует опциональный надтранспортный протокол в существующем проекте `Engine.Networking` (namespace Protocol). Он различает «transport Connected» и «peer допущен к прикладному обмену», не вводя новую platform/host зависимость.
 
 ```
-Created
-  -> TransportConnected
-  -> ProtocolNegotiating
-  -> Authenticating
-  -> Admitted
-  -> InGame
-  -> Disconnecting
-  -> Closed
-
-ProtocolNegotiating / Authenticating
-  -> Rejected
-  -> Closed
+Transport: Connecting -> Connected -----------------------> Disconnected
+                            |
+Protocol peer:        Negotiating -> AwaitingConfirmation -> Admitted
+                           |                  |                |
+                           +------------------+----------------+
+                                              |
+                                           Closing -> Closed
 ```
 
-Это концептуальные состояния верхнего протокола, а не готовая замена `NetworkConnectionState`.
+`Closing` возможен при отказе, timeout или отключении в любом незавершённом состоянии. `NetworkPeerState` не подменяет `NetworkConnectionState`; состояния authentication и InGame не входят в его API.
 
-Минимальный handshake должен согласовать версию протокола и совместимость приложения/игры, проверить данные допуска клиента, назначить серверный `NetworkClientId` и вернуть результат accept/reject. До состояния Admitted игровая репликация и игровые команды не разрешаются.
+ClientHello несёт версию общего протокола, стабильный ID приложения, версию прикладного протокола и ограниченные opaque admission data. Сервер проверяет совместимость и capacity, вызывает синхронную application policy и при успехе резервирует `NetworkClientId`. Клиент подтверждает AdmissionAccepted через AdmissionAck и становится locally Admitted после принятия отправки Ack транспортом; сервер — после получения Ack. Отказ передаётся структурированным кодом и подтверждается CloseAck. Входящие/исходящие прикладные пакеты фильтруются самой NetworkSession, а управляющий PacketId изолирован от game handlers. Авторитетный initial Spawn запускается при ApplicationConnectionReady.
+
+Допуск отзывается сразу при переходе в Closing. Heartbeat и дедлайны обслуживаются в session pump, без внешнего фонового протокольного цикла. При reconnect ID не переиспользуется в пределах экземпляра серверного контроллера; логическая идентичность игрока и восстановление участия остаются у Game Session.
+
+Одна protocol session использует один reliable-ordered transport. Для Dedicated Server и Listen Server используется одинаковая серверная роль; локальный игрок-хост не получает автоматически сетевой ID. Его будущая привязка и общий command ingress определяются при server composition. Подробные опции, события, тайм-ауты и ограничения — в [Networking API](../API/Networking.md#опциональный-режим-peer-protocol-net-01).
 
 Аутентификация и криптографическая защита — разные обязанности. Для недоверенных сетей нельзя считать самодельный magic/version header или случайный Connection ID защитой. До production-доступа необходимы аутентификация peer, целостность и конфиденциальность трафика, защита от replay и явная политика отказа. Криптографические примитивы не следует реализовывать самостоятельно: нужно выбрать и интегрировать проверенное решение/защищённый транспорт.
 
@@ -182,6 +180,8 @@ ProtocolNegotiating / Authenticating
 - назначение Player ID или вызов игрового callback для создания игрока;
 - связь `NetworkClientId` с принадлежащими ему игровыми объектами;
 - передача жизненного цикла участника в Game.
+
+Точки интеграции с NET-01: server-side AdmissionPolicy решает предварительный допуск; PeerAdmitted предоставляет ID для регистрации участника; PeerLeft передаёт отозванный ID для удаления привязок; PeerClosed/PeerRejected дают сведения о завершении и отказе. Это события протокола, не готовый контракт membership, ownership или восстановление конкретного игрока.
 
 Matchmaking, список серверов и глобальные lobby не обязательны для первой версии. Движку нужен минимальный lifecycle одного экземпляра игры; доменные правила лобби и матчей остаются за Game.
 
@@ -288,7 +288,19 @@ Desktop Host отвечает за окно, графику, ввод, ауди�
 - защита от некорректных, слишком больших и чрезмерно частых сообщений;
 - versioning protocol и сериализованных сообщений.
 
-В текущем `ReliableNetworkTransport` ACK отправляется до проверки свободного места в буфере переупорядочивания. При заполнении буфера пакет может быть подтверждён, но не сохранён. Также нет публичных лимитов pending sends/времени повторов и полноценного congestion control. Эти ограничения должны быть закрыты или приняты осознанно до production-сценария.
+### 7.1. NET-02: bounded transport baseline
+
+NET-02 закрывает дефект ACK при заполненном буфере, вводит ограниченные send/reorder windows, ready queues, per-peer/global byte budgets и connection capacity. `ReliableNetworkTransport` подтверждает только сохранённые или уже принятые reliable sequences; selective ACK не сдвигает send window через неподтверждённый head. Ready budget не зависит от reorder budget, чтобы будущие пакеты не блокировали сохранение отсутствующего head. Истечение delivery deadline или retry budget закрывает всё соединение, сохраняя ordered-stream semantics. Локальное событие disconnect не зависит от доставки уведомления удалённому peer.
+
+UDP использует настраиваемый datagram limit (1200 байт по умолчанию) и bounded receive queue; при отказе сохранения datagram отбрасывается, reliable wrapper восстанавливает потерю только в пределах окна и retry/deadline. Фрагментация engine-пакетов не введена. WebSocket сохраняет надёжный канал TCP: bounded queues, backpressure, лимиты сообщения/receive segments, учёт closing sockets и ещё не полученных lifecycle events, round-robin выдача готовых пакетов известных peers. Loopback предоставляет ограниченные очереди для тестов и in-process сценариев.
+
+`NetworkSession.Update()` ограничивает lifecycle/packet polling, а UDP/reliable wrapper — объём входных batches. Lifecycle backlog не должен приводить к преждевременной потере пакетов ожидающих регистрации peers; delivery и protocol deadlines продолжают обслуживаться. Это не гарантия hard real-time и не per-peer bandwidth scheduler. Admission сохраняет fail-closed поведение при отказе управляющей отправки; heartbeat может сохранить один ожидающий Pong, не продлевая timeout. Initial replication после admission отклоняет соединение, если весь набор Spawn не удалось поставить на отправку; атомарный snapshot, streaming и восстановление replica World здесь не реализованы.
+
+Параметры и точные пределы приведены в [Networking API](../API/Networking.md#3-transport-api). Изменения локализованы в существующих Engine.Networking/Engine.Networking.Replication и тестах: общие Runtime/Hosting contracts и INetworkTransport не расширены, отдельный Game Session не введён.
+
+### 7.2. Production gates
+
+Bounded flow и ограниченные повторы не означают полноценный adaptive congestion control для собственного UDP wrapper. До публичного deployment остаются обязательными validated security stack (WSS для browser WebSocket с корректно настроенными TLS/host и authentication; отдельное решение для недоверенного UDP), проверка сериализаторов и полномочий, per-peer rate/byte limits, защита от ресурсного истощения на host/ingress, измерения fairness и нагрузки в реальной сети. `AllowedOrigins`, endpoint matching, sequence и admission data сами по себе не аутентифицируют peer. Локальный UDP/WebSocket тест не подтверждает прохождение этих проверок. Для raw WebSocket transport также нет protocol heartbeat: lifetime и idle policy должны задаваться приложением/host.
 
 Успешный `Send` означает только принятие отправки локальным транспортным слоем, но не обработку сообщения игровым кодом удалённой стороны. Для критичных игровых операций нужны прикладные ответы/подтверждения.
 
@@ -345,7 +357,7 @@ MVP должен проверить не только передачу данн�
 | Модель сетевой игры | Server-Authoritative Client–Server как первый полностью поддерживаемый сценарий |
 | Авторитетность | Сервер изменяет authoritative World; клиент отправляет игровые намерения/команды |
 | Сетевая сессия | Сохранить текущую `NetworkSession` как transport/session manager; логическую Game Session моделировать отдельно |
-| Подключение | Ввести handshake, admission и явное состояние peer до допуска к игровым сообщениям |
+| Подключение | Опциональный Peer Protocol с handshake/admission и фильтром прикладных сообщений реализован в NET-01 |
 | Идентичность | Разделить Connection ID, `NetworkClientId`, Player ID и Network Entity ID |
 | Ownership | Проверять права на команды и игровые сущности на серверной границе |
 | Simulation | Серверный fixed tick не ждёт всех клиентов; входящие команды применяются в контролируемой фазе |
@@ -505,14 +517,14 @@ Transport adapter выполняет асинхронный I/O; события 
 - `AcceptAsync` получает WebSocket после успешного HTTP Upgrade и публикует inbound connection через существующий `TryAccept()`;
 - единственная capability — `Reliable`; `Unreliable` не поддерживается;
 - бинарное framing окончательно определено: `[PacketId: UInt16 little-endian][Payload]`, одно полное WebSocket message на один `NetworkPacket`;
-- fragments собираются до формирования packet; text, некорректный заголовок и превышение лимита закрывают соединение;
-- send и receive queues ограничены на каждое соединение; заполненная outbound queue возвращает `false`, заполненная inbound queue создаёт backpressure без потери reliable message;
+- fragments собираются до формирования packet; text, некорректный заголовок, превышение размера сообщения или лимита receive segments закрывают соединение;
+- send и receive queues ограничены на каждое соединение; заполненная outbound queue возвращает `false`, заполненная inbound queue создаёт backpressure без отбрасывания сообщения из-за заполнения очереди; закрытие соединения всё ещё может прервать доставку;
 - асинхронные send/receive выполняются вне игрового потока; `NetworkSession.Update()` продолжает получать lifecycle и пакеты через прежний polling contract;
 - `Disconnect()` пытается выполнить штатное закрытие с timeout; `Stop()` отменяет операции и делает abort без блокирующего ожидания задач.
 
 Серверная интеграция находится в optional проекте `Engine.Hosting.Server.WebSockets`, который ссылается на `Engine.Networking` и `Microsoft.AspNetCore.App`. `UseWebSocketTransport` регистрирует Kestrel route и оставляет HTTP request активным на время соединения. Базовый `Engine.Hosting.Server` и `DedicatedServerHost` не изменены.
 
-`WebSocketTransportOptions` задаёт лимит одновременных соединений, send/receive queue capacity, размер сообщения, connect timeout и close timeout. `WebSocketTransportHostingOptions.AllowedOrigins` задаёт необязательный allow-list browser Origin; это не аутентификация.
+`WebSocketTransportOptions` задаёт лимит connection slots (включая closing и completed peers с неполученными lifecycle events), send/receive queue capacity, размер сообщения (64 KiB по умолчанию с header), число receive segments, connect timeout и close timeout. `WebSocketTransportHostingOptions.AllowedOrigins` задаёт необязательный allow-list browser Origin; это не аутентификация.
 
 В `Engine.Tests` добавлена проверка реального локального Kestrel WebSocket handshake и двунаправленного `NetworkPacket` exchange, а также capability, `Start(null)` и URI validation. Дополнительно выполнен ручной Browser WebAssembly smoke test через отдельный `Game.Browser.Integration.Server` process; подробности приведены в следующем подразделе.
 

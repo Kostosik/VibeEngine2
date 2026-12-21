@@ -19,6 +19,9 @@ using Engine.Graphics.Resources;
 using Engine.Input;
 using Engine.Particles;
 using Engine.Physics;
+using Engine.Physics.Components;
+using Engine.Physics.Shapes;
+using Engine.ECS.Components;
 using Engine.Runtime;
 using Engine.Scripting;
 using Engine.Worlds.Chunks;
@@ -30,6 +33,35 @@ namespace Engine.Tests.Runtime;
 
 public sealed class EngineRuntimeTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HeadlessRuntime_TeardownClearsPhysicsContacts(bool dispose)
+    {
+        using var runtime = new EngineRuntime(new EngineRuntimeOptions { ToolingEnabled = false });
+        runtime.Initialize();
+        for (var x = 0; x < 2; x++)
+        {
+            var entity = runtime.EcsWorld.CreateEntity();
+            runtime.EcsWorld.Add(entity, new WorldTransform2D(
+                new FixedVector2(Fixed32.FromInt(x), Fixed32.Zero)));
+            runtime.EcsWorld.Add(entity, new Collider2D(new CircleShape2D(Fixed32.One)));
+            runtime.EcsWorld.Add(entity, PhysicsBody2D.Static());
+        }
+
+        runtime.Physics.FixedUpdate(new FixedSystemContext(
+            new SimulationTime(Fixed32.FromRatio(1, 20), new Tick(1))));
+        Assert.Single(runtime.Physics.Contacts);
+
+        if (dispose)
+            runtime.Dispose();
+        else
+            runtime.Shutdown();
+
+        Assert.Empty(runtime.Physics.Contacts);
+        Assert.Empty(runtime.Physics.ContactEvents);
+    }
+
     [Fact]
     public void ContentOnlyServices_ExposeContentWithoutClientCapabilities()
     {

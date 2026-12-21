@@ -28,8 +28,8 @@ public sealed class EditorWorkspaceView :
     private readonly UiStackPanel _bottomTabButtons;
     private readonly UiPanel _centerContentHost;
     private UiWidget _centerContent;
-    private readonly UiPanel _hierarchyHost;
-    private readonly UiPanel _inspectorHost;
+    private readonly EditorPanelHost _hierarchyHost;
+    private readonly EditorPanelHost _inspectorHost;
     private readonly AssetBrowserPanelView _assetBrowser;
     private bool _worldEditorContext = true;
     private readonly EditorDockSplitter _leftSplitter;
@@ -59,7 +59,7 @@ public sealed class EditorWorkspaceView :
                 255);
 
         _hierarchyHost =
-            CreateHost(
+            new EditorPanelHost(
                 "Hierarchy");
 
         _centerContentHost =
@@ -80,7 +80,7 @@ public sealed class EditorWorkspaceView :
                 ClipChildren = true
             };
         _inspectorHost =
-            CreateHost(
+            new EditorPanelHost(
                 "Inspector");
 
         AddChild(
@@ -108,8 +108,7 @@ public sealed class EditorWorkspaceView :
             GetSelectedParticleEffectPath,
             assetPickerDialog);
 
-        _hierarchyHost.AddChild(
-            Hierarchy);
+        _hierarchyHost.SetContent(Hierarchy);
 
         _centerContentHost.AddChild(
             Viewport);
@@ -117,8 +116,7 @@ public sealed class EditorWorkspaceView :
         _centerContent =
             Viewport;
 
-        _inspectorHost.AddChild(
-            Inspector);
+        _inspectorHost.SetContent(Inspector);
 
         _assetBrowser =
             new AssetBrowserPanelView(
@@ -1057,69 +1055,5 @@ public sealed class EditorWorkspaceView :
             selectedAsset.Path);
 
         return new AssetPath(relativePath).Value;
-    }
-
-    private static UiPanel CreateHost(
-        string title)
-    {
-        var host =
-            new UiPanel
-            {
-                Background =
-                    new UiColor(
-                        28,
-                        28,
-                        28,
-                        255),
-
-                Padding =
-                    new UiThickness(
-                        6.0f),
-
-                HorizontalAlignment =
-                    UiHorizontalAlignment.Stretch,
-
-                VerticalAlignment =
-                    UiVerticalAlignment.Stretch
-            };
-
-        var content =
-            new UiStackPanel
-            {
-                Orientation =
-                    UiOrientation.Vertical,
-
-                Spacing = 6.0f,
-
-                HorizontalAlignment =
-                    UiHorizontalAlignment.Stretch,
-
-                VerticalAlignment =
-                    UiVerticalAlignment.Stretch
-            };
-
-        content.AddChild(
-            new UiLabel(
-                title)
-            {
-                FontSize = 14.0f,
-
-                Height = 22.0f,
-
-                VerticalAlignment =
-                    UiVerticalAlignment.Top,
-
-                Color =
-                    new UiColor(
-                        190,
-                        190,
-                        190,
-                        255)
-            });
-
-        host.AddChild(
-            content);
-
-        return host;
     }
 }

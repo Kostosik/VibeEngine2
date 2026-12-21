@@ -32,6 +32,12 @@ public sealed class World :
 
     private ulong _componentStorageVersion;
 
+    /// <summary>
+    /// Changes whenever state or snapshot restoration begins mutating this world.
+    /// Derived caches must invalidate even if component versions are reused.
+    /// </summary>
+    public ulong StateRestoreVersion { get; private set; }
+
     private readonly List<IComponentStorage>
         _deterministicStorages =
         new();
@@ -215,6 +221,7 @@ public sealed class World :
         ValidateState(
             state);
 
+        unchecked { StateRestoreVersion++; }
         _entities.RestoreState(
             state.Entities);
         AdvanceComponentStorageVersion();
@@ -898,6 +905,7 @@ public sealed class World :
                 "World snapshot belongs to another World.");
         }
 
+        unchecked { StateRestoreVersion++; }
         _entities.RestoreSnapshot(
             snapshot.Entities);
 

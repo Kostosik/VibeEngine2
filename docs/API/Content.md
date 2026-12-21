@@ -81,6 +81,50 @@ ReadOnlyMemory<byte> bytes =
 
 Если файлы добавляются, удаляются или меняются после создания `FileContentCatalog`, вызывай `Refresh()` либо используй `ContentHotReloadService.Update()`, который обновляет каталог самостоятельно.
 
+### Browser Asset Source и manifest-based каталог
+
+WEB-CONTENT-01 добавляет платформенный проект `Engine.Content.Browser`, зависящий только от `Engine.Core` и `Engine.Content`. Общие контракты и `ContentManager` не зависят от Browser. Приложение явно создаёт источник и менеджер; автоматическое создание в Browser Host не входит в этот этап.
+
+После обычного WebAssembly publish подготовь каталог ресурсов (из корня репозитория):
+
+~~~powershell
+dotnet run --project BuildTools/BuildTools.CLI/BuildTools.CLI.csproj -c Release -- assets publish-browser Assets path/to/publish/wwwroot
+~~~
+
+Команда публикует `wwwroot/Assets/` и `wwwroot/asset-catalog.json` (версия 1: относительный путь, размер в байтах, время изменения UTC). Имена проверяются на переносимость, case-only коллизии и traversal; каталоги/файлы через символические ссылки или reparse points не допускаются. Источник и выход не должны пересекаться. Подготовка пакета выполняется до его установки; запускай publisher до старта HTTP-сервера, без параллельной публикации. При ошибке очистки staging возможны оставшиеся временные файлы.
+
+~~~csharp
+using Engine.Content;
+using Engine.Content.Browser;
+using Engine.Content.Loading;
+using Engine.Core.Assets;
+
+using var http = new HttpClient();
+await using var source = await BrowserAssetSource.OpenAsync(
+    http, new Uri("https://example.com/game/"), cancellationToken);
+
+var path = new AssetPath("Data/config.json");
+await source.PreloadAsync([path], cancellationToken);
+ReadOnlyMemory<byte> startupBytes = source.Load(path);
+ReadOnlyMemory<byte> runtimeBytes = await source.LoadAsync(
+    new AssetPath("Data/runtime.json"), cancellationToken);
+
+using var content = new ContentManager(
+    source, source.Catalog, new ContentLoaderRegistry());
+// Register existing compatible loaders before typed Load/LoadAsync.
+// Unload typed resources via ContentManager.Unload<T>().
+source.ReleasePreloaded(path);
+~~~
+
+- `OpenAsync` получает manifest; абсолютный HTTP(S) application base URI должен оканчиваться `/`, без query/fragment. URL строится относительно приложения, а не origin; сегменты путей экранируются.
+- `ManifestContentCatalog` — immutable snapshot, чувствительный к регистру путей. `Refresh()` не изменяет данные: для новой публикации открой новый источник. Чтение вне каталога не допускается; размер ответа сверяется с manifest.
+- `PreloadAsync` последовательно загружает и удерживает байты. При частичном сбое уже успешно загруженные остаются доступны. `Load` не выполняет синхронный сетевой I/O и требует preload; обычный `LoadAsync` не удерживает байты после завершения, но переиспользует существующий preload.
+- `ReleasePreloaded` удаляет ссылку на raw buffer из источника; типизированным кэшем и reference count отдельно управляет `ContentManager`. Выгрузка типизированного ресурса не освобождает автоматически preload.
+- Токен в прямом вызове source отменяет HTTP-чтение; `HttpClient.Timeout` охватывает получение тела. `DisposeAsync` отменяет и дожидается активных чтений и освобождает preload; переданный клиент остаётся во владении вызывающего кода. Семантика cancellation общего ContentManager описана в разделе 8.
+- Без streaming, browser hot reload, декодирования изображений, font manager, Audio или автоматической интеграции Browser Host. JSON через общий Content Pipeline и raw font bytes проверены в WASM; это не подтверждение поддержки произвольного typed loader.
+
+Сквозной пример типизированной загрузки через общий Content API: `Game.Browser.Integration/BrowserContentSmoke.cs`, страница `content-smoke.html`.
+
 ## 4. IContentManager
 
 В приложении на базе `DesktopGameHost` типизированный менеджер доступен через `context.Content`. Основной контракт:

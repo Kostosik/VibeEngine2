@@ -1,5 +1,7 @@
-﻿using Engine.Networking.Connections;
+﻿using Engine.Core.Time;
+using Engine.Networking.Connections;
 using Engine.Networking.Packets;
+using Engine.Networking.Protocol;
 using Engine.Networking.Transport;
 
 namespace Engine.Networking.Sessions;
@@ -8,6 +10,18 @@ public sealed class NetworkSession :
     IDisposable
 {
     private readonly INetworkTransport _transport;
+    private readonly NetworkSessionPollOptions _pollOptions = new();
+
+    public NetworkSessionPollOptions PollOptions
+    {
+        get => _pollOptions;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            value.Validate();
+            _pollOptions = value;
+        }
+    }
     private NetworkListenEndpoint? _listenEndpoint;
     private readonly Dictionary<ConnectionId,NetworkConnection> _connections = new();
 
@@ -15,6 +29,8 @@ public sealed class NetworkSession :
 
     private bool _started;
     private bool _disposed;
+    private bool _updating;
+    private bool _stopping;
 
     public NetworkSession(
         INetworkTransport transport)
@@ -25,6 +41,41 @@ public sealed class NetworkSession :
         _transport =
             transport;
     }
+
+    public NetworkSession(
+        INetworkTransport transport,
+        NetworkProtocolOptions protocolOptions)
+        : this(transport, protocolOptions, new StopwatchClock())
+    {
+    }
+
+    internal NetworkSession(
+        INetworkTransport transport,
+        NetworkProtocolOptions protocolOptions,
+        IClock clock)
+        : this(transport)
+    {
+        ArgumentNullException.ThrowIfNull(protocolOptions);
+        ArgumentNullException.ThrowIfNull(clock);
+
+        if ((_transport.Capabilities & NetworkTransportCapabilities.Reliable) == 0)
+        {
+            throw new ArgumentException(
+                "The peer protocol requires reliable ordered delivery.",
+                nameof(transport));
+        }
+
+        Protocol = new NetworkPeerProtocol(
+            protocolOptions,
+            SendControl,
+            id => DisconnectCore(id, NetworkPeerCloseReason.LocalDisconnect),
+            clock);
+    }
+
+    /// <summary>
+    /// Optional client/server protocol. Null preserves raw transport semantics.
+    /// </summary>
+    public NetworkPeerProtocol? Protocol { get; }
 
     public bool IsStarted =>
         _started;
@@ -61,13 +112,14 @@ public sealed class NetworkSession :
     {
         EnsureNotDisposed();
 
-        if (_started)
+        if (_started || _updating || _stopping)
         {
             throw new InvalidOperationException(
-                "Network session is already started.");
+                "Network session is already started or processing a lifecycle operation.");
         }
 
         _transport.Start(listenEndpoint);
+        Protocol?.Start();
 
         _listenEndpoint = listenEndpoint;
         _started = true;
@@ -77,6 +129,24 @@ public sealed class NetworkSession :
         NetworkEndpoint endpoint)
     {
         EnsureStarted();
+
+        if (_stopping)
+        {
+            throw new InvalidOperationException("Network session is stopping.");
+        }
+
+        if (Protocol is { Role: NetworkProtocolRole.Server })
+        {
+            throw new InvalidOperationException(
+                "A server protocol session accepts inbound connections only.");
+        }
+
+        if (Protocol is { Role: NetworkProtocolRole.Client } &&
+            _connections.Count != 0)
+        {
+            throw new InvalidOperationException(
+                "A client protocol session supports one server connection.");
+        }
 
         if (TryGetConnection(
                 endpoint,
@@ -116,8 +186,26 @@ public sealed class NetworkSession :
         return connection;
     }
 
-    public bool Disconnect(
-    ConnectionId connection)
+    /// <summary>
+    /// Requests graceful protocol disconnect for an established peer. Raw or
+    /// still-connecting connections are disconnected immediately.
+    /// </summary>
+    public bool Disconnect(ConnectionId connection)
+    {
+        EnsureStarted();
+
+        if (Protocol is { } protocol &&
+            protocol.TryGetPeer(connection, out _))
+        {
+            return protocol.RequestDisconnect(connection);
+        }
+
+        return DisconnectCore(connection, NetworkPeerCloseReason.LocalDisconnect);
+    }
+
+    private bool DisconnectCore(
+        ConnectionId connection,
+        NetworkPeerCloseReason reason)
     {
         EnsureStarted();
 
@@ -147,21 +235,54 @@ public sealed class NetworkSession :
                 ? NetworkConnectionState.Disconnecting
                 : NetworkConnectionState.Disconnected;
 
-        _transport.Disconnect(connection);
-
-        networkConnection.State =
-            NetworkConnectionState.Disconnected;
-
-        if (wasConnected)
+        try
         {
-            ConnectionDisconnected?.Invoke(
-                networkConnection);
+            _transport.Disconnect(connection);
+        }
+        finally
+        {
+            networkConnection.State = NetworkConnectionState.Disconnected;
+
+            if (wasConnected)
+            {
+                NotifyDisconnected(networkConnection, reason);
+            }
         }
 
         return true;
     }
 
     public bool Send(
+        ConnectionId connection,
+        NetworkPacket packet)
+    {
+        EnsureStarted();
+
+        if (Protocol is { } protocol &&
+            (packet.Id == ProtocolMessageSerializer.ControlPacketId ||
+             !protocol.TryGetClientId(connection, out _)))
+        {
+            return false;
+        }
+
+        return SendCore(connection, packet);
+    }
+
+    // Only the protocol controller can emit control messages.
+    private bool SendControl(
+        ConnectionId connection,
+        NetworkPacket packet)
+    {
+        if (packet.Id != ProtocolMessageSerializer.ControlPacketId ||
+            packet.Channel != NetworkChannel.Reliable)
+        {
+            return false;
+        }
+
+        return SendCore(connection, packet);
+    }
+
+    private bool SendCore(
         ConnectionId connection,
         NetworkPacket packet)
     {
@@ -209,6 +330,12 @@ public sealed class NetworkSession :
     {
         EnsureStarted();
 
+        if (Protocol is not null)
+        {
+            throw new InvalidOperationException(
+                "Protocol sessions receive application packets through Update and PacketReceived.");
+        }
+
         return _transport.TryReceive(
             out connection,
             out packet);
@@ -218,9 +345,40 @@ public sealed class NetworkSession :
     {
         EnsureStarted();
 
-        // 1. Outbound connection results.
-        while (_transport.TryReceiveConnectResult(
-                   out var result))
+        if (_updating || _stopping)
+        {
+            throw new InvalidOperationException(
+                "Network session updates cannot be reentrant.");
+        }
+
+        _updating = true;
+
+        var scope = _transport as ITransportPollScope;
+        try
+        {
+            scope?.BeginPoll();
+            try
+            {
+                UpdateCore(scope);
+            }
+            finally
+            {
+                scope?.EndPoll();
+            }
+        }
+        finally
+        {
+            _updating = false;
+        }
+    }
+
+    private void UpdateCore(ITransportPollScope? scope)
+    {
+        var limit = _pollOptions.MaximumLifecycleEventsPerKind;
+        var outboundCount = 0;
+        // Count all events, including invalid or stale IDs.
+        for (; outboundCount < limit && _started &&
+             _transport.TryReceiveConnectResult(out var result); outboundCount++)
         {
             if (!result.Connection.IsValid)
             {
@@ -250,8 +408,7 @@ public sealed class NetworkSession :
                 connection.State =
                     NetworkConnectionState.Connected;
 
-                ConnectionConnected?.Invoke(
-                    connection);
+                NotifyEstablished(connection, ConnectionConnected);
 
                 continue;
             }
@@ -279,9 +436,9 @@ public sealed class NetworkSession :
         }
 
         // 2. Inbound connections.
-        while (_transport.TryAccept(
-                   out var connectionId,
-                   out var remoteEndpoint))
+        var acceptCount = 0;
+        for (; acceptCount < limit && _started &&
+             _transport.TryAccept(out var connectionId, out var remoteEndpoint); acceptCount++)
         {
             if (!connectionId.IsValid ||
                 _connections.ContainsKey(connectionId))
@@ -302,13 +459,17 @@ public sealed class NetworkSession :
                 connectionId,
                 connection);
 
-            ConnectionAccepted?.Invoke(
-                connection);
+            NotifyEstablished(connection, ConnectionAccepted);
         }
 
+        // Preserve lifecycle ordering if we deferred establishment events.
+        // A disconnect for an as-yet unpublished connection must not be lost.
+        var establishmentDrained = outboundCount < limit && acceptCount < limit &&
+            scope?.HasDeferredEstablishmentEvents != true;
+        var disconnectCount = 0;
         // 3. Remote disconnects.
-        while (_transport.TryReceiveDisconnect(
-                   out var disconnected))
+        for (; establishmentDrained && disconnectCount < limit && _started &&
+             _transport.TryReceiveDisconnect(out var disconnected); disconnectCount++)
         {
             if (!_connections.Remove(
                     disconnected,
@@ -326,15 +487,28 @@ public sealed class NetworkSession :
 
             if (wasConnected)
             {
-                ConnectionDisconnected?.Invoke(
-                    connection);
+                NotifyDisconnected(
+                    connection,
+                    NetworkPeerCloseReason.TransportDisconnected);
             }
         }
 
-        // 4. Packets.
-        while (_transport.TryReceive(
-                   out var connectionId,
-                   out var packet))
+        // 4. Protocol deadlines. A late packet cannot revive an expired peer.
+        if (_started)
+        {
+            Protocol?.Update();
+        }
+
+        // Do not consume data belonging to a deferred accept/connect result.
+        if (!establishmentDrained || disconnectCount == limit ||
+            scope?.HasDeferredDisconnectEvents == true)
+        {
+            return;
+        }
+
+        // 5. Packets.
+        for (var i = 0; i < _pollOptions.MaximumPacketsPerUpdate && _started &&
+             _transport.TryReceive(out var connectionId, out var packet); i++)
         {
             if (!_connections.TryGetValue(
                     connectionId,
@@ -349,11 +523,96 @@ public sealed class NetworkSession :
                 continue;
             }
 
+            if (Protocol is { } protocol)
+            {
+                if (packet.Id == ProtocolMessageSerializer.ControlPacketId)
+                {
+                    var wasAdmitted = protocol.TryGetClientId(connectionId, out _);
+
+                    try
+                    {
+                        protocol.HandleControlPacket(connectionId, packet);
+                    }
+                    finally
+                    {
+                        // Publish readiness after protocol admission callbacks, so
+                        // application participants may be initialized before replication.
+                        if (!wasAdmitted &&
+                            protocol.TryGetClientId(connectionId, out _) &&
+                            IsCurrentConnected(connection))
+                        {
+                            ApplicationConnectionReady?.Invoke(connection);
+                        }
+                    }
+
+                    continue;
+                }
+
+                if (!protocol.TryGetClientId(connectionId, out _))
+                {
+                    continue;
+                }
+            }
+
             PacketReceived?.Invoke(
                 connectionId,
                 packet);
         }
     }
+
+    private void NotifyEstablished(
+        NetworkConnection connection,
+        Action<NetworkConnection>? transportEvent)
+    {
+        // Publish the raw connection first. Its handlers cannot send game
+        // packets in protocol mode, even before the peer has been created.
+        // Run internal bookkeeping even when a user transport handler throws.
+        try
+        {
+            transportEvent?.Invoke(connection);
+        }
+        finally
+        {
+            if (IsCurrentConnected(connection))
+            {
+                if (Protocol is { } protocol)
+                {
+                    protocol.OnTransportConnected(connection);
+                }
+                else
+                {
+                    ApplicationConnectionReady?.Invoke(connection);
+                }
+            }
+        }
+    }
+
+    private bool IsCurrentConnected(NetworkConnection connection) =>
+        _started &&
+        !_stopping &&
+        connection.State == NetworkConnectionState.Connected &&
+        _connections.TryGetValue(connection.Id, out var current) &&
+        ReferenceEquals(connection, current);
+
+    private void NotifyDisconnected(
+        NetworkConnection connection,
+        NetworkPeerCloseReason reason)
+    {
+        try
+        {
+            Protocol?.OnTransportDisconnected(connection, reason);
+        }
+        finally
+        {
+            ConnectionDisconnected?.Invoke(connection);
+        }
+    }
+
+    /// <summary>
+    /// Raised when a connection can exchange application packets. In raw mode
+    /// this follows transport establishment; in protocol mode it follows admission.
+    /// </summary>
+    public event Action<NetworkConnection>? ApplicationConnectionReady;
 
     public event Action<
         NetworkConnection>? ConnectionConnected;
@@ -370,55 +629,88 @@ public sealed class NetworkSession :
 
     public void Stop()
     {
-        if (!_started)
+        if (!_started || _stopping)
         {
             return;
         }
 
-        var connections =
-            _connections.Values.ToArray();
-
+        _stopping = true;
+        var connections = _connections.Values.ToArray();
         _connections.Clear();
+        List<Exception>? errors = null;
 
-        foreach (var connection in connections)
+        try
         {
-            if (connection.State ==
-                NetworkConnectionState.Failed)
+            foreach (var connection in connections)
             {
-                continue;
-            }
+                if (connection.State == NetworkConnectionState.Failed)
+                {
+                    continue;
+                }
 
-            var wasConnected =
-                connection.State ==
-                NetworkConnectionState.Connected;
+                var wasConnected =
+                    connection.State == NetworkConnectionState.Connected;
 
-            connection.State =
-                wasConnected
+                connection.State = wasConnected
                     ? NetworkConnectionState.Disconnecting
                     : NetworkConnectionState.Disconnected;
 
-            _transport.Disconnect(
-                connection.Id);
+                try
+                {
+                    _transport.Disconnect(connection.Id);
+                }
+                catch (Exception exception)
+                {
+                    (errors ??= new()).Add(exception);
+                }
+                finally
+                {
+                    connection.State = NetworkConnectionState.Disconnected;
 
-            connection.State =
-                NetworkConnectionState.Disconnected;
+                    if (wasConnected)
+                    {
+                        try
+                        {
+                            NotifyDisconnected(
+                                connection,
+                                NetworkPeerCloseReason.SessionStopped);
+                        }
+                        catch (Exception exception)
+                        {
+                            (errors ??= new()).Add(exception);
+                        }
+                    }
+                }
+            }
 
-            if (wasConnected)
+            try
             {
-                ConnectionDisconnected?.Invoke(
-                    connection);
+                _transport.Stop();
+            }
+            catch (Exception exception)
+            {
+                (errors ??= new()).Add(exception);
             }
         }
+        finally
+        {
+            _connections.Clear();
+            _listenEndpoint = null;
+            _started = false;
+            _stopping = false;
+            Protocol?.Stop();
+        }
 
-        _connections.Clear();
+        if (errors is { Count: 1 })
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo
+                .Capture(errors[0]).Throw();
+        }
 
-        _transport.Stop();
-
-        _listenEndpoint =
-            null;
-
-        _started =
-            false;
+        if (errors is { Count: > 1 })
+        {
+            throw new AggregateException("Network session cleanup failed.", errors);
+        }
     }
 
     public bool TryGetConnection(
@@ -464,12 +756,20 @@ public sealed class NetworkSession :
             return;
         }
 
-        Stop();
+        if (_stopping)
+        {
+            throw new InvalidOperationException("Network session is already stopping.");
+        }
 
-        _transport.Dispose();
-
-        _disposed =
-            true;
+        try
+        {
+            Stop();
+        }
+        finally
+        {
+            _disposed = true;
+            _transport.Dispose();
+        }
     }
 
     private void EnsureStarted()

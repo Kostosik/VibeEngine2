@@ -513,6 +513,6 @@ FontTextMetrics metrics =
 
 - [Camera API](Camera.md) — 2D/3D-камеры, viewport и преобразование координат.
 - [Input API](Input.md) — ввод, pointer и текстовые события.
-- [Graphics System](../GRAPHICS.md) — архитектурное описание графики, Render Graph, проходы и результаты аудита.
+- [Graphics System](../architecture/GRAPHICS.md) — архитектурное описание графики, Render Graph, проходы и результаты аудита.
 - [Core API](Core.md) — базовые типы математики и игровой цикл.
 - [Content API](Content.md) — источники ассетов, typed loaders, кэширование и владение данными ресурсов.

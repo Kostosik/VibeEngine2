@@ -237,4 +237,4 @@ OpenGL mesh manager создаёт vertex/index buffers и VAO, настраив
 - `Game.Sandbox/Sandbox3DPreviewGame.cs`;
 - project references in `Engine.Runtime.csproj`, `EngineRuntimeServices.cs`, `Engine.Serialization.csproj`, `Engine.Editor.csproj`, `Engine.Editor.UI.csproj`.
 
-Связанные документы: [Аудит Scene и World](03-SCENE-AND-WORLD.md), [Аудит Runtime](04-RUNTIME.md), [Аудит 2D Engine](05-2D-ENGINE.md), [Графическая система](../GRAPHICS.md).
+Связанные документы: [Аудит Scene и World](03-SCENE-AND-WORLD.md), [Аудит Runtime](04-RUNTIME.md), [Аудит 2D Engine](05-2D-ENGINE.md), [Графическая система](../architecture/GRAPHICS.md).

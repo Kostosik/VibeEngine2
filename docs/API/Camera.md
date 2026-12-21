@@ -327,5 +327,5 @@ camera.Zoom = 1.5f;
 
 - [Input API](Input.md) — получение состояния устройств, pointer и text input.
 - [Graphics API](Graphics.md) — общее графическое устройство, ресурсы и render pipeline.
-- [Graphics System](../GRAPHICS.md) — архитектура графической подсистемы, Render Graph и OpenGL backend.
+- [Graphics System](../architecture/GRAPHICS.md) — архитектура графической подсистемы, Render Graph и OpenGL backend.
 - [Core API](Core.md) — базовые математические типы и игровой цикл.

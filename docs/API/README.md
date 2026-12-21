@@ -41,8 +41,8 @@
 
 Существующие материалы не удаляются до проверки и переноса их полезного содержания:
 
-- [AI Guide](../AI.md) — обзорное практическое руководство; актуальные публичные контракты и ограничения приведены в [AI API](AI.md).
-- [Graphics System](../GRAPHICS.md) — архитектура графики, Render Graph, OpenGL backend, Graphics2D/3D и результаты аудита. Общие контракты описаны в [Graphics API](Graphics.md), практическая 2D-отрисовка — в [Graphics2D API](Graphics2D.md).
+- [AI Guide](../guides/AI.md) — обзорное практическое руководство; актуальные публичные контракты и ограничения приведены в [AI API](AI.md).
+- [Graphics System](../architecture/GRAPHICS.md) — архитектура графики, Render Graph, OpenGL backend, Graphics2D/3D и результаты аудита. Общие контракты описаны в [Graphics API](Graphics.md), практическая 2D-отрисовка — в [Graphics2D API](Graphics2D.md).
 
 ## Соседняя документация
 

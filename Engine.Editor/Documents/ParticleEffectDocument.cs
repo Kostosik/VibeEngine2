@@ -7,8 +7,7 @@ using Engine.Serialization.Content;
 namespace Engine.Editor.Documents;
 
 public sealed class ParticleEffectDocument :
-    IEditorDocument,
-    IEditorUndoRedoDocument
+    IEditorUndoRedoDocument, ISelfSavingEditorDocument
 {
     public const string TypeId = "vibeengine.particle-effect";
 

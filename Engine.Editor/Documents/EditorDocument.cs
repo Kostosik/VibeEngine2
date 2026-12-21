@@ -53,6 +53,23 @@ public sealed class EditorDocument :
         }
     }
 
+    public event Action? Changed
+    {
+        add
+        {
+            ValidationChanged += value;
+            EntitySelection.Changed += value;
+            CommandHistory.Changed += value;
+        }
+
+        remove
+        {
+            ValidationChanged -= value;
+            EntitySelection.Changed -= value;
+            CommandHistory.Changed -= value;
+        }
+    }
+
     private readonly Dictionary<EntityId, EditorEntityReference>
     _entityReferences = new();
     public EditorViewport Viewport { get; }

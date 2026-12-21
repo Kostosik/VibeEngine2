@@ -68,6 +68,7 @@ public sealed class EditorContext
 
     public event Action<GameProject?>? ActiveGameProjectChanged;
     public event Action<EditorDocument>? WorldDocumentConfiguring;
+
     public void SetActiveGameProject(GameProject? project)
     {
         if (ReferenceEquals(ActiveGameProject, project))
@@ -84,6 +85,8 @@ public sealed class EditorContext
             return;
         }
 
+        Session.CloseAll();
+
         var assetRootPath =
             project?.AssetsDirectoryPath
             ?? _defaultAssetBrowserRootPath;
@@ -98,6 +101,7 @@ public sealed class EditorContext
 
         ActiveGameProjectChanged?.Invoke(project);
     }
+
     public void SetDiagnosticConsole(
     DebugConsole? console)
     {

@@ -27,8 +27,7 @@ namespace Engine.Editor.UI;
 public sealed class EditorApplication :
     IApplication
 {
-    private readonly HashSet<PrefabDocument>
-    _subscribedPrefabDocuments = new();
+
     public InspectorPropertyEditorRegistry PropertyEditors { get; }
     private readonly ITextInput? _textInput;
     private readonly EditorNewProjectDialog _newProjectDialog;
@@ -40,22 +39,10 @@ public sealed class EditorApplication :
     _documentOpenService;
     private readonly IClipboardService? _clipboardService;
     private readonly EditorAssetCreationDialog _assetCreationDialog;
-    private readonly HashSet<EditorUiDocument>
-        _subscribedUiDocuments = new();
-    private readonly HashSet<ParticleEffectDocument>
-    _subscribedParticleEffectDocuments = new();
-    private readonly HashSet<AnimationClipDocument>
-    _subscribedAnimationClipDocuments = new();
-    private readonly HashSet<SpriteAnimationDocument>
-    _subscribedSpriteAnimationDocuments = new();
-    private readonly HashSet<ScriptDefinitionDocument>
-    _subscribedScriptDefinitionDocuments = new();
-    private readonly HashSet<TileSetDocument>
-    _subscribedTileSetDocuments = new();
 
-    private readonly HashSet<TilemapDocument>
-    _subscribedTilemapDocuments = new();
-    private readonly HashSet<EditorDocument> _subscribedDocuments = new();
+    private readonly HashSet<IEditorDocument>
+    _subscribedDocuments = new();
+
     private bool _uiDirty = true;
     private readonly IEditorDocumentPersistence?
     _documentPersistence;
@@ -77,7 +64,13 @@ public sealed class EditorApplication :
     private readonly EditorDocumentCloseDialog
     _documentCloseDialog;
 
-    private bool _applicationClosePending;
+    private Action? _pendingCloseOperation;
+
+    private readonly HashSet<IEditorDocument>
+        _pendingCloseDocuments = new();
+
+    private readonly HashSet<IEditorDocument>
+        _pendingDiscardDocuments = new();
 
     public event Action? ApplicationCloseRequested;
 
@@ -325,9 +318,6 @@ SaveAllDocuments;
         MainShell.CloseRequested +=
             RequestCloseDocument;
 
-        Editor.Session.DocumentClosed +=
-            UnsubscribeDocument;
-
         Editor.Session.AnyDocumentClosed +=
     UnsubscribeAnyDocument;
 
@@ -386,21 +376,16 @@ SaveAllDocuments;
         MarkUiDirty();
     }
 
-    private IEditorDocument? FindNextDirtyDocument()
+    private void CreateProject(
+        ProjectCreationRequest request)
     {
-        foreach (var document in Editor.Session.AllDocuments)
-        {
-            if (document.IsDirty)
-            {
-                return document;
-            }
-        }
-
-        return null;
+        RequestCloseDocuments(
+            Editor.Session.AllDocuments,
+            () => CreateProjectCore(request));
     }
 
-    private void CreateProject(
-    ProjectCreationRequest request)
+    private void CreateProjectCore(
+        ProjectCreationRequest request)
     {
         try
         {
@@ -430,6 +415,8 @@ SaveAllDocuments;
                 exception.Message);
         }
     }
+
+
 
     private void RequestNewProject()
     {
@@ -863,12 +850,8 @@ SaveAllDocuments;
             ClearPendingCloseDocument;
 
         Editor.Session.CloseAll();
-
-        Editor.Session.DocumentClosed -=
-            UnsubscribeDocument;
-
-        Editor.Session.ActiveEditorDocumentChanged -=
-            OnActiveEditorDocumentChanged;
+        Editor.Session.AnyDocumentClosed += UnsubscribeAnyDocument;
+        Editor.Session.ActiveEditorDocumentChanged -= OnActiveEditorDocumentChanged;
 
         Editor.Workspace.Changed -=
             MarkUiDirty;
@@ -1043,47 +1026,25 @@ SaveAllDocuments;
     private void SubscribeDocumentForChanges(
     IEditorDocument document)
     {
-        switch (document)
+        if (!_subscribedDocuments.Add(document))
         {
-            case TilemapDocument tilemapDocument:
-                SubscribeTilemapDocument(tilemapDocument);
-                break;
-            case TileSetDocument tileSetDocument:
-                SubscribeTileSetDocument(tileSetDocument);
-                break;
-            case EditorDocument worldDocument:
-                SubscribeDocument(worldDocument);
-                break;
-
-            case EditorUiDocument uiDocument:
-                SubscribeUiDocument(uiDocument);
-                break;
-
-            case ParticleEffectDocument particleEffectDocument:
-                SubscribeParticleEffectDocument(
-                    particleEffectDocument);
-                break;
-            case ScriptDefinitionDocument scriptDefinitionDocument:
-                SubscribeScriptDefinitionDocument(
-                    scriptDefinitionDocument);
-                break;
-            case SpriteAnimationDocument spriteAnimationDocument:
-                SubscribeSpriteAnimationDocument(
-                    spriteAnimationDocument);
-                break;
-            case PrefabDocument prefabDocument:
-                SubscribePrefabDocument(prefabDocument);
-                break;
-            case AnimationClipDocument animationClipDocument:
-                SubscribeAnimationClipDocument(
-                    animationClipDocument);
-                break;
-
-            default:
-                throw new NotSupportedException(
-                    $"Unsupported document type: " +
-                    $"'{document.DocumentTypeId}'.");
+            return;
         }
+
+        document.Changed += MarkUiDirty;
+    }
+
+    private void UnsubscribeAnyDocument(
+        IEditorDocument document)
+    {
+        if (!_subscribedDocuments.Remove(document))
+        {
+            return;
+        }
+
+        document.Changed -= MarkUiDirty;
+
+        MarkUiDirty();
     }
 
     public void RestoreSession(
@@ -1103,46 +1064,6 @@ SaveAllDocuments;
         MarkUiDirty();
     }
 
-    private void SubscribePrefabDocument(PrefabDocument document)
-    {
-        if (!_subscribedPrefabDocuments.Add(document))
-        {
-            return;
-        }
-
-        document.CommandHistory.Changed += MarkUiDirty;
-    }
-
-    private void SubscribeTilemapDocument(
-    TilemapDocument document)
-    {
-        if (!_subscribedTilemapDocuments.Add(document))
-        {
-            return;
-        }
-
-        document.Changed += MarkUiDirty;
-    }
-    private void SubscribeTileSetDocument(
-    TileSetDocument document)
-    {
-        if (!_subscribedTileSetDocuments.Add(document))
-        {
-            return;
-        }
-
-        document.Changed += MarkUiDirty;
-    }
-    private void SubscribeScriptDefinitionDocument(
-    ScriptDefinitionDocument document)
-    {
-        if (!_subscribedScriptDefinitionDocuments.Add(document))
-        {
-            return;
-        }
-
-        document.Changed += MarkUiDirty;
-    }
     public void SetActiveWorldAsStartupScene()
     {
         if (Editor.Session.ActiveEditorDocument
@@ -1552,32 +1473,63 @@ SaveAllDocuments;
 
     public bool RequestApplicationClose()
     {
-        var document = FindNextDirtyDocument();
+        if (_pendingCloseOperation is not null)
+        {
+            return false;
+        }
 
-        if (document is null)
+        if (!Editor.Session.AllDocuments.Any(
+                document => document.IsDirty))
         {
             return true;
         }
 
-        _applicationClosePending = true;
-        _pendingCloseDocument = document;
-
-        _documentCloseDialog.ShowFor(document);
+        RequestCloseDocuments(
+            Editor.Session.AllDocuments,
+            () => ApplicationCloseRequested?.Invoke());
 
         return false;
     }
 
-    private void ContinueApplicationClose()
+    private bool RequestCloseDocuments(
+    IEnumerable<IEditorDocument> documents,
+    Action operation)
     {
-        if (!_applicationClosePending)
+        if (_pendingCloseOperation is not null)
+        {
+            return false;
+        }
+
+        _pendingCloseDocuments.Clear();
+        _pendingDiscardDocuments.Clear();
+
+        foreach (var document in documents)
+        {
+            _pendingCloseDocuments.Add(document);
+        }
+
+        _pendingCloseOperation = operation;
+
+        ContinueCloseOperation();
+
+        return true;
+    }
+
+    private void ContinueCloseOperation()
+    {
+        if (_pendingCloseOperation is null)
         {
             return;
         }
 
-        var document = FindNextDirtyDocument();
-
-        if (document is not null)
+        foreach (var document in _pendingCloseDocuments)
         {
+            if (!document.IsDirty ||
+                _pendingDiscardDocuments.Contains(document))
+            {
+                continue;
+            }
+
             _pendingCloseDocument = document;
 
             _documentCloseDialog.ShowFor(document);
@@ -1585,10 +1537,30 @@ SaveAllDocuments;
             return;
         }
 
-        _applicationClosePending = false;
+        var operation = _pendingCloseOperation;
+
+        var discardedDocuments =
+            _pendingDiscardDocuments.ToArray();
+
+        ResetCloseOperation();
+
+        foreach (var document in discardedDocuments)
+        {
+            Editor.Session.Discard(document);
+        }
+
+        operation();
+
+        MarkUiDirty();
+    }
+
+    private void ResetCloseOperation()
+    {
+        _pendingCloseOperation = null;
         _pendingCloseDocument = null;
 
-        ApplicationCloseRequested?.Invoke();
+        _pendingCloseDocuments.Clear();
+        _pendingDiscardDocuments.Clear();
     }
 
     private void RefreshIfNeeded()
@@ -1734,16 +1706,9 @@ SaveAllDocuments;
             return;
         }
 
-        if (!document.IsDirty)
-        {
-            Editor.Session.Discard(document);
-            MarkUiDirty();
-            return;
-        }
-
-        _pendingCloseDocument = document;
-
-        _documentCloseDialog.ShowFor(document);
+        RequestCloseDocuments(
+            new[] { document },
+            () => Editor.Session.Close(document));
     }
 
 
@@ -1756,53 +1721,18 @@ SaveAllDocuments;
             return;
         }
 
-        var continueApplicationClose =
-            _applicationClosePending;
-
         try
         {
-            if (!_documentSaveService.CanSave(document))
+            if (!_documentSaveService.TrySave(document))
             {
-                throw new NotSupportedException(
-                    $"Unsupported document type: {document.GetType().FullName}");
-            }
-
-            if (document is EditorDocument worldDocument)
-            {
-                if (!_documentSaveService.TrySave(worldDocument))
-                {
-                    return;
-                }
-
-                if (!continueApplicationClose)
-                {
-                    Editor.CloseDocument(
-                        worldDocument,
-                        EditorDocumentCloseDecision.Save,
-                        _documentFiles);
-                }
-            }
-            else
-            {
-                if (!_documentSaveService.TrySave(document))
-                {
-                    return;
-                }
-
-                if (!continueApplicationClose)
-                {
-                    Editor.Session.Close(document);
-                }
+                return;
             }
 
             CloseDocumentDialogAfterDecision();
 
             MarkUiDirty();
 
-            if (continueApplicationClose)
-            {
-                ContinueApplicationClose();
-            }
+            ContinueCloseOperation();
         }
         catch (Exception exception)
         {
@@ -1823,13 +1753,24 @@ SaveAllDocuments;
                 return;
             }
 
-            var project =
-                GameProject.Open(selectedPath);
+            var project = GameProject.Open(selectedPath);
 
-            ActivateGameProject(project);
+            if (SameProjectRoot(
+                    Editor.ActiveGameProject?.RootDirectory,
+                    project.RootDirectory))
+            {
+                return;
+            }
 
-            _debugConsole?.WriteLine(
-                $"Game project opened: {project.Name}");
+            RequestCloseDocuments(
+                Editor.Session.AllDocuments,
+                () =>
+                {
+                    ActivateGameProject(project);
+
+                    _debugConsole?.WriteLine(
+                        $"Game project opened: {project.Name}");
+                });
         }
         catch (Exception exception)
         {
@@ -1837,8 +1778,7 @@ SaveAllDocuments;
                 exception,
                 "Failed to open game project.");
 
-            _errorDialog.ShowError(
-                exception.Message);
+            _errorDialog.ShowError(exception.Message);
         }
     }
 
@@ -2002,136 +1942,13 @@ SaveAllDocuments;
             return;
         }
 
-        var continueApplicationClose =
-            _applicationClosePending;
-
         try
         {
-            switch (document)
-            {
-                case TilemapDocument tilemapDocument:
-                    if (continueApplicationClose)
-                    {
-                        tilemapDocument.MarkSaved();
-                    }
-                    else
-                    {
-                        Editor.Session.Discard(tilemapDocument);
-                    }
-
-                    break;
-                case TileSetDocument tileSetDocument:
-                    if (continueApplicationClose)
-                    {
-                        tileSetDocument.MarkSaved();
-                    }
-                    else
-                    {
-                        Editor.Session.Discard(tileSetDocument);
-                    }
-
-                    break;
-                case ScriptDefinitionDocument scriptDefinitionDocument:
-                    if (continueApplicationClose)
-                    {
-                        scriptDefinitionDocument.MarkSaved();
-                    }
-                    else
-                    {
-                        Editor.Session.Discard(
-                            scriptDefinitionDocument);
-                    }
-
-                    break;
-                case SpriteAnimationDocument spriteAnimationDocument:
-                    if (continueApplicationClose)
-                    {
-                        spriteAnimationDocument.MarkSaved();
-                    }
-                    else
-                    {
-                        Editor.Session.Discard(spriteAnimationDocument);
-                    }
-
-                    break;
-                case ParticleEffectDocument particleEffectDocument:
-                    if (continueApplicationClose)
-                    {
-                        particleEffectDocument.MarkSaved();
-                    }
-                    else
-                    {
-                        Editor.Session.Discard(particleEffectDocument);
-                    }
-
-                    break;
-
-                case AnimationClipDocument animationClipDocument:
-                    if (continueApplicationClose)
-                    {
-                        animationClipDocument.MarkSaved();
-                    }
-                    else
-                    {
-                        Editor.Session.Discard(animationClipDocument);
-                    }
-
-                    break;
-                case PrefabDocument prefabDocument:
-                    if (continueApplicationClose)
-                    {
-                        prefabDocument.MarkSaved();
-                    }
-                    else
-                    {
-                        Editor.Session.Discard(prefabDocument);
-                    }
-
-                    break;
-                case EditorDocument worldDocument:
-                    if (continueApplicationClose)
-                    {
-                        // Оставляем документ в Session для сохранения списка вкладок.
-                        // Изменения не записываются на диск.
-                        worldDocument.MarkSaved();
-                    }
-                    else
-                    {
-                        // При закрытии отдельной вкладки удаляем документ.
-                        Editor.CloseDocument(
-                            worldDocument,
-                            EditorDocumentCloseDecision.Discard);
-                    }
-
-                    break;
-
-                case EditorUiDocument uiDocument:
-                    if (continueApplicationClose)
-                    {
-                        // Keep the document open for application shutdown.
-                        uiDocument.MarkSaved();
-                    }
-                    else
-                    {
-                        // Close only the active document; discard its changes.
-                        Editor.Session.Discard(uiDocument);
-                    }
-
-                    break;
-
-                default:
-                    throw new NotSupportedException(
-                        $"Unsupported document type: {document.GetType().FullName}");
-            }
+            _pendingDiscardDocuments.Add(document);
 
             CloseDocumentDialogAfterDecision();
 
-            MarkUiDirty();
-
-            if (continueApplicationClose)
-            {
-                ContinueApplicationClose();
-            }
+            ContinueCloseOperation();
         }
         catch (Exception exception)
         {
@@ -2144,9 +1961,7 @@ SaveAllDocuments;
 
         if (!_closingDocumentDialogAfterDecision)
         {
-            // Closing the dialog through Cancel or Escape cancels
-            // the pending application shutdown.
-            _applicationClosePending = false;
+            ResetCloseOperation();
         }
     }
 
@@ -2184,143 +1999,6 @@ SaveAllDocuments;
         MarkUiDirty();
     }
 
-    private void SubscribeUiDocument(
-        EditorUiDocument document)
-    {
-        if (!_subscribedUiDocuments.Add(document))
-        {
-            return;
-        }
-
-        document.Changed += MarkUiDirty;
-    }
-
-    private void SubscribeParticleEffectDocument(
-    ParticleEffectDocument document)
-    {
-        if (!_subscribedParticleEffectDocuments.Add(document))
-        {
-            return;
-        }
-
-        document.Changed += MarkUiDirty;
-    }
-
-    private void SubscribeSpriteAnimationDocument(
-    SpriteAnimationDocument document)
-    {
-        if (!_subscribedSpriteAnimationDocuments.Add(document))
-        {
-            return;
-        }
-
-        document.Changed += MarkUiDirty;
-    }
-
-    private void SubscribeAnimationClipDocument(
-    AnimationClipDocument document)
-    {
-        if (!_subscribedAnimationClipDocuments.Add(document))
-        {
-            return;
-        }
-
-        document.Changed += MarkUiDirty;
-    }
-
-    private void UnsubscribeAnyDocument(
-        IEditorDocument document)
-    {
-        if (document is TilemapDocument tilemapDocument)
-        {
-            if (_subscribedTilemapDocuments.Remove(tilemapDocument))
-            {
-                tilemapDocument.Changed -= MarkUiDirty;
-            }
-
-            MarkUiDirty();
-            return;
-        }
-        if (document is TileSetDocument tileSetDocument)
-        {
-            if (_subscribedTileSetDocuments.Remove(tileSetDocument))
-            {
-                tileSetDocument.Changed -= MarkUiDirty;
-            }
-
-            MarkUiDirty();
-            return;
-        }
-        if (document is SpriteAnimationDocument spriteAnimationDocument)
-        {
-            if (_subscribedSpriteAnimationDocuments.Remove(
-                    spriteAnimationDocument))
-            {
-                spriteAnimationDocument.Changed -= MarkUiDirty;
-            }
-
-            MarkUiDirty();
-            return;
-        }
-        if (document is AnimationClipDocument animationClipDocument)
-        {
-            if (_subscribedAnimationClipDocuments.Remove(
-                    animationClipDocument))
-            {
-                animationClipDocument.Changed -= MarkUiDirty;
-            }
-
-            MarkUiDirty();
-            return;
-        }
-        if (document is ScriptDefinitionDocument scriptDefinitionDocument)
-        {
-            if (_subscribedScriptDefinitionDocuments.Remove(
-                    scriptDefinitionDocument))
-            {
-                scriptDefinitionDocument.Changed -= MarkUiDirty;
-            }
-
-            MarkUiDirty();
-            return;
-        }
-        if (document is ParticleEffectDocument particleEffectDocument)
-        {
-            if (_subscribedParticleEffectDocuments.Remove(
-                    particleEffectDocument))
-            {
-                particleEffectDocument.Changed -= MarkUiDirty;
-            }
-
-            MarkUiDirty();
-            return;
-        }
-
-        if (document is PrefabDocument prefabDocument)
-        {
-            if (_subscribedPrefabDocuments.Remove(prefabDocument))
-            {
-                prefabDocument.CommandHistory.Changed -= MarkUiDirty;
-            }
-
-            MarkUiDirty();
-            return;
-        }
-
-        if (document is not EditorUiDocument uiDocument)
-        {
-            return;
-        }
-
-        if (!_subscribedUiDocuments.Remove(uiDocument))
-        {
-            return;
-        }
-
-        uiDocument.Changed -= MarkUiDirty;
-
-        MarkUiDirty();
-    }
 
     public void RequestNewDocument()
     {

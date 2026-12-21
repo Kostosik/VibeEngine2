@@ -25,15 +25,9 @@ internal sealed class EditorDocumentSaveService
         ArgumentNullException.ThrowIfNull(document);
 
         return document is
-            TilemapDocument or
-            TileSetDocument or
-            SpriteAnimationDocument or
-            ParticleEffectDocument or
-            AnimationClipDocument or
-            ScriptDefinitionDocument or
+            ISelfSavingEditorDocument or
             EditorUiDocument or
-            EditorDocument or
-            PrefabDocument;
+            EditorDocument;
     }
 
     public bool TrySave(IEditorDocument document)
@@ -42,28 +36,8 @@ internal sealed class EditorDocumentSaveService
 
         switch (document)
         {
-            case TilemapDocument tilemap:
-                tilemap.Save();
-                return true;
-            case TileSetDocument tileSet:
-                tileSet.Save();
-                return true;
-            case SpriteAnimationDocument spriteAnimation:
-                spriteAnimation.Save();
-                return true;
-            case PrefabDocument prefab:
-                prefab.Save();
-                return true;
-            case ParticleEffectDocument particleEffect:
-                particleEffect.Save();
-                return true;
-
-            case AnimationClipDocument animationClip:
-                animationClip.Save();
-                return true;
-
-            case ScriptDefinitionDocument scriptDefinition:
-                scriptDefinition.Save();
+            case ISelfSavingEditorDocument selfSavingDocument:
+                selfSavingDocument.Save();
                 return true;
 
             case EditorUiDocument uiDocument:

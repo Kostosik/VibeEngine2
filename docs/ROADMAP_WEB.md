@@ -127,11 +127,11 @@ BomberMan имеет собственный WASM project, script публика�
 - [~] Завершить обработку focus/blur, отпускания клавиш, координат указателя, resize и DPI на согласованных браузерах.
 - [x] **WEB-UI-01 — Browser Text Input:** добавить Browser `ITextInput`, DOM textarea/JS Interop, Unicode и специальные клавиши, focus/blur, очистку и повторное создание сессии; сохранить совместимость Desktop Input.
 - [~] **WEB-UI-02 — WebGL Font Manager:** подтверждена управляемая растеризация TTF в browser-wasm; GPU-атлас, менеджер шрифтов и вывод текста через общий UI не реализованы этим этапом. Дальнейшая разработка отложена.
-- [ ] Расширить подтверждение IME, clipboard и системной клавиатуры за пределами проверенного desktop-browser baseline.
-- [ ] Подключить `UiSystem` к опциональному Browser game lifecycle, не делая Engine.UI обязательным для всех игр.
-- [ ] Проверить UI rendering через WebGL Graphics, `UiAsset` loading, widget layout, pointer/key routing, focus и UiActionRuntime.
-- [ ] Определить стратегию для смешанного UI: Engine.UI для игровых экранов и DOM overlay для HTML оболочки/браузерных функций. Не дублировать игровую логику в C# UI и JS UI.
-- [~] Добавить проверки на resize, device pixel ratio, focus loss, keyboard/text entry и повторное создание Browser session. Focus loss, keyboard/text entry и повторное создание сессии проверены в WEB-UI-01; resize/DPI остаются открытыми.
+- [ ] Расширить подтверждение IME, clipboard и системной клавиатуры за пределами проверенного desktop-browser baseline; проверить отсутствие одновременной обработки keyboard events игровыми bindings и UI text controls.
+- [ ] Интегрировать общий опциональный UI lifecycle из [ROADMAP_SYSTEMS, этап 1](ROADMAP_SYSTEMS.md#4-этап-1-engineui--единый-runtime-workflow) в Browser Host; не реализовывать второй общий lifecycle и не делать Engine.UI обязательным для всех игр.
+- [ ] Проверить UI rendering через WebGL Graphics, widgets, clipping, fonts/text rendering, `UiAsset` loading, widget layout, pointer/key routing, focus, resize и UiActionRuntime; использовать общие контракты SYSTEMS.
+- [ ] Определить стратегию для смешанного UI: Engine.UI для игровых экранов и DOM overlay для HTML оболочки, загрузочных страниц и нативных web controls. Не дублировать игровое состояние и поведение в C# UI и JS UI; DOM bridge не содержит игровых правил.
+- [~] Добавить проверки на resize, device pixel ratio, focus loss, keyboard/text entry и повторное создание Browser session. Focus loss, keyboard/text entry и повторное создание сессии проверены в WEB-UI-01; resize/DPI и полный UiSystem render/dispose lifecycle остаются открытыми.
 - [—] Gamepad, touch, Pointer Lock и расширенная IME поддержка — отдельные сценарии, не блокирующие первый desktop-browser UI baseline.
 
 ### WEB-UI-01 — результат интеграции (2026-12-20)

@@ -59,7 +59,7 @@ Do not mark features as supported without sufficient verification.
 ## Git workflow
 
 - Work within the assigned task and branch.
-- Do not push directly to master.
+- Do not push directly to master unless the developer explicitly authorizes direct changes to master for the specific task. Such authorization applies only to the approved scope.
 - Do not merge pull requests without explicit authorization.
 - Do not modify unrelated files.
 - Do not perform destructive Git operations.

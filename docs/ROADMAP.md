@@ -63,6 +63,8 @@
 - [ROADMAP NET](ROADMAP_NET.md) — transport, peer admission, Game Session, server command ingress и authoritative replication.
 - [ROADMAP SYSTEMS](ROADMAP_SYSTEMS.md) — общие улучшения UI, 2D Physics/Tilemap, Animation, Input и World integration.
 
+- [ROADMAP EDITOR DESIGN](ROADMAP_EDITOR_DESIGN.md) — визуальное развитие редактора.
+
 Основной ROADMAP сохраняет общую последовательность развития Editor и движка. Специализированные документы уточняют отдельные направления и не должны противоречить его архитектурным принципам.
 
 

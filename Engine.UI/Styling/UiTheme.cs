@@ -1,6 +1,7 @@
 ﻿using Engine.Graphics.Commands;
 using Engine.Graphics.Fonts;
 using Engine.UI.Layout;
+using Engine.Core.Math;
 
 namespace Engine.UI.Styling;
 
@@ -10,6 +11,11 @@ public sealed class UiTheme
     public FontHandle DefaultFont { get; set; }
     public UiColor PanelBackground { get; init; } =
         new(20, 20, 20, 220);
+
+    public double TooltipShowDelay { get; init; } = 0.5;
+
+    public Vector2 TooltipOffset { get; init; } =
+        new(12.0f, 18.0f);
 
     public UiColor TooltipBackground { get; init; } =
     new(35, 35, 35, 255);

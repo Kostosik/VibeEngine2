@@ -2,42 +2,44 @@
 using Engine.Graphics.Commands;
 using Engine.UI.Core;
 using Engine.UI.Layout;
+using Engine.UI.Styling;
 
 namespace Engine.UI.Controls;
 
 public sealed class UiTooltip : UiPanel
 {
     private readonly UiOverlayLayer _overlay;
-    private readonly UiWidget _target;
+    private readonly UiWidget? _target;
     private readonly UiLabel _label;
 
     private double _hoverTime;
 
     public UiTooltip(
-        UiOverlayLayer overlay,
-        UiWidget target,
-        string text)
+    UiOverlayLayer overlay,
+    UiWidget target,
+    string text)
+    : this(overlay, new UiTheme())
     {
-        ArgumentNullException.ThrowIfNull(overlay);
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(text);
 
-        _overlay = overlay;
         _target = target;
+        Text = text;
 
-        Padding =
-            new UiThickness(
-                8.0f,
-                5.0f,
-                8.0f,
-                5.0f);
+        _overlay.AddChild(this);
+    }
 
-        Background =
-            new UiColor(
-                20,
-                20,
-                20,
-                240);
+    internal UiTooltip(
+        UiOverlayLayer overlay,
+        UiTheme theme)
+    {
+        ArgumentNullException.ThrowIfNull(overlay);
+        ArgumentNullException.ThrowIfNull(theme);
+
+        _overlay = overlay;
+
+        Padding = theme.TooltipPadding;
+        Background = theme.TooltipBackground;
 
         HorizontalAlignment =
             UiHorizontalAlignment.Left;
@@ -46,26 +48,21 @@ public sealed class UiTooltip : UiPanel
             UiVerticalAlignment.Top;
 
         IsHitTestVisible = false;
-
         ZIndex = 20000;
 
-        _label =
-            new UiLabel(text)
-            {
-                FontSize = 13.0f,
+        _label = new UiLabel
+        {
+            FontSize = theme.TooltipFontSize,
+            Color = theme.TooltipText,
 
-                HorizontalAlignment =
-                    UiHorizontalAlignment.Left,
+            HorizontalAlignment =
+                UiHorizontalAlignment.Left,
 
-                VerticalAlignment =
-                    UiVerticalAlignment.Center
-            };
+            VerticalAlignment =
+                UiVerticalAlignment.Center
+        };
 
-        AddChild(
-            _label);
-
-        _overlay.AddChild(
-            this);
+        AddChild(_label);
 
         Visible = false;
     }
@@ -92,6 +89,11 @@ public sealed class UiTooltip : UiPanel
     public override void Update(
         double deltaSeconds)
     {
+        if (_target is null)
+        {
+            base.Update(deltaSeconds);
+            return;
+        }
         if (!_target.Visible ||
             !_target.Enabled ||
             !_target.IsHovered)
@@ -129,6 +131,10 @@ public sealed class UiTooltip : UiPanel
 
     private void UpdatePosition()
     {
+        if (_target is null)
+        {
+            return;
+        }
         var targetBounds =
             _target.Bounds;
 

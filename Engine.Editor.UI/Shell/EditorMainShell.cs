@@ -1249,7 +1249,9 @@ view,
                 Icon = icon,
                 IconOnly = true,
                 IconSize = new(20.0f, 20.0f),
-                IconTint = EditorPalette.Icon
+                IconTint = EditorPalette.Icon,
+
+                Tooltip = text
             };
 
             button.Clicked += action;

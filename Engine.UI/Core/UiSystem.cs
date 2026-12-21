@@ -18,6 +18,7 @@ public sealed class UiSystem
     private readonly UiLayoutContext _layoutContext;
     public UiScreenManager Screens { get; }
     private readonly UiInputRouter? _inputRouter;
+    private readonly UiTooltipController? _tooltipController;
     public UiFocusManager Focus { get; }
 
     private void Layout()
@@ -109,6 +110,9 @@ public sealed class UiSystem
                     textInput,
                     Focus,
                     cursor);
+            _tooltipController = new UiTooltipController(
+                Overlays,
+                Theme);
         }
     }
 
@@ -202,6 +206,8 @@ public sealed class UiSystem
 
     public void ClearOverlays()
     {
+        _tooltipController?.Reset();
+
         Overlays.ClearChildren();
     }
 
@@ -228,11 +234,17 @@ public sealed class UiSystem
 
         _inputRouter?.Update(deltaSeconds);
 
-        Screens.Update(
-            deltaSeconds);
+        Screens.Update(deltaSeconds);
 
-        Root.Update(
-            deltaSeconds);
+        Root.Update(deltaSeconds);
+
+        if (_inputRouter is not null)
+        {
+            _tooltipController?.Update(
+                _inputRouter,
+                _layoutContext,
+                deltaSeconds);
+        }
     }
 
     public void Render()

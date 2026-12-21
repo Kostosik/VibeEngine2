@@ -41,6 +41,12 @@ public static class EditorPalette
 
             PanelBackground = Panel,
 
+            TooltipBackground = Toolbar,
+            TooltipBorder = Border,
+            TooltipText = Text,
+            TooltipFontSize = 13.0f,
+            TooltipShowDelay = 0.5,
+
             ButtonNormal = new(43, 49, 59, 255),
             ButtonHovered = new(54, 62, 75, 255),
             ButtonPressed = new(49, 74, 105, 255),

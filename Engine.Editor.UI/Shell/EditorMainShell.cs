@@ -283,9 +283,9 @@ elementId =>
     UiLayoutContext context,
     Vector2 availableSize)
     {
-        const float menuHeight = 32.0f;
-        const float toolbarHeight = 36.0f;
-        const float documentTabsHeight = 38.0f;
+        const float menuHeight = 28.0f;
+        const float toolbarHeight = 34.0f;
+        const float documentTabsHeight = 32.0f;
         const float documentHeight = 24.0f;
 
         _menuBar.Measure(
@@ -332,9 +332,9 @@ elementId =>
     protected override void ArrangeCore(
     UiRect finalRect)
     {
-        const float menuHeight = 32.0f;
-        const float toolbarHeight = 36.0f;
-        const float documentTabsHeight = 38.0f;
+        const float menuHeight = 28.0f;
+        const float toolbarHeight = 34.0f;
+        const float documentTabsHeight = 32.0f;
         const float documentHeight = 24.0f;
 
         _menuBar.Arrange(
@@ -956,24 +956,23 @@ view,
                     document,
                     activeDocument);
 
-            var prefix =
-                isActive
-                    ? "> "
-                    : "  ";
-
             var dirty =
                 document.IsDirty
                     ? " *"
                     : string.Empty;
 
             var button =
-                new UiButton(
-                    prefix +
-                    name +
-                    dirty)
+                new UiButton(name + dirty)
                 {
                     Width = 180.0f,
-                    Height = 28.0f
+                    Height = 28.0f,
+                    Background = isActive
+                        ? EditorPalette.Selected
+                        : null,
+
+                    FontSize = 14.0f,
+                    Padding = new UiThickness(10, 4, 10, 4),
+                    HorizontalTextAlignment = UiTextHorizontalAlignment.Left,
                 };
 
             button.Clicked +=
@@ -1172,7 +1171,9 @@ view,
             var button = new UiButton(text)
             {
                 Width = width,
-                Height = 28.0f
+                Height = 24.0f,
+                FontSize = 13.0f,
+                Padding = new UiThickness(8, 2, 8, 2)
             };
 
             button.Clicked += () =>
@@ -1223,7 +1224,7 @@ view,
         var buttons = new UiStackPanel
         {
             Orientation = UiOrientation.Horizontal,
-            Spacing = 6.0f,
+            Spacing = 4.0f,
             HorizontalAlignment = UiHorizontalAlignment.Left,
             VerticalAlignment = UiVerticalAlignment.Stretch
         };
@@ -1236,7 +1237,9 @@ view,
             var button = new UiButton(text)
             {
                 Width = width,
-                Height = 30.0f
+                Height = 28.0f,
+                FontSize = 14.0f,
+                Padding = new UiThickness(8, 4, 8, 4)
             };
 
             button.Clicked += action;
@@ -1288,7 +1291,7 @@ view,
             "Restart",
             80.0f,
             () => RestartRequested?.Invoke());
-
+        AddSeparator();
 
         AddButton("Open", 64.0f,
             () => OpenRequested?.Invoke());

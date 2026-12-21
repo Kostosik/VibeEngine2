@@ -520,13 +520,16 @@ public sealed class EditorWorkspaceView :
                     StringComparison.Ordinal);
 
             var button =
-                new UiButton(
-                    (isActive ? "> " : "  ") +
-                    panel.Panel.Title)
+                new UiButton(panel.Panel.Title)
                 {
                     Width = 140.0f,
                     Height = 28.0f,
-                    Focusable = false
+                    Focusable = false,
+                    Background = isActive
+                        ? EditorPalette.Selected
+                        : null,
+                    FontSize = 14.0f,
+                    Padding = new UiThickness(10, 4, 10, 4),
                 };
 
             var panelId =

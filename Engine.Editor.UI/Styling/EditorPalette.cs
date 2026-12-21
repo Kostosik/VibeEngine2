@@ -1,8 +1,10 @@
 ﻿using Engine.Graphics.Commands;
+using Engine.Graphics.Fonts;
+using Engine.UI.Styling;
 
 namespace Engine.Editor.UI.Styling;
 
-internal static class EditorPalette
+public static class EditorPalette
 {
     public static readonly UiColor Background =
         new(24, 27, 32, 255);
@@ -24,4 +26,26 @@ internal static class EditorPalette
 
     public static readonly UiColor SecondaryText =
         new(146, 156, 170, 255);
+
+    public static readonly UiColor Selected =
+    new(49, 74, 105, 255);
+
+    public static UiTheme CreateTheme(FontHandle font)
+    {
+        return new UiTheme
+        {
+            DefaultFont = font,
+
+            PanelBackground = Panel,
+
+            ButtonNormal = new(43, 49, 59, 255),
+            ButtonHovered = new(54, 62, 75, 255),
+            ButtonPressed = new(49, 74, 105, 255),
+            ButtonDisabled = new(35, 39, 46, 180),
+
+            ButtonFocusedBorder = Accent,
+
+            Text = Text
+        };
+    }
 }

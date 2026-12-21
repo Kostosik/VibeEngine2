@@ -12,8 +12,10 @@ using Engine.Editor.Documents.Persistence;
 using Engine.Editor.Persistence;
 using Engine.Editor.Projects;
 using Engine.Editor.UI;
+using Engine.Editor.UI.Styling;
 using Engine.Graphics.Fonts;
 using Engine.Hosting.Desktop;
+using Engine.Hosting.Desktop.SilkNet;
 using Engine.Networking.Replication;
 using Engine.Physics.Components;
 using Engine.Physics.Shapes;
@@ -28,7 +30,6 @@ using Engine.UI.Layout;
 using Engine.UI.Styling;
 using Engine.Worlds;
 using Engine.Worlds.Spatial;
-using Engine.Hosting.Desktop.SilkNet;
 
 var platformBackend =
     new SilkNetDesktopPlatformBackend();
@@ -91,22 +92,7 @@ var defaultFont =
                 ]
         });
 
-var uiTheme =
-    new UiTheme
-    {
-        DefaultFont = defaultFont,
-
-        PanelBackground = new(32, 36, 43, 255),
-
-        ButtonNormal = new(43, 49, 59, 255),
-        ButtonHovered = new(54, 62, 75, 255),
-        ButtonPressed = new(49, 74, 105, 255),
-        ButtonDisabled = new(35, 39, 46, 180),
-
-        ButtonFocusedBorder = new(86, 140, 214, 255),
-
-        Text = new(225, 229, 235, 255)
-    };
+var uiTheme = EditorPalette.CreateTheme(defaultFont);
 
 var ui =
     new UiSystem(

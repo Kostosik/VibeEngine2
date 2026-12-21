@@ -4,6 +4,8 @@ using Engine.Input.Cursors;
 using Engine.UI.Core;
 using Engine.UI.Input;
 using Engine.UI.Layout;
+using Engine.Graphics.Commands;
+using Engine.Graphics.Resources;
 
 namespace Engine.UI.Controls;
 
@@ -41,12 +43,17 @@ public sealed class UiButton : UiWidget
     { get; set; } =
         UiTextHorizontalAlignment.Center;
 
-    public UiTextVerticalAlignment
-        VerticalTextAlignment
-    { get; set; } =
-            UiTextVerticalAlignment.Center;
+    public UiTextVerticalAlignment VerticalTextAlignment{ get; set; } =  UiTextVerticalAlignment.Center;
 
     public string Text { get; set; }
+    public TextureHandle Icon { get; set; }
+
+    public Vector2 IconSize { get; set; } =
+        new(16.0f, 16.0f);
+
+    public float IconSpacing { get; set; } =
+        4.0f;
+    public UiColor? Background { get; set; }
     private bool _rightPressed;
     public float FontSize { get; set; } = 16.0f;
 
@@ -122,8 +129,7 @@ public sealed class UiButton : UiWidget
                 UiButtonState.Disabled =>
                     context.Theme.ButtonDisabled,
 
-                _ =>
-                    context.Theme.ButtonNormal
+                _ => Background ?? context.Theme.ButtonNormal
             };
 
         context.DrawRectangle(

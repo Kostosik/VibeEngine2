@@ -3,6 +3,7 @@ using Engine.Graphics.Commands;
 using Engine.UI.Controls;
 using Engine.UI.Core;
 using Engine.UI.Layout;
+using Engine.Editor.UI.Styling;
 
 namespace Engine.Editor.UI.Workspace;
 
@@ -13,7 +14,7 @@ public sealed class EditorPanelHost : UiPanel
 
     public EditorPanelHost(string title)
     {
-        Background = new UiColor(28, 28, 28, 255);
+        Background = EditorPalette.Panel;
 
         Padding = new UiThickness(6.0f);
 
@@ -29,8 +30,7 @@ public sealed class EditorPanelHost : UiPanel
         {
             FontSize = 14.0f,
 
-            Color = new UiColor(
-                190, 190, 190, 255),
+            Color = EditorPalette.Text,
 
             HorizontalAlignment =
                 UiHorizontalAlignment.Stretch,

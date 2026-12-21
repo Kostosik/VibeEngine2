@@ -15,6 +15,7 @@ using Engine.UI.Controls;
 using Engine.UI.Core;
 using Engine.UI.Input;
 using Engine.UI.Layout;
+using Engine.Editor.UI.Styling;
 
 namespace Engine.Editor.UI.Shell;
 
@@ -122,12 +123,7 @@ public sealed class EditorMainShell :
         _overlays = overlays;
         _assetPreviewTextures = assetPreviewTextures;
         _filePreviewTextureManager = filePreviewTextureManager;
-        Background =
-            new UiColor(
-                24,
-                24,
-                24,
-                255);
+        Background = EditorPalette.Background;
         _propertyEditors = propertyEditors;
         HorizontalAlignment =
             UiHorizontalAlignment.Stretch;
@@ -154,7 +150,7 @@ public sealed class EditorMainShell :
 
         _documentTabs = new UiScrollView
         {
-            Background = new UiColor(28, 28, 28, 255),
+            Background = EditorPalette.Panel,
 
             HorizontalAlignment = UiHorizontalAlignment.Stretch,
             VerticalAlignment = UiVerticalAlignment.Top,
@@ -172,12 +168,7 @@ public sealed class EditorMainShell :
         _workspace =
             new UiPanel
             {
-                Background =
-                    new UiColor(
-                        18,
-                        18,
-                        18,
-                        255),
+                Background = EditorPalette.Background,
 
                 HorizontalAlignment =
                     UiHorizontalAlignment.Stretch,
@@ -227,12 +218,7 @@ public sealed class EditorMainShell :
             {
                 FontSize = 14.0f,
 
-                Color =
-                    new UiColor(
-                        180,
-                        180,
-                        180,
-                        255),
+                Color = EditorPalette.SecondaryText,
 
                 HorizontalAlignment =
                     UiHorizontalAlignment.Right,
@@ -1164,7 +1150,7 @@ view,
     {
         var panel = new UiPanel
         {
-            Background = new UiColor(32, 32, 32, 255),
+            Background = EditorPalette.Background,
             Padding = new UiThickness(8, 2, 8, 2),
             HorizontalAlignment = UiHorizontalAlignment.Stretch,
             VerticalAlignment = UiVerticalAlignment.Top
@@ -1228,7 +1214,7 @@ view,
     {
         var panel = new UiPanel
         {
-            Background = new UiColor(28, 28, 28, 255),
+            Background = EditorPalette.Background,
             Padding = new UiThickness(8, 3, 8, 3),
             HorizontalAlignment = UiHorizontalAlignment.Stretch,
             VerticalAlignment = UiVerticalAlignment.Top
@@ -1265,7 +1251,7 @@ view,
             {
                 Width = 1.0f,
                 Height = 22.0f,
-                Background = new UiColor(70, 70, 70, 255),
+                Background = EditorPalette.Border,
                 VerticalAlignment = UiVerticalAlignment.Center
             });
         }

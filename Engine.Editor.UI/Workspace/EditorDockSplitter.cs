@@ -1,4 +1,5 @@
 ﻿using Engine.Core.Math;
+using Engine.Editor.UI.Styling;
 using Engine.Graphics.Commands;
 using Engine.Input;
 using Engine.Input.Cursors;
@@ -67,17 +68,9 @@ internal sealed class EditorDockSplitter :
             context);
 
         var color =
-            IsHovered
-                ? new UiColor(
-                    120,
-                    120,
-                    120,
-                    255)
-                : new UiColor(
-                    65,
-                    65,
-                    65,
-                    255);
+            IsHovered || _dragging
+                ? EditorPalette.Accent
+                : EditorPalette.Border;
 
         if (_axis ==
             EditorDockResizeAxis.Horizontal)

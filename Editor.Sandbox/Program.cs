@@ -94,8 +94,18 @@ var defaultFont =
 var uiTheme =
     new UiTheme
     {
-        DefaultFont =
-            defaultFont
+        DefaultFont = defaultFont,
+
+        PanelBackground = new(32, 36, 43, 255),
+
+        ButtonNormal = new(43, 49, 59, 255),
+        ButtonHovered = new(54, 62, 75, 255),
+        ButtonPressed = new(49, 74, 105, 255),
+        ButtonDisabled = new(35, 39, 46, 180),
+
+        ButtonFocusedBorder = new(86, 140, 214, 255),
+
+        Text = new(225, 229, 235, 255)
     };
 
 var ui =

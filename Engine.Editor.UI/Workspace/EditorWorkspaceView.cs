@@ -13,6 +13,7 @@ using Engine.UI.Controls;
 using Engine.UI.Core;
 using Engine.UI.Input;
 using Engine.UI.Layout;
+using Engine.Editor.UI.Styling;
 
 namespace Engine.Editor.UI.Workspace;
 
@@ -51,12 +52,7 @@ public sealed class EditorWorkspaceView :
         Editor =
             editor;
 
-        Background =
-            new UiColor(
-                18,
-                18,
-                18,
-                255);
+        Background = EditorPalette.Background;
 
         _hierarchyHost =
             new EditorPanelHost(
@@ -65,8 +61,7 @@ public sealed class EditorWorkspaceView :
         _centerContentHost =
             new UiPanel
             {
-                Background =
-                    new UiColor(28, 28, 28, 255),
+                Background = EditorPalette.Panel,
 
                 Padding =
                     new UiThickness(6.0f),
@@ -144,7 +139,7 @@ public sealed class EditorWorkspaceView :
         _bottomTabBar =
             new UiPanel
             {
-                Background = new UiColor(32, 32, 32, 255),
+                Background = EditorPalette.Toolbar,
                 HorizontalAlignment = UiHorizontalAlignment.Stretch,
                 VerticalAlignment = UiVerticalAlignment.Top
             };

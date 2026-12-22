@@ -413,7 +413,7 @@ var connection = client.Connect(new NetworkEndpoint("127.0.0.1", 7777));
 
 #### Handshake и идентичность
 
-`NetworkProtocolIdentity` содержит ненулевые `ProtocolVersion`, `ApplicationProtocolVersion` и непустой стабильный `ApplicationId` (Guid). В текущем протоколе все три значения должны совпасть точно; negotiation диапазона версий не реализована. При изменении несовместимой игровой схемы приложение должно обновлять свою protocol version.
+`NetworkProtocolIdentity` содержит ненулевые `ProtocolVersion`, `ApplicationProtocolVersion` и непустой стабильный `ApplicationId` (Guid). Текущая версия протокола — 2. Identity дополнительно содержит SimulationVersion (uint, по умолчанию 0). Все четыре значения должны совпасть точно; negotiation диапазона версий не реализована. При изменении несовместимой игровой схемы приложение должно обновлять свою protocol version. Для детерминированной сессии передавай (uint)DeterministicSimulationVersion.Current как четвёртый аргумент identity. Ноль означает отсутствие требования конкретной версии симуляции, но не является wildcard. Формат identity v1 не содержит этого поля и допускает только ноль; совместимость v1 и v2 не гарантируется.
 
 Состояния `NetworkPeerState` независимы от `NetworkConnectionState`:
 
@@ -438,7 +438,7 @@ var connection = client.Connect(new NetworkEndpoint("127.0.0.1", 7777));
 
 `NetworkAdmissionRequest` предоставляет локальное соединение, identity и непрозрачные данные клиента (максимум 256 байт). `NetworkAdmissionResult.Accept()` разрешает допуск; `Reject(reason)` или default result отклоняет. Если policy не задана, совместимый клиент в пределах capacity принимается. Callback выполняется синхронно в session pump: не блокируй его длительным I/O. Исключение policy преобразуется в `InternalError` без передачи текста исключения клиенту.
 
-`NetworkAdmissionReason`: `None` (успех), `ProtocolVersionMismatch`, `ApplicationMismatch`, `ApplicationVersionMismatch`, `ServerFull`, `AdmissionDenied`, `InvalidHandshake`, `ProtocolViolation`, `InternalError`. При отказе сервер отправляет `AdmissionRejected`, клиент подтверждает его `CloseAck`; причина доступна в `PeerRejected` и `NetworkPeer.AdmissionReason`. При переполнении pending limit, неверном направлении либо обрыве транспорта структурированная причина на удалённой стороне не гарантируется.
+`NetworkAdmissionReason`: `None` (успех), `ProtocolVersionMismatch`, `ApplicationMismatch`, `ApplicationVersionMismatch`, `ServerFull`, `AdmissionDenied`, `InvalidHandshake`, `ProtocolViolation`, `InternalError`, `SimulationVersionMismatch`. При отказе сервер отправляет `AdmissionRejected`, клиент подтверждает его `CloseAck`; причина доступна в `PeerRejected` и `NetworkPeer.AdmissionReason`. При переполнении pending limit, неверном направлении либо обрыве транспорта структурированная причина на удалённой стороне не гарантируется.
 
 | Свойство NetworkProtocolOptions | По умолчанию | Смысл |
 |---|---:|---|
@@ -653,6 +653,10 @@ NetworkStateHashChannel передаёт пару Tick + DeterministicStateHash:
 - Mismatch — хеши отличаются.
 
 При Match или Mismatch полученный хеш удаляется из канала. Проверку и решение о дальнейшем восстановлении состояния выполняет приложение.
+
+### Совместимость lockstep
+
+NetworkLockstep при наличии Peer Protocol требует текущую версию детерминированной симуляции и допускает регистрацию только admitted соединений. Raw NetworkSession сохраняет прежний режим без автоматической проверки версии и допуска. Приложение отвечает за совместимость игровых правил и начального состояния.
 
 ### Общее обновление session
 

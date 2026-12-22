@@ -117,9 +117,9 @@ public readonly struct FixedVector2 :
 
     public Fixed32 LengthSquared()
     {
-        return
-            X * X +
-            Y * Y;
+        return Fixed32.FromScaledProduct(
+            (Int128)X.RawValue * X.RawValue +
+            (Int128)Y.RawValue * Y.RawValue);
     }
 
     public Fixed32 Length()
@@ -127,39 +127,42 @@ public readonly struct FixedVector2 :
         return Fixed32.SqrtSumSquares(X, Y);
     }
 
-    public Fixed32 Dot(
-        FixedVector2 other)
+    public Fixed32 Dot(FixedVector2 other)
     {
-        return
-            X * other.X +
-            Y * other.Y;
-    }
-
-    public static Fixed32 DistanceSquared(
-        FixedVector2 left,
-        FixedVector2 right)
-    {
-        return
-            (left - right)
-                .LengthSquared();
+        return Fixed32.FromScaledProduct(
+            (Int128)X.RawValue * other.X.RawValue +
+            (Int128)Y.RawValue * other.Y.RawValue);
     }
 
     public static Fixed32 Distance(
         FixedVector2 left,
         FixedVector2 right)
     {
-        return (left - right).Length();
+        return Fixed32.DistanceFromRawDifferences(
+            (long)left.X.RawValue - right.X.RawValue,
+            (long)left.Y.RawValue - right.Y.RawValue);
+    }
+
+    public static Fixed32 DistanceSquared(
+        FixedVector2 left,
+        FixedVector2 right)
+    {
+        return Fixed32.DistanceSquaredFromRawDifferences(
+            (long)left.X.RawValue - right.X.RawValue,
+            (long)left.Y.RawValue - right.Y.RawValue);
     }
 
     public FixedVector2 Normalize()
     {
         var length =
-            Length();
+            Fixed32.GetNormalizationLength(X, Y);
 
-        if (length == Fixed32.Zero)
+        if (length == 0)
             return Zero;
 
-        return this / length;
+        return new FixedVector2(
+            Fixed32.NormalizeComponent(X, length),
+            Fixed32.NormalizeComponent(Y, length));
     }
 
     public static FixedVector2 Lerp(
@@ -167,9 +170,9 @@ public readonly struct FixedVector2 :
         FixedVector2 to,
         Fixed32 amount)
     {
-        return from +
-               (to - from) *
-               amount;
+        return new FixedVector2(
+            Fixed32.LerpComponent(from.X, to.X, amount),
+            Fixed32.LerpComponent(from.Y, to.Y, amount));
     }
 
     public static FixedVector2 Clamp(

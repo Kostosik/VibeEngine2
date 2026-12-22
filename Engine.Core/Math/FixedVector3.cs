@@ -119,7 +119,10 @@ public readonly struct FixedVector3 :
 
     public Fixed32 LengthSquared()
     {
-        return X * X + Y * Y + Z * Z;
+        return Fixed32.FromScaledProduct(
+            (Int128)X.RawValue * X.RawValue +
+            (Int128)Y.RawValue * Y.RawValue +
+            (Int128)Z.RawValue * Z.RawValue);
     }
 
     public Fixed32 Length()
@@ -129,41 +132,60 @@ public readonly struct FixedVector3 :
 
     public Fixed32 Dot(FixedVector3 other)
     {
-        return X * other.X +
-               Y * other.Y +
-               Z * other.Z;
+        return Fixed32.FromScaledProduct(
+            (Int128)X.RawValue * other.X.RawValue +
+            (Int128)Y.RawValue * other.Y.RawValue +
+            (Int128)Z.RawValue * other.Z.RawValue);
     }
 
     public FixedVector3 Cross(FixedVector3 other)
     {
         return new FixedVector3(
-            Y * other.Z - Z * other.Y,
-            Z * other.X - X * other.Z,
-            X * other.Y - Y * other.X);
+            Fixed32.FromScaledProduct(
+                (Int128)Y.RawValue * other.Z.RawValue -
+                (Int128)Z.RawValue * other.Y.RawValue),
+
+            Fixed32.FromScaledProduct(
+                (Int128)Z.RawValue * other.X.RawValue -
+                (Int128)X.RawValue * other.Z.RawValue),
+
+            Fixed32.FromScaledProduct(
+                (Int128)X.RawValue * other.Y.RawValue -
+                (Int128)Y.RawValue * other.X.RawValue));
     }
 
     public FixedVector3 Normalize()
     {
-        var length = Length();
+        var length =
+            Fixed32.GetNormalizationLength(X, Y, Z);
 
-        if (length == Fixed32.Zero)
+        if (length == 0)
             return Zero;
 
-        return this / length;
-    }
-
-    public static Fixed32 DistanceSquared(
-        FixedVector3 left,
-        FixedVector3 right)
-    {
-        return (left - right).LengthSquared();
+        return new FixedVector3(
+            Fixed32.NormalizeComponent(X, length),
+            Fixed32.NormalizeComponent(Y, length),
+            Fixed32.NormalizeComponent(Z, length));
     }
 
     public static Fixed32 Distance(
         FixedVector3 left,
         FixedVector3 right)
     {
-        return (left - right).Length();
+        return Fixed32.DistanceFromRawDifferences(
+            (long)left.X.RawValue - right.X.RawValue,
+            (long)left.Y.RawValue - right.Y.RawValue,
+            (long)left.Z.RawValue - right.Z.RawValue);
+    }
+
+    public static Fixed32 DistanceSquared(
+        FixedVector3 left,
+        FixedVector3 right)
+    {
+        return Fixed32.DistanceSquaredFromRawDifferences(
+            (long)left.X.RawValue - right.X.RawValue,
+            (long)left.Y.RawValue - right.Y.RawValue,
+            (long)left.Z.RawValue - right.Z.RawValue);
     }
 
     public static FixedVector3 Lerp(
@@ -171,7 +193,10 @@ public readonly struct FixedVector3 :
         FixedVector3 to,
         Fixed32 amount)
     {
-        return from + (to - from) * amount;
+        return new FixedVector3(
+            Fixed32.LerpComponent(from.X, to.X, amount),
+            Fixed32.LerpComponent(from.Y, to.Y, amount),
+            Fixed32.LerpComponent(from.Z, to.Z, amount));
     }
 
     public FixedVector3 WithX(Fixed32 x)

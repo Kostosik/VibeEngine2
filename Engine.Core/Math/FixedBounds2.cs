@@ -33,12 +33,7 @@ public readonly struct FixedBounds2 :
         Max - Min;
 
     public FixedVector2 Center =>
-        new(
-            Fixed32.FromRaw(
-                checked((int)(((long)Min.X.RawValue + Max.X.RawValue) >> 1))),
-
-            Fixed32.FromRaw(
-                checked((int)(((long)Min.Y.RawValue + Max.Y.RawValue) >> 1))));
+        FixedVector2.Lerp(Min, Max, Fixed32.Half);
 
     public bool Contains(
         FixedVector2 point)

@@ -1,5 +1,17 @@
 ﻿namespace Engine.Core.Math;
-
+/// <summary>
+/// Deterministic Q16.16 fixed-point number.
+/// Arithmetic uses integer operations only.
+/// Multiplication, division and ratios round to nearest,
+/// with midpoint values rounded away from zero.
+/// </summary>
+/// <remarks>
+/// Overflow of the result throws
+/// <see cref="OverflowException"/>.
+/// Square root rounds down.
+/// Floating-point conversions are intended for
+/// presentation and external API boundaries.
+/// </remarks>
 public readonly struct Fixed32 :
     IEquatable<Fixed32>,
     IComparable<Fixed32>
@@ -12,12 +24,115 @@ public readonly struct Fixed32 :
     private readonly int _raw;
 
     public static bool NearlyEqual(
-    Fixed32 left,
-    Fixed32 right,
-    Fixed32 tolerance)
+        Fixed32 left,
+        Fixed32 right,
+        Fixed32 tolerance)
     {
-        return Abs(left - right) <= tolerance;
+        if (tolerance._raw < 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(tolerance));
+        }
+
+        var difference =
+            (long)left._raw - right._raw;
+
+        return System.Math.Abs(difference) <= tolerance._raw;
     }
+
+    internal static Fixed32 FromScaledProduct(Int128 value)
+    {
+        var quotient = value / Scale;
+        var remainder = value % Scale;
+
+        if (System.Math.Abs((long)remainder) * 2 >= Scale)
+        {
+            quotient += value < 0 ? -1 : 1;
+        }
+
+        return FromRaw(checked((int)quotient));
+    }
+
+    internal static UInt128 GetNormalizationLength(
+    Fixed32 x,
+    Fixed32 y,
+    Fixed32 z = default,
+    Fixed32 w = default)
+    {
+        var squaredSum =
+            SquareRaw(x._raw) +
+            SquareRaw(y._raw) +
+            SquareRaw(z._raw) +
+            SquareRaw(w._raw);
+
+        return IntegerSqrtWide(
+            squaredSum << (FractionBits * 2));
+    }
+    internal static Fixed32 DistanceFromRawDifferences(
+    long x,
+    long y,
+    long z = 0)
+    {
+        var squaredSum =
+            (Int128)x * x +
+            (Int128)y * y +
+            (Int128)z * z;
+
+        var result =
+            IntegerSqrtWide((UInt128)squaredSum);
+
+        return FromRaw(checked((int)result));
+    }
+
+    internal static Fixed32 DistanceSquaredFromRawDifferences(
+        long x,
+        long y,
+        long z = 0)
+    {
+        return FromScaledProduct(
+            (Int128)x * x +
+            (Int128)y * y +
+            (Int128)z * z);
+    }
+
+    internal static Fixed32 NormalizeComponent(
+        Fixed32 value,
+        UInt128 scaledLength)
+    {
+        if (scaledLength == 0)
+            return Zero;
+
+        var numerator =
+            (Int128)value._raw * Scale * Scale;
+
+        var denominator = (Int128)scaledLength;
+
+        var quotient = numerator / denominator;
+        var remainder = numerator % denominator;
+
+        if (Int128.Abs(remainder) * 2 >= denominator)
+        {
+            quotient += numerator < 0 ? -1 : 1;
+        }
+
+        return FromRaw(checked((int)quotient));
+    }
+
+    internal static Fixed32 LerpComponent(
+        Fixed32 from,
+        Fixed32 to,
+        Fixed32 amount)
+    {
+        var difference =
+            (long)to._raw - from._raw;
+
+        var numerator =
+            (Int128)from._raw * Scale +
+            (Int128)difference * amount._raw;
+
+        return FromScaledProduct(numerator);
+    }
+
     private Fixed32(int raw)
     {
         _raw = raw;
@@ -33,7 +148,15 @@ public readonly struct Fixed32 :
 
     public static Fixed32 One =>
         new((int)Scale);
+    public static Fixed32 Half => new((int)(Scale / 2));
 
+    public static Fixed32 Epsilon => new(1);
+
+    public static Fixed32 MinValue => new(int.MinValue);
+
+    public static Fixed32 MaxValue => new(int.MaxValue);
+
+    public bool IsZero => _raw == 0;
     public static Fixed32 Pi =>
     new(205887);
 
@@ -157,14 +280,28 @@ public readonly struct Fixed32 :
 
     public static Fixed32 FromFloat(float value)
     {
-        if (!float.IsFinite(value))
+        return FromDouble(value);
+    }
+
+    public static Fixed32 FromDouble(double value)
+    {
+        if (!double.IsFinite(value))
             throw new ArgumentOutOfRangeException(nameof(value));
 
-        var raw = MathF.Round(
-            value * Scale,
-            MidpointRounding.ToEven);
+        var scaled = value * Scale;
 
-        return new Fixed32(checked((int)raw));
+        var rounded = System.Math.Round(
+            scaled,
+            MidpointRounding.AwayFromZero);
+
+        if (rounded < int.MinValue ||
+            rounded > int.MaxValue)
+        {
+            throw new OverflowException();
+        }
+
+        return new Fixed32(
+            checked((int)rounded));
     }
 
     public int ToInt()
@@ -176,7 +313,10 @@ public readonly struct Fixed32 :
     {
         return _raw / (float)Scale;
     }
-
+    public double ToDouble()
+    {
+        return _raw / (double)Scale;
+    }
     public static Fixed32 operator +(
         Fixed32 left,
         Fixed32 right)
@@ -197,12 +337,11 @@ public readonly struct Fixed32 :
         Fixed32 left,
         Fixed32 right)
     {
-        var value =
-            (long)left._raw *
-            right._raw;
+        var product =
+            (long)left._raw * right._raw;
 
-        return new(
-            checked((int)(value >> FractionBits)));
+        return new Fixed32(
+            checked((int)DivideRounded(product, Scale)));
     }
 
     public static Fixed32 operator /(
@@ -212,12 +351,13 @@ public readonly struct Fixed32 :
         if (right._raw == 0)
             throw new DivideByZeroException();
 
-        var value =
-            ((long)left._raw << FractionBits) /
-            right._raw;
+        var numerator =
+            (long)left._raw << FractionBits;
 
-        return new(
-            checked((int)value));
+        return new Fixed32(
+            checked((int)DivideRounded(
+                numerator,
+                right._raw)));
     }
 
     public static Fixed32 operator -(
@@ -488,13 +628,35 @@ public readonly struct Fixed32 :
         if (denominator == 0)
             throw new DivideByZeroException();
 
-        var raw =
-            (long)numerator *
-            Scale /
-            denominator;
+        var scaledNumerator =
+            (long)numerator * Scale;
 
-        return new(
-            checked((int)raw));
+        return new Fixed32(
+            checked((int)DivideRounded(
+                scaledNumerator,
+                denominator)));
+    }
+
+    public int CeilingToInt()
+    {
+        var result = _raw / Scale;
+
+        if (_raw > 0 && _raw % Scale != 0)
+            result++;
+
+        return checked((int)result);
+    }
+
+    public int RoundToInt()
+    {
+        return checked((int)DivideRounded(
+            _raw,
+            Scale));
+    }
+
+    public static int Sign(Fixed32 value)
+    {
+        return value._raw.CompareTo(0);
     }
 
     public int FloorToInt()

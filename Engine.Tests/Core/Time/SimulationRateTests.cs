@@ -4,6 +4,25 @@ namespace Engine.Tests.Time;
 
 public sealed class SimulationRateTests
 {
+    [Theory]
+    [InlineData(1, 65536)]
+    [InlineData(20, 3277)]
+    [InlineData(30, 2185)]
+    [InlineData(60, 1092)]
+    [InlineData(120, 546)]
+    [InlineData(144, 455)]
+    [InlineData(65536, 1)]
+    public void SimulationDelta_UsesDeterministicRounding(
+    int ticksPerSecond,
+    int expectedRaw)
+    {
+        var rate = new SimulationRate(ticksPerSecond);
+
+        Assert.Equal(
+            expectedRaw,
+            rate.SimulationDelta.RawValue);
+    }
+
     [Fact]
     public void DefaultSimulationRateIsInvalid()
     {

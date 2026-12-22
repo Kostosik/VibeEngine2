@@ -5,6 +5,39 @@ namespace Engine.Tests.Math;
 public sealed class FixedBounds2Tests
 {
     [Fact]
+    public void Center_UsesConsistentRounding()
+    {
+        var bounds = new FixedBounds2(
+            FixedVector2.Zero,
+            new FixedVector2(
+                Fixed32.Epsilon,
+                Fixed32.Epsilon));
+
+        Assert.Equal(
+            new FixedVector2(
+                Fixed32.Epsilon,
+                Fixed32.Epsilon),
+            bounds.Center);
+    }
+
+    [Fact]
+    public void Center_HandlesExtremeBounds()
+    {
+        var bounds = new FixedBounds2(
+            new FixedVector2(
+                Fixed32.MinValue,
+                Fixed32.MinValue),
+            new FixedVector2(
+                Fixed32.MaxValue,
+                Fixed32.MaxValue));
+
+        Assert.Equal(
+            new FixedVector2(
+                -Fixed32.Epsilon,
+                -Fixed32.Epsilon),
+            bounds.Center);
+    }
+    [Fact]
     public void Center_DoesNotOverflowForLargeCoordinates()
     {
         var bounds = new FixedBounds2(

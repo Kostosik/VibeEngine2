@@ -6,6 +6,89 @@ namespace Engine.Tests.Core.Determinism;
 public sealed class DeterministicStateHashTests
 {
     [Fact]
+    public void EmptyHasher_ReturnsEmptyHash()
+    {
+        var created = DeterministicStateHasher.Create();
+        var constructed = new DeterministicStateHasher();
+        var defaultHasher = default(DeterministicStateHasher);
+
+        Assert.Equal(
+            DeterministicStateHash.Empty,
+            created.GetHash());
+
+        Assert.Equal(
+            created.GetHash(),
+            constructed.GetHash());
+
+        Assert.Equal(
+            created.GetHash(),
+            defaultHasher.GetHash());
+    }
+
+    [Fact]
+    public void AddBytes_ProducesExpectedFnv1aHash()
+    {
+        var hasher = DeterministicStateHasher.Create();
+
+        hasher.AddBytes("hello"u8);
+
+        Assert.Equal(
+            0xA430D84680AABD0BUL,
+            hasher.GetHash().Value);
+    }
+
+    [Fact]
+    public void AddInt32_UsesLittleEndianEncoding()
+    {
+        var hasher = DeterministicStateHasher.Create();
+
+        hasher.AddInt32(0x01020304);
+
+        Assert.Equal(
+            0xB345225E3644EDB5UL,
+            hasher.GetHash().Value);
+    }
+
+    [Fact]
+    public void AddFixed64_UsesRawValue()
+    {
+        var hasher = DeterministicStateHasher.Create();
+
+        hasher.AddFixed64(
+            Fixed64.FromRaw(0x0102030405060708L));
+
+        Assert.Equal(
+            0x0C6D4496E17859D5UL,
+            hasher.GetHash().Value);
+    }
+
+    [Fact]
+    public void AddString_UsesUtf8ByteLength()
+    {
+        var hasher = DeterministicStateHasher.Create();
+
+        hasher.AddString("А");
+
+        Assert.Equal(
+            0x93687560077E1E8FUL,
+            hasher.GetHash().Value);
+    }
+
+    [Fact]
+    public void DefaultHasher_ProducesSameHashAsCreated()
+    {
+        var created = DeterministicStateHasher.Create();
+        var defaultHasher = default(DeterministicStateHasher);
+
+        created.AddInt32(42);
+        defaultHasher.AddInt32(42);
+
+        Assert.Equal(
+            created.GetHash(),
+            defaultHasher.GetHash());
+    }
+
+    [Fact]
     public void SameState_ProducesSameHash()
     {
         var first =

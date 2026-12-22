@@ -13,27 +13,27 @@ public ref struct DeterministicStateHasher
         1099511628211UL;
 
     private ulong _value;
-
-    private DeterministicStateHasher(
-        ulong value)
-    {
-        _value = value;
-    }
+    private bool _initialized;
 
     public static DeterministicStateHasher Create()
     {
-        return new(
-            OffsetBasis);
+        return new DeterministicStateHasher
+        {
+            _value = OffsetBasis,
+            _initialized = true
+        };
     }
 
-    public void AddByte(
-        byte value)
+    public void AddByte(byte value)
     {
-        _value ^=
-            value;
+        if (!_initialized)
+        {
+            _value = OffsetBasis;
+            _initialized = true;
+        }
 
-        _value *=
-            Prime;
+        _value = unchecked(
+            (_value ^ value) * Prime);
     }
 
     public void AddBool(
@@ -110,7 +110,10 @@ public ref struct DeterministicStateHasher
         AddInt32(
             value.RawValue);
     }
-
+    public void AddFixed64(Fixed64 value)
+    {
+        AddInt64(value.RawValue);
+    }
     public void AddFixedVector2(
         FixedVector2 value)
     {
@@ -147,9 +150,9 @@ public ref struct DeterministicStateHasher
         AddBytes(bytes);
     }
 
-    public DeterministicStateHash GetHash()
+    public readonly DeterministicStateHash GetHash()
     {
-        return new(
-            _value);
+        return new DeterministicStateHash(
+            _initialized ? _value : OffsetBasis);
     }
 }

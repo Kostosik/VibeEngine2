@@ -19,6 +19,70 @@ public sealed class FixedVector3Tests
     }
 
     [Fact]
+    public void Dot_HandlesIntermediateOverflow()
+    {
+        var value = Fixed32.FromInt(200);
+
+        var left = new FixedVector3(
+            value, value, Fixed32.One);
+
+        var right = new FixedVector3(
+            value, -value, Fixed32.One);
+
+        Assert.Equal(Fixed32.One, left.Dot(right));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(int.MaxValue)]
+    [InlineData(int.MinValue)]
+    public void Normalize_HandlesExtremeMagnitudes(int raw)
+    {
+        var component = Fixed32.FromRaw(raw);
+
+        var vector = new FixedVector3(
+            component, component, component);
+
+        var result = vector.Normalize();
+
+        var expected = raw < 0 ? -37837 : 37837;
+
+        Assert.Equal(expected, result.X.RawValue);
+        Assert.Equal(expected, result.Y.RawValue);
+        Assert.Equal(expected, result.Z.RawValue);
+
+        Assert.True(Fixed32.NearlyEqual(
+            result.Length(),
+            Fixed32.One,
+            Fixed32.Epsilon));
+    }
+
+    [Fact]
+    public void Cross_HandlesIntermediateOverflow()
+    {
+        var value = Fixed32.FromInt(200);
+
+        var vector = new FixedVector3(
+            value, value, value);
+
+        Assert.Equal(
+            FixedVector3.Zero,
+            vector.Cross(vector));
+    }
+
+    [Fact]
+    public void LengthSquared_ThrowsWhenResultOverflows()
+    {
+        var vector = new FixedVector3(
+            Fixed32.FromInt(200),
+            Fixed32.Zero,
+            Fixed32.Zero);
+
+        Assert.Throws<OverflowException>(
+            () => vector.LengthSquared());
+    }
+
+    [Fact]
     public void Addition_IsCorrect()
     {
         var first = new FixedVector3(

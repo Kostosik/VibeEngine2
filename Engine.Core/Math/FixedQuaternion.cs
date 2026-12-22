@@ -43,17 +43,29 @@ public readonly struct FixedQuaternion :
         FixedQuaternion right)
     {
         return new FixedQuaternion(
-            left.W * right.X + left.X * right.W +
-            left.Y * right.Z - left.Z * right.Y,
+            Fixed32.FromScaledProduct(
+                (Int128)left.W.RawValue * right.X.RawValue +
+                (Int128)left.X.RawValue * right.W.RawValue +
+                (Int128)left.Y.RawValue * right.Z.RawValue -
+                (Int128)left.Z.RawValue * right.Y.RawValue),
 
-            left.W * right.Y - left.X * right.Z +
-            left.Y * right.W + left.Z * right.X,
+            Fixed32.FromScaledProduct(
+                (Int128)left.W.RawValue * right.Y.RawValue -
+                (Int128)left.X.RawValue * right.Z.RawValue +
+                (Int128)left.Y.RawValue * right.W.RawValue +
+                (Int128)left.Z.RawValue * right.X.RawValue),
 
-            left.W * right.Z + left.X * right.Y -
-            left.Y * right.X + left.Z * right.W,
+            Fixed32.FromScaledProduct(
+                (Int128)left.W.RawValue * right.Z.RawValue +
+                (Int128)left.X.RawValue * right.Y.RawValue -
+                (Int128)left.Y.RawValue * right.X.RawValue +
+                (Int128)left.Z.RawValue * right.W.RawValue),
 
-            left.W * right.W - left.X * right.X -
-            left.Y * right.Y - left.Z * right.Z);
+            Fixed32.FromScaledProduct(
+                (Int128)left.W.RawValue * right.W.RawValue -
+                (Int128)left.X.RawValue * right.X.RawValue -
+                (Int128)left.Y.RawValue * right.Y.RawValue -
+                (Int128)left.Z.RawValue * right.Z.RawValue));
     }
 
     public static FixedQuaternion operator *(
@@ -80,7 +92,16 @@ public readonly struct FixedQuaternion :
 
     public Fixed32 LengthSquared()
     {
-        return X * X + Y * Y + Z * Z + W * W;
+        return Dot(this);
+    }
+
+    public Fixed32 Dot(FixedQuaternion other)
+    {
+        return Fixed32.FromScaledProduct(
+            (Int128)X.RawValue * other.X.RawValue +
+            (Int128)Y.RawValue * other.Y.RawValue +
+            (Int128)Z.RawValue * other.Z.RawValue +
+            (Int128)W.RawValue * other.W.RawValue);
     }
 
     public Fixed32 Length()
@@ -90,12 +111,17 @@ public readonly struct FixedQuaternion :
 
     public FixedQuaternion Normalize()
     {
-        var length = Length();
+        var length =
+            Fixed32.GetNormalizationLength(X, Y, Z, W);
 
-        if (length == Fixed32.Zero)
+        if (length == 0)
             return Identity;
 
-        return this / length;
+        return new FixedQuaternion(
+            Fixed32.NormalizeComponent(X, length),
+            Fixed32.NormalizeComponent(Y, length),
+            Fixed32.NormalizeComponent(Z, length),
+            Fixed32.NormalizeComponent(W, length));
     }
 
     public FixedQuaternion Conjugate()
@@ -134,18 +160,17 @@ public readonly struct FixedQuaternion :
             component = -component;
 
         var numerator = component * scaleSquared;
-        var inverseRaw = numerator / squaredMagnitude;
+
+        var quotient = numerator / squaredMagnitude;
+        var remainder = numerator % squaredMagnitude;
+
+        if (Int128.Abs(remainder) * 2 >= squaredMagnitude)
+        {
+            quotient += numerator < 0 ? -1 : 1;
+        }
 
         return Fixed32.FromRaw(
-            checked((int)inverseRaw));
-    }
-
-    public Fixed32 Dot(FixedQuaternion other)
-    {
-        return X * other.X +
-               Y * other.Y +
-               Z * other.Z +
-               W * other.W;
+            checked((int)quotient));
     }
 
     public FixedVector3 Transform(FixedVector3 vector)

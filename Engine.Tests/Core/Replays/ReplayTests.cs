@@ -255,6 +255,70 @@ public sealed class ReplayTests
     }
 
     [Fact]
+    public void Replay_TryGetFrameReturnsExistingFrame()
+    {
+        var replay = new Replay();
+
+        var expected = replay.GetOrCreateFrame(
+            new Tick(100));
+
+        Assert.True(
+            replay.TryGetFrame(new Tick(100), out var actual));
+
+        Assert.Same(expected, actual);
+
+        Assert.False(
+            replay.TryGetFrame(new Tick(101), out var missing));
+
+        Assert.Null(missing);
+    }
+
+    [Fact]
+    public void Replay_CollectionsRejectExternalMutation()
+    {
+        var replay = new Replay();
+
+        var frame = replay.GetOrCreateFrame(new Tick(1));
+
+        frame.Add(new TestReplayCommand(10));
+
+        var frames = Assert.IsAssignableFrom<IList<ReplayFrame>>(
+            replay.Frames);
+
+        var commands = Assert.IsAssignableFrom<IList<ICommand>>(
+            frame.Commands);
+
+        Assert.Throws<NotSupportedException>(
+            () => frames.Clear());
+
+        Assert.Throws<NotSupportedException>(
+            () => commands.Clear());
+
+        Assert.Single(replay.Frames);
+        Assert.Single(frame.Commands);
+    }
+
+    [Fact]
+    public void ReplayPlayer_MissingTickDoesNotEnqueueCommands()
+    {
+        var replay = new Replay();
+
+        replay.GetOrCreateFrame(new Tick(100))
+            .Add(new TestReplayCommand(10));
+
+        var player = new ReplayPlayer(replay);
+        var queue = new CommandQueue();
+
+        player.EnqueueCommands(new Tick(99), queue);
+
+        Assert.Equal(0, queue.Count);
+
+        player.EnqueueCommands(new Tick(100), queue);
+
+        Assert.Equal(1, queue.Count);
+    }
+
+    [Fact]
     public void Replay_ProducesSameStateAfterSaveAndLoad()
     {
         const int tickCount = 10;

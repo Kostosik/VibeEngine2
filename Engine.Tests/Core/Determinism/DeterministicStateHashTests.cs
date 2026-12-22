@@ -5,6 +5,40 @@ namespace Engine.Tests.Core.Determinism;
 
 public sealed class DeterministicStateHashTests
 {
+    [Theory]
+    [InlineData("", 1)]
+    [InlineData("Hello", 1)]
+    [InlineData("Привет", 1)]
+    [InlineData("🌍", 1)]
+    [InlineData("a", 255)]
+    [InlineData("a", 256)]
+    [InlineData("a", 257)]
+    [InlineData("Я", 128)]
+    [InlineData("Я", 129)]
+    [InlineData("Hello", 1000)]
+    public void AddStringPreservesUtf8Hash(
+    string fragment,
+    int repeatCount)
+    {
+        var value = string.Concat(
+            Enumerable.Repeat(fragment, repeatCount));
+
+        var bytes = System.Text.Encoding.UTF8.GetBytes(value);
+
+        var expected = DeterministicStateHasher.Create();
+
+        expected.AddUInt32((uint)bytes.Length);
+        expected.AddBytes(bytes);
+
+        var actual = DeterministicStateHasher.Create();
+
+        actual.AddString(value);
+
+        Assert.Equal(
+            expected.GetHash(),
+            actual.GetHash());
+    }
+
     [Fact]
     public void EmptyHasher_ReturnsEmptyHash()
     {

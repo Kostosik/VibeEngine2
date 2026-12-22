@@ -41,6 +41,9 @@ if (benchmarkOptionIndex >= 0)
         case "tilemap":
             Engine.Benchmarks.TilemapRenderingBenchmark.Run();
             return;
+        case "collections":
+            Engine.Benchmarks.CollectionsBenchmark.Run();
+            return;
         case "physics":
             Engine.Benchmarks.PhysicsBroadPhaseBenchmark.Run();
             Engine.Benchmarks.PhysicsNarrowPhaseBenchmark.Run();

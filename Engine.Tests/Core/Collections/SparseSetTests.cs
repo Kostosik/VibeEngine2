@@ -5,6 +5,51 @@ namespace Engine.Tests.Collections;
 public sealed class SparseSetTests
 {
     [Fact]
+    public void RemovedValueCanBeAddedAgain()
+    {
+        var set = new SparseSet();
+
+        set.Add(10);
+        set.Add(20);
+        set.Add(30);
+
+        Assert.True(set.Remove(20));
+        Assert.True(set.Add(20));
+
+        Assert.Equal(3, set.Count);
+
+        Assert.True(set.Contains(10));
+        Assert.True(set.Contains(20));
+        Assert.True(set.Contains(30));
+    }
+
+    [Fact]
+    public void ClearAllowsSafeReuse()
+    {
+        var set = new SparseSet();
+
+        set.Add(10);
+        set.Add(20);
+        set.Add(30);
+
+        set.Clear();
+
+        Assert.True(set.Add(40));
+        Assert.True(set.Add(20));
+
+        Assert.Equal(2, set.Count);
+
+        Assert.False(set.Contains(10));
+        Assert.False(set.Contains(30));
+
+        Assert.True(set.Contains(40));
+        Assert.True(set.Contains(20));
+
+        Assert.Equal(40, set.Get(0));
+        Assert.Equal(20, set.Get(1));
+    }
+
+    [Fact]
     public void AddZero_AddsValueToEmptySet()
     {
         var set =
@@ -216,41 +261,63 @@ public sealed class SparseSetTests
     }
 
     [Fact]
-    public void WritableSpanModifiesValue()
+    public void CapacitiesCanBeConfiguredIndependently()
     {
-        var set =
-            new SparseSet();
+        var set = new SparseSet(4, 128);
 
-        set.Add(10);
+        Assert.Equal(4, set.Capacity);
+        Assert.Equal(128, set.SparseCapacity);
 
-        var span =
-            set.AsSpan();
+        Assert.True(set.Add(100));
 
-        span[0] =
-            42;
-
-        Assert.Equal(
-            42,
-            set.Get(0));
-
-        Assert.True(
-            set.Contains(42) == false);
+        Assert.Equal(4, set.Capacity);
+        Assert.Equal(128, set.SparseCapacity);
     }
 
     [Fact]
-    public void GetRefReturnsReferenceToStoredValue()
+    public void ReservingCapacityPreservesValues()
     {
-        var set =
-            new SparseSet();
+        var set = new SparseSet(2);
 
-        set.Add(10);
+        set.Add(0);
+        set.Add(1);
 
-        ref var value =
-            ref set.GetRef(0);
+        set.EnsureDenseCapacity(100);
+        set.EnsureSparseCapacity(200);
 
-        Assert.Equal(
-            10,
-            value);
+        Assert.True(set.Capacity >= 100);
+        Assert.True(set.SparseCapacity >= 200);
+
+        Assert.Equal(2, set.Count);
+        Assert.True(set.Contains(0));
+        Assert.True(set.Contains(1));
+        Assert.False(set.Contains(199));
+
+        Assert.True(set.Add(199));
+    }
+
+    [Fact]
+    public void ClearPreservesCapacity()
+    {
+        var set = new SparseSet(16, 128);
+
+        set.Add(100);
+        set.Clear();
+
+        Assert.Equal(0, set.Count);
+        Assert.Equal(16, set.Capacity);
+        Assert.Equal(128, set.SparseCapacity);
+    }
+
+    [Fact]
+    public void AddRejectsUnrepresentableIndex()
+    {
+        var set = new SparseSet();
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => set.Add(int.MaxValue));
+
+        Assert.Equal(0, set.Count);
     }
 
     [Fact]
@@ -263,19 +330,6 @@ public sealed class SparseSetTests
             () =>
             {
                 set.Get(0);
-            });
-    }
-
-    [Fact]
-    public void GetRefThrowsForInvalidIndex()
-    {
-        var set =
-            new SparseSet();
-
-        Assert.Throws<ArgumentOutOfRangeException>(
-            () =>
-            {
-                set.GetRef(0);
             });
     }
 

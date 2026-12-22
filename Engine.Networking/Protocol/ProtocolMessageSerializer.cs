@@ -180,9 +180,7 @@ internal sealed class ProtocolMessageSerializer :
     private static void ValidateIdentity(
         NetworkProtocolIdentity identity)
     {
-        if (!identity.IsValid ||
-            (identity.ProtocolVersion < 2 &&
-             identity.SimulationVersion != 0))
+        if (!identity.IsValid)
         {
             throw new InvalidDataException(
                 "Invalid protocol or application identity.");

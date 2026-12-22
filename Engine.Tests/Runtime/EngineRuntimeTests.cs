@@ -1,5 +1,6 @@
 ﻿using Engine.Audio;
 using Engine.Audio.Components;
+using Engine.Audio.Null;
 using Engine.Camera;
 using Engine.Content;
 using Engine.Content.Assets;
@@ -10,6 +11,7 @@ using Engine.Core.Diagnostics;
 using Engine.Core.Math;
 using Engine.Core.Systems;
 using Engine.Core.Time;
+using Engine.ECS.Components;
 using Engine.Graphics;
 using Engine.Graphics.Commands;
 using Engine.Graphics.Fonts;
@@ -21,7 +23,6 @@ using Engine.Particles;
 using Engine.Physics;
 using Engine.Physics.Components;
 using Engine.Physics.Shapes;
-using Engine.ECS.Components;
 using Engine.Runtime;
 using Engine.Scripting;
 using Engine.Worlds.Chunks;
@@ -491,6 +492,83 @@ public sealed class EngineRuntimeTests
 
         Assert.Throws<ObjectDisposedException>(
             () => console.Execute("pause"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Update_SupportsOptionalAudioService(
+    bool audioEnabled)
+    {
+        var assets = new EmptyAssetSource();
+
+        using var audio = audioEnabled
+            ? new AudioManager(assets, new NullAudioDevice())
+            : null;
+
+        using var content = new ContentManager(
+            assets,
+            new EmptyContentCatalog(),
+            new ContentLoaderRegistry());
+
+        var services = new EngineRuntimeServices(
+            new FakeGraphicsDevice(),
+            new FakeInput(),
+            new Camera2D(new Vector2(1280, 720)),
+            audio,
+            content);
+
+        using var runtime = new EngineRuntime(
+            new EngineRuntimeOptions
+            {
+                ToolingEnabled = false
+            },
+            services);
+
+        Assert.Equal(
+            audioEnabled,
+            runtime.Services.HasAudio);
+
+        if (audioEnabled)
+        {
+            Assert.Same(audio, runtime.Services.Audio);
+
+            Assert.Equal(
+                AudioCapabilities.None,
+                runtime.Services.Audio.Capabilities);
+        }
+        else
+        {
+            Assert.Throws<InvalidOperationException>(
+                () => _ = runtime.Services.Audio);
+        }
+
+        var entity = runtime.EcsWorld.CreateEntity();
+
+        runtime.EcsWorld.Add(
+            entity,
+            new WorldTransform2D());
+
+        runtime.EcsWorld.Add(
+            entity,
+            new AudioListenerComponent(gain: 0.5f));
+
+        runtime.Initialize();
+
+        runtime.Update(default);
+        runtime.Update(default);
+
+        runtime.Dispose();
+
+        // Runtime не владеет переданным аудиосервисом.
+        if (audio is not null)
+        {
+            audio.Update();
+
+            using var listener = audio.CreateListener();
+
+            listener.SetGain(1f);
+        }
     }
 
     [Fact]

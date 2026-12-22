@@ -75,7 +75,23 @@ public sealed class AudioLoader
 
         return result;
     }
+    public bool CanDecode(AssetPath path)
+    {
+        if (!path.IsValid)
+        {
+            return false;
+        }
 
+        foreach (var decoder in _decoders)
+        {
+            if (decoder.CanDecode(path))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
     public AudioData Decode(
         ReadOnlyMemory<byte> data,
         AssetPath path)

@@ -13,6 +13,111 @@ public sealed class AudioAsyncLoadingTests
         new("test.wav");
 
     [Fact]
+    public void UnloadAll_ReleasesLoadedAndPendingResources()
+    {
+        var provider = new TestDataProvider();
+
+        using var audio = new AudioManager(
+            provider, new NullAudioDevice());
+
+        var loadedPath = new AssetPath("loaded.wav");
+        var pendingPath = new AssetPath("pending.wav");
+
+        var buffer = audio.Load(loadedPath);
+
+        var request = audio.LoadAsync(pendingPath).AsTask();
+
+        Assert.True(audio.IsLoaded(loadedPath));
+        Assert.False(audio.IsLoaded(pendingPath));
+
+        audio.UnloadAll();
+
+        AssertCancelled(request);
+
+        Assert.True(
+            provider.LastToken.IsCancellationRequested);
+
+        Assert.False(audio.IsLoaded(loadedPath));
+        Assert.False(audio.IsLoaded(pendingPath));
+
+        provider.Complete();
+
+        audio.Update();
+
+        Assert.False(audio.IsLoaded(pendingPath));
+
+        var reloaded = audio.Load(loadedPath);
+
+        Assert.NotSame(buffer, reloaded);
+        Assert.Equal(2, provider.SyncLoadCount);
+    }
+
+    [Fact]
+    public void Unload_RetainsBufferWhileSourceExists()
+    {
+        var provider = new TestDataProvider();
+
+        using var audio = new AudioManager(
+            provider, new NullAudioDevice());
+
+        var buffer = audio.Load(s_path);
+
+        using (var source = audio.CreateSource(buffer))
+        {
+            Assert.Throws<InvalidOperationException>(
+                () => audio.Unload(s_path));
+
+            Assert.True(audio.IsLoaded(s_path));
+
+            Assert.True(audio.TryGet(s_path, out var existing));
+            Assert.Same(buffer, existing);
+        }
+
+        Assert.True(audio.Unload(s_path));
+
+        Assert.False(audio.IsLoaded(s_path));
+        Assert.False(audio.TryGet(s_path, out _));
+        Assert.False(audio.Unload(s_path));
+
+        var reloaded = audio.Load(s_path);
+
+        Assert.NotSame(buffer, reloaded);
+        Assert.Equal(2, provider.SyncLoadCount);
+    }
+
+    [Fact]
+    public void ResourceQueries_DoNotInitiateLoading()
+    {
+        var provider = new TestDataProvider();
+
+        using var audio = new AudioManager(
+            provider, new NullAudioDevice());
+
+        Assert.False(audio.IsLoaded(s_path));
+        Assert.False(audio.TryGet(s_path, out _));
+
+        Assert.Equal(0, provider.SyncLoadCount);
+        Assert.Equal(0, provider.AsyncLoadCount);
+
+        var request = audio.LoadAsync(s_path).AsTask();
+
+        Assert.False(audio.IsLoaded(s_path));
+        Assert.False(audio.TryGet(s_path, out _));
+
+        provider.Complete();
+
+        UpdateUntilCompleted(audio, request);
+
+        Assert.True(audio.IsLoaded(s_path));
+        Assert.True(audio.TryGet(s_path, out var buffer));
+
+        Assert.Same(GetResult(request), buffer);
+
+        Assert.Equal(0, provider.SyncLoadCount);
+        Assert.Equal(1, provider.AsyncLoadCount);
+    }
+
+    [Fact]
     public void LoadAsync_CreatesBufferDuringUpdate()
     {
         var provider = new TestDataProvider();

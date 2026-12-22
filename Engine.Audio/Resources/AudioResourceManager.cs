@@ -14,7 +14,7 @@ public sealed class AudioResourceManager
     private readonly Dictionary<AssetPath, IAudioBuffer> _loaded = new();
     private readonly Dictionary<AssetPath, PendingAudioLoad> _pending = new();
     private bool _disposed;
-
+    private bool _shutdownStarted;
     public AudioResourceManager(
         IAssetSource assets,
         IAudioDevice audio)
@@ -192,18 +192,19 @@ public sealed class AudioResourceManager
     {
         EnsureNotDisposed();
         EnsurePathValid(path);
+
         _audio.ValidateExecutionContext();
-        if (!_loaded.TryGetValue(
-                path,
-                out var buffer))
+
+        var pendingCancelled = CancelPendingLoad(path);
+
+        if (!_loaded.TryGetValue(path, out var buffer))
         {
-            return false;
+            return pendingCancelled;
         }
 
         buffer.Dispose();
 
-        _loaded.Remove(
-            path);
+        _loaded.Remove(path);
 
         return true;
     }
@@ -211,18 +212,38 @@ public sealed class AudioResourceManager
     public void UnloadAll()
     {
         EnsureNotDisposed();
+
         _audio.ValidateExecutionContext();
+
+        CancelPendingLoads();
+
         DisposeLoadedBuffers();
+    }
+
+    internal void BeginShutdown()
+    {
+        if (_disposed || _shutdownStarted)
+        {
+            return;
+        }
+
+        _audio.ValidateExecutionContext();
+
+        _shutdownStarted = true;
+
+        CancelPendingLoads();
     }
 
     public void Dispose()
     {
         if (_disposed)
+        {
             return;
+        }
 
         _audio.ValidateExecutionContext();
 
-        CancelPendingLoads();
+        BeginShutdown();
 
         DisposeLoadedBuffers();
 
@@ -333,6 +354,18 @@ public sealed class AudioResourceManager
         }
     }
 
+    private bool CancelPendingLoad(AssetPath path)
+    {
+        if (!_pending.Remove(path, out var pending))
+        {
+            return false;
+        }
+
+        pending.CancelAndRelease();
+
+        return true;
+    }
+
     private void CancelPendingLoads()
     {
         if (_pending.Count == 0)
@@ -389,8 +422,12 @@ public sealed class AudioResourceManager
 
     private void EnsureNotDisposed()
     {
-        ObjectDisposedException.ThrowIf(
-            _disposed,
-            this);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (_shutdownStarted)
+        {
+            throw new InvalidOperationException(
+                "Audio resource manager shutdown has already started.");
+        }
     }
 }

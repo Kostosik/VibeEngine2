@@ -103,11 +103,6 @@ internal sealed class PendingAudioLoad : IDisposable
         return new ValueTask<IAudioBuffer>(task);
     }
 
-    public void Cancel()
-    {
-        _cancellation.Cancel();
-    }
-
     public void Dispose()
     {
         _cancellation.Dispose();

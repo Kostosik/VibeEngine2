@@ -233,7 +233,7 @@ public sealed class AudioManager :
         _device.ValidateExecutionContext();
 
         _shutdownStarted = true;
-
+        _resources.BeginShutdown();
         if (!_sourcesReleased)
         {
             _device.ReleaseSources();

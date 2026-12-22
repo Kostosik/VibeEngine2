@@ -48,7 +48,9 @@ public interface IAudioManager : IDisposable
     }
 
     /// <summary>
-    /// Unloads an audio resource.
+    /// Unloads an audio resource and cancels its pending load.
+    /// Returns true if a loaded buffer was released or
+    /// a pending load was cancelled.
     /// Buffers referenced by audio sources cannot be unloaded.
     /// </summary>
     bool Unload(AssetPath path)
@@ -58,7 +60,9 @@ public interface IAudioManager : IDisposable
     }
 
     /// <summary>
-    /// Unloads audio resources owned by the manager.
+    /// Cancels all pending audio loads and releases
+    /// audio buffers owned by the manager.
+    /// Buffers that cannot be released remain registered.
     /// </summary>
     void UnloadAll()
     {

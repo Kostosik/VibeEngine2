@@ -1,5 +1,6 @@
 ﻿using Engine.Audio;
 using Engine.Audio.Data;
+using Engine.Audio.Loading;
 using Engine.Core.Assets;
 using System.Buffers.Binary;
 
@@ -350,6 +351,93 @@ public sealed class AudioManagerTests
         Assert.True(source.Disposed);
 
         manager.Update();
+    }
+
+    [Fact]
+    public void Dispose_CancelsPendingLoadsWhenSourceDisposalFails()
+    {
+        var path = new AssetPath("test.wav");
+        var pendingPath = new AssetPath("pending.wav");
+
+        var device = new TestAudioDevice();
+        var provider = new PendingDataProvider();
+
+        using var manager = new AudioManager(provider, device);
+
+        var buffer = manager.Load(path);
+
+        var source = Assert.IsType<TestAudioSource>(
+            manager.CreateSource(buffer));
+
+        var request = manager.LoadAsync(pendingPath).AsTask();
+
+        source.ThrowOnDispose = true;
+
+        try
+        {
+            Assert.Throws<InvalidOperationException>(
+                manager.Dispose);
+
+            Assert.True(request.IsCanceled);
+
+            Assert.True(
+                provider.Token.IsCancellationRequested);
+
+            Assert.False(device.Disposed);
+            Assert.False(source.Disposed);
+
+            Assert.Throws<InvalidOperationException>(
+                () => manager.Load(path));
+
+            Assert.Throws<InvalidOperationException>(
+                manager.Update);
+        }
+        finally
+        {
+            source.ThrowOnDispose = false;
+
+            provider.Complete();
+        }
+
+        manager.Dispose();
+
+        Assert.True(source.Disposed);
+        Assert.True(device.Disposed);
+    }
+
+    private sealed class PendingDataProvider
+    : IAudioDataProvider
+    {
+        private readonly TaskCompletionSource<AudioData> _pending =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public CancellationToken Token { get; private set; }
+
+        public AudioData Load(AssetPath path)
+        {
+            return new AudioData(
+                8000,
+                AudioFormat.Mono8,
+                new byte[8000]);
+        }
+
+        public ValueTask<AudioData> LoadAsync(
+            AssetPath path,
+            CancellationToken cancellationToken = default)
+        {
+            Token = cancellationToken;
+
+            return new ValueTask<AudioData>(_pending.Task);
+        }
+
+        public void Complete()
+        {
+            _pending.TrySetResult(
+                new AudioData(
+                    8000,
+                    AudioFormat.Mono8,
+                    new byte[8000]));
+        }
     }
 
     private static byte[] CreateTestWav()

@@ -212,7 +212,20 @@ Texture Renderer объединяет несколько команд в пак�
 
 ## 14. Проверки и ограничения
 
-Исторический перечень тестов, результаты локального аудита Render Graph и исходные критерии проверки сохранены в [отчёте Graphics](../reports/GRAPHICS_VERIFICATION_HISTORY.md). Для публичных контрактов см. [Graphics API](../API/Graphics.md), для подтверждённых сценариев — [матрицу поддержки](../SUPPORT_MATRIX.md). Перечень исторических тестов не является результатом нового запуска.
+Результаты локального аудита Render Graph и ручной проверки sRGB сохранены в [отчёте Graphics](../reports/GRAPHICS_VERIFICATION_HISTORY.md). Для публичных контрактов см. [Graphics API](../API/Graphics.md), для подтверждённых сценариев — [матрицу поддержки](../SUPPORT_MATRIX.md).
+
+### Оставшиеся области проверки
+
+Перечень перенесён из исторического аудита от 27.11.2026. Это вопросы для целевой проверки при изменениях, а не подтверждённые дефекты или новые обязательные задачи ROADMAP. Их актуальность на текущей ревизии отдельно не проверялась.
+
+- Координатные пространства: logical window size, framebuffer, viewport, DPI, размеры и resize окна и render targets, zoom и движение камеры.
+- Взаимодействие проходов: World/UI/Debug, post processing, расширения Render Graph, переключение targets, сохранение состояния, сочетание 2D/3D.
+- 2D Lighting: normal buffer, sprite materials, normal transform, камера, разные размеры targets и сочетание normal mapping с другими проходами.
+- Ресурсы: текстуры, targets, resize, transient resources, повторное использование, mesh/buffer и освобождение при ошибках.
+- OpenGL state: blending, depth test/write, scissor, culling, переключение и восстановление после fullscreen passes, инвалидация кэша.
+- Производительность: draw calls, flush, переключения текстур, программ и состояний, CPU/GPU time, managed allocations, масштабирование количества спрайтов и проходов. Исторический TilemapRenderingBenchmark измерял формирование команд и managed allocations без GPU.
+
+Плановые направления: [общий ROADMAP](../roadmaps/README.md) (2D rendering, diagnostics и profiling), [WEB](../roadmaps/WEB.md) (браузерные capabilities и resize/DPI), [CONTENT](../roadmaps/CONTENT.md) (владение и зависимости ресурсов). Браузерные проверки не заменяют проверку Desktop Graphics.
 
 ## 17. Принцип развития
 

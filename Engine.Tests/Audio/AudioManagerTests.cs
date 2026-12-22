@@ -490,7 +490,7 @@ public sealed class AudioManagerTests
     }
 
     [Fact]
-    public void Dispose_AttemptsAllBuffersAndDeviceWhenBufferDisposalFails()
+    public void Dispose_CanBeRetriedWhenBufferDisposalFails()
     {
         var firstPath = new AssetPath("first.wav");
         var secondPath = new AssetPath("second.wav");
@@ -515,16 +515,23 @@ public sealed class AudioManagerTests
         var exception = Assert.Throws<InvalidOperationException>(
             () => manager.Dispose());
 
-        Assert.Equal("Buffer disposal failed.", exception.Message);
-        Assert.False(first.Disposed);
-        Assert.False(second.Disposed);
+        device.ThrowOnBufferDispose = true;
+
+        Assert.Throws<InvalidOperationException>(
+            () => manager.Dispose());
+
+        Assert.False(firstBuffer.Disposed);
+        Assert.False(secondBuffer.Disposed);
+        Assert.False(device.Disposed);
+
+        device.ThrowOnBufferDispose = false;
+
+        manager.Dispose();
+
+        Assert.True(firstBuffer.Disposed);
+        Assert.True(secondBuffer.Disposed);
         Assert.True(device.Disposed);
 
-        Assert.Equal(
-            2,
-            device.BufferDisposalsBeforeDeviceDispose);
-
-        // Повторный Dispose безопасен и не повторяет очистку.
         manager.Dispose();
     }
 

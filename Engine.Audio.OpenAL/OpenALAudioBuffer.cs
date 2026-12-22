@@ -110,8 +110,7 @@ public sealed class OpenALAudioBuffer : IAudioBuffer
 
             if (_handle != 0)
             {
-                using var operation =
-                    _device.BeginOperation("Delete buffer");
+                using var operation = _device.BeginCleanupOperation("Delete buffer");
 
                 operation.Api.DeleteBuffer(_handle);
 

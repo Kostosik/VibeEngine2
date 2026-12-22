@@ -15,6 +15,7 @@ public sealed class OpenALAudioDevice : IAudioDevice
     private readonly HashSet<OpenALAudioBuffer> _buffers = [];
     private readonly HashSet<OpenALAudioListener> _listeners = [];
     private bool _disposed;
+    private bool _shutdownStarted;
     private static readonly object ContextLock = new();
     public IAudioBuffer CreateBuffer(AudioData data)
     {
@@ -30,11 +31,7 @@ public sealed class OpenALAudioDevice : IAudioDevice
     {
         lock (ContextLock)
         {
-            _al = AL.GetApi(
-            soft: true);
-
-            _alc = ALContext.GetApi(
-                soft: true);
+            (_al, _alc) = CreateApis();
 
             try
             {
@@ -48,7 +45,11 @@ public sealed class OpenALAudioDevice : IAudioDevice
                             "Failed to open the default OpenAL audio device.");
                     }
 
+                    BeginContextOperation("Create context");
+
                     _context = _alc.CreateContext(_device, null);
+
+                    EndContextOperation("Create context");
 
                     if (_context == null)
                     {
@@ -56,26 +57,53 @@ public sealed class OpenALAudioDevice : IAudioDevice
                             "Failed to create the OpenAL audio context.");
                     }
 
-                    if (!_alc.MakeContextCurrent(_context))
-                    {
-                        throw new InvalidOperationException(
-                            "Failed to make the OpenAL audio context current.");
-                    }
+                    EnsureContextCurrent();
                 }
             }
-            catch
+            catch (Exception initializationException)
             {
                 try
                 {
                     Dispose();
                 }
-                catch
+                catch (Exception cleanupException)
                 {
-                    // Сохраняем первоначальную ошибку инициализации.
+                    throw new AggregateException(
+                        "Failed to initialize and dispose OpenAL device.",
+                        initializationException,
+                        cleanupException);
                 }
 
                 throw;
             }
+        }
+    }
+
+    private static (AL Al, ALContext Alc) CreateApis()
+    {
+        var al = AL.GetApi(soft: true);
+
+        try
+        {
+            var alc = ALContext.GetApi(soft: true);
+
+            return (al, alc);
+        }
+        catch (Exception initializationException)
+        {
+            try
+            {
+                al.Dispose();
+            }
+            catch (Exception cleanupException)
+            {
+                throw new AggregateException(
+                    "Failed to initialize OpenAL API bindings.",
+                    initializationException,
+                    cleanupException);
+            }
+
+            throw;
         }
     }
 
@@ -195,61 +223,62 @@ public sealed class OpenALAudioDevice : IAudioDevice
 
             EnsureOwnerThread();
 
+            _shutdownStarted = true;
+
             var errors = new List<Exception>();
 
             DisposeResources(_sources, errors);
             DisposeResources(_listeners, errors);
             DisposeResources(_buffers, errors);
 
-            _disposed = true;
+            if (errors.Count > 0)
+            {
+                throw new AggregateException(
+                    "Failed to release OpenAL resources.",
+                    errors);
+            }
 
             unsafe
             {
                 if (_context != null)
                 {
-                    try
+                    if (_alc.GetCurrentContext() == _context)
                     {
-                        if (_alc.GetCurrentContext() == _context)
+                        BeginContextOperation("Deactivate context");
+
+                        var deactivated = _alc.MakeContextCurrent(null);
+
+                        EndContextOperation("Deactivate context");
+
+                        if (!deactivated)
                         {
-                            if (!_alc.MakeContextCurrent(null))
-                            {
-                                throw new InvalidOperationException(
-                                    "Failed to deactivate the OpenAL context.");
-                            }
+                            throw new InvalidOperationException(
+                                "Failed to deactivate the OpenAL context.");
                         }
-
-                        _alc.DestroyContext(_context);
-
-                        _context = null;
                     }
-                    catch (Exception exception)
-                    {
-                        errors.Add(exception);
-                    }
+
+                    BeginContextOperation("Destroy context");
+
+                    _alc.DestroyContext(_context);
+
+                    EndContextOperation("Destroy context");
+
+                    _context = null;
                 }
 
                 if (_device != null)
                 {
-                    try
+                    if (!_alc.CloseDevice(_device))
                     {
-                        if (!_alc.CloseDevice(_device))
-                        {
-                            throw new InvalidOperationException(
-                                "Failed to close the OpenAL audio device.");
-                        }
+                        throw new InvalidOperationException(
+                            "Failed to close the OpenAL audio device.");
+                    }
 
-                        _device = null;
-                    }
-                    catch (Exception exception)
-                    {
-                        errors.Add(exception);
-                    }
+                    _device = null;
                 }
             }
 
-            _sources.Clear();
-            _listeners.Clear();
-            _buffers.Clear();
+            _disposed = true;
 
             try
             {
@@ -272,15 +301,39 @@ public sealed class OpenALAudioDevice : IAudioDevice
             if (errors.Count > 0)
             {
                 throw new AggregateException(
-                    "One or more OpenAL resources failed to dispose.",
+                    "Failed to dispose OpenAL API bindings.",
                     errors);
             }
         }
     }
+
+    private unsafe void BeginContextOperation(string operation)
+    {
+        var error = _alc.GetError(_device);
+
+        if ((int)error != 0)
+        {
+            throw new InvalidOperationException(
+                $"Pending OpenAL context error before " +
+                $"'{operation}': {error}.");
+        }
+    }
+
+    private unsafe void EndContextOperation(string operation)
+    {
+        var error = _alc.GetError(_device);
+
+        if ((int)error != 0)
+        {
+            throw new InvalidOperationException(
+                $"OpenAL context operation " +
+                $"'{operation}' failed: {error}.");
+        }
+    }
+
     internal void RegisterSource(OpenALAudioSource source)
     {
-        ThrowIfDisposed();
-        EnsureOwnerThread();
+        EnsureResourceCreationAllowed();
 
         _sources.Add(source);
     }
@@ -294,8 +347,7 @@ public sealed class OpenALAudioDevice : IAudioDevice
 
     internal void RegisterBuffer(OpenALAudioBuffer buffer)
     {
-        ThrowIfDisposed();
-        EnsureOwnerThread();
+        EnsureResourceCreationAllowed();
 
         _buffers.Add(buffer);
     }
@@ -309,8 +361,7 @@ public sealed class OpenALAudioDevice : IAudioDevice
 
     internal void RegisterListener(OpenALAudioListener listener)
     {
-        ThrowIfDisposed();
-        EnsureOwnerThread();
+        EnsureResourceCreationAllowed();
 
         _listeners.Add(listener);
     }
@@ -321,7 +372,7 @@ public sealed class OpenALAudioDevice : IAudioDevice
 
         _listeners.Remove(listener);
     }
-    internal unsafe void EnsureContextCurrent()
+    private unsafe void EnsureContextCurrent()
     {
         ThrowIfDisposed();
         EnsureOwnerThread();
@@ -337,16 +388,44 @@ public sealed class OpenALAudioDevice : IAudioDevice
             return;
         }
 
-        if (!_alc.MakeContextCurrent(_context))
+        BeginContextOperation("Activate context");
+
+        var activated = _alc.MakeContextCurrent(_context);
+
+        EndContextOperation("Activate context");
+
+        if (!activated)
         {
             throw new InvalidOperationException(
                 "Failed to activate the OpenAL context.");
         }
     }
 
+    public void ValidateExecutionContext()
+    {
+        EnsureOwnerThread();
+    }
+
     internal OperationScope BeginOperation(string operation)
     {
+        EnsureResourceCreationAllowed();
+
         return new OperationScope(this, operation);
+    }
+    internal OperationScope BeginCleanupOperation(string operation)
+    {
+        return new OperationScope(this, operation);
+    }
+    private void EnsureResourceCreationAllowed()
+    {
+        ThrowIfDisposed();
+        EnsureOwnerThread();
+
+        if (_shutdownStarted)
+        {
+            throw new InvalidOperationException(
+                "OpenAL device shutdown has already started.");
+        }
     }
 
     internal void EnsureOwnerThread()

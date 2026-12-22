@@ -409,8 +409,7 @@ public sealed class OpenALAudioSource : IAudioSource
 
         if (_handle != 0 && !_device.IsDisposed)
         {
-            using var operation =
-                _device.BeginOperation("Delete source");
+            using var operation = _device.BeginCleanupOperation("Delete source");
 
             operation.Api.DeleteSource(_handle);
 

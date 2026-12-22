@@ -11,7 +11,9 @@ public sealed class AudioManager :
     private readonly IAudioResourceManager _resources;
 
     private bool _disposed;
-
+    private bool _shutdownStarted;
+    private bool _sourcesReleased;
+    private bool _resourcesReleased;
     public AudioManager(
         IAssetSource assets,
         IAudioDevice device)
@@ -93,42 +95,37 @@ public sealed class AudioManager :
             return;
         }
 
-        _disposed = true;
+        _device.ValidateExecutionContext();
 
-        Exception? firstException = null;
+        _shutdownStarted = true;
 
-        try
+        if (!_sourcesReleased)
         {
             _device.ReleaseSources();
-        }
-        catch (Exception exception)
-        {
-            firstException = exception;
+
+            _sourcesReleased = true;
         }
 
-        try
+        if (!_resourcesReleased)
         {
             _resources.Dispose();
-        }
-        catch (Exception exception)
-        {
-            firstException ??= exception;
+
+            _resourcesReleased = true;
         }
 
-        try
-        {
-            _device.Dispose();
-        }
-        catch (Exception exception)
-        {
-            firstException ??= exception;
-        }
+        _device.Dispose();
 
-        if (firstException is not null)
+        _disposed = true;
+    }
+
+    private void ThrowIfDisposed()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (_shutdownStarted)
         {
-            ExceptionDispatchInfo
-                .Capture(firstException)
-                .Throw();
+            throw new InvalidOperationException(
+                "Audio manager shutdown has already started.");
         }
     }
 

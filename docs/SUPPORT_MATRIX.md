@@ -110,7 +110,7 @@ Engine.Core не содержит ProjectReference или PackageReference; це
 
 - [Индекс проектов — где искать реализацию](PROJECT_INDEX.md)
 - [Архитектура движка](ENGINE.md)
-- [Руководство по API](API.md)
+- [Руководство по API](API/README.md)
 - [Диагностика и решение типичных проблем](TROUBLESHOOTING.md)
 - [План развития движка](strategy/ENGINE_DEVELOPMENT_PLAN.md) — долгосрочная стратегия и аудит.
 - [Roadmap реализации](roadmaps/README.md) — последовательность практической реализации и критерии завершения этапов.

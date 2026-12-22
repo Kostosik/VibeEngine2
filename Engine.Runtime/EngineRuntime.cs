@@ -662,6 +662,8 @@ Services.Graphics;
             return;
         }
 
+        Services.Audio.Update();
+
         if (_audioEcsSystem is null && !HasAudioComponents())
         {
             return;

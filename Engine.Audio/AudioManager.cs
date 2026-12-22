@@ -56,7 +56,6 @@ public sealed class AudioManager :
     public void Update()
     {
         EnsureNotDisposed();
-        _device.ValidateExecutionContext();
 
         List<Exception>? errors = null;
 
@@ -97,7 +96,6 @@ public sealed class AudioManager :
     public void PlayOneShot(IAudioBuffer buffer)
     {
         EnsureNotDisposed();
-        _device.ValidateExecutionContext();
 
         var source = Play(buffer);
 
@@ -198,5 +196,7 @@ public sealed class AudioManager :
             throw new InvalidOperationException(
                 "Audio manager shutdown has already started.");
         }
+
+        _device.ValidateExecutionContext();
     }
 }

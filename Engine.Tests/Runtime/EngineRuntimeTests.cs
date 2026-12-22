@@ -494,6 +494,25 @@ public sealed class EngineRuntimeTests
     }
 
     [Fact]
+    public void Update_UpdatesAudioWithoutAudioComponents()
+    {
+        using var runtime = CreateRuntime();
+
+        var audio = Assert.IsType<FakeAudioManager>(
+            runtime.Services.Audio);
+
+        runtime.Initialize();
+
+        runtime.Update(default);
+
+        Assert.Equal(1, audio.UpdateCount);
+
+        runtime.Update(default);
+
+        Assert.Equal(2, audio.UpdateCount);
+    }
+
+    [Fact]
     public void Dispose_DisablesSchedulerAndClearsExecutionSubscriptions()
     {
         var runtime = CreateRuntime(
@@ -1374,6 +1393,7 @@ public sealed class EngineRuntimeTests
 
     private sealed class FakeAudioManager : IAudioManager
     {
+        public int UpdateCount { get; private set; }
         public int DisposeCount { get; private set; }
 
         public IAudioListener CreateListener()
@@ -1388,6 +1408,7 @@ public sealed class EngineRuntimeTests
 
         public void Update()
         {
+            UpdateCount++;
         }
         public IAudioBuffer Load(AssetPath assetPath)
         {

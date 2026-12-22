@@ -9,7 +9,7 @@ public sealed class OpenALAudioBuffer : IAudioBuffer
 
     private uint _handle;
     private bool _disposed;
-
+    private int _referenceCount;
     public uint Handle
     {
         get
@@ -35,7 +35,11 @@ public sealed class OpenALAudioBuffer : IAudioBuffer
 
         unsafe
         {
-            _handle = _device.AL.GenBuffer();
+            var al = _device.BeginOperation("Create buffer");
+
+            _handle = al.GenBuffer();
+
+            _device.EndOperation("Create buffer");
 
             if (_handle == 0)
             {
@@ -49,20 +53,27 @@ public sealed class OpenALAudioBuffer : IAudioBuffer
 
                 fixed (byte* dataPtr = samples)
                 {
-                    _device.AL.BufferData(
+                    var bufferAl = _device.BeginOperation("Upload buffer data");
+
+                    bufferAl.BufferData(
                         _handle,
                         format,
                         dataPtr,
                         samples.Length,
                         data.SampleRate);
+
+                    _device.EndOperation("Upload buffer data");
                 }
             }
             catch (Exception initializationException)
             {
                 try
                 {
-                    _device.AL.DeleteBuffer(
-                        _handle);
+                    var deleteAl = _device.BeginOperation("Delete buffer");
+
+                    deleteAl.DeleteBuffer(_handle);
+
+                    _device.EndOperation("Delete buffer");
                 }
                 catch (Exception cleanupException)
                 {
@@ -82,27 +93,42 @@ public sealed class OpenALAudioBuffer : IAudioBuffer
         }
     }
 
-
-
     public void Dispose()
     {
         if (_disposed)
         {
             return;
         }
-
-        try
+        _device.EnsureOwnerThread();
+        if (!_device.IsDisposed)
         {
-            if (_handle != 0 && !_device.IsDisposed)
+            if (_referenceCount > 0)
             {
-                _device.AL.DeleteBuffer(_handle);
+                throw new InvalidOperationException(
+                    "Cannot dispose an audio buffer " +
+                    "while it is referenced by audio sources.");
+            }
+
+            if (_handle != 0)
+            {
+                var deleteAl = _device.BeginOperation("Delete buffer");
+
+                deleteAl.DeleteBuffer(_handle);
+
+                _device.EndOperation("Delete buffer");
+
+                var error = _device.AL.GetError();
+
+                if ((int)error != 0)
+                {
+                    throw new InvalidOperationException(
+                        $"Failed to delete OpenAL buffer: {error}.");
+                }
             }
         }
-        finally
-        {
-            _handle = 0;
-            _disposed = true;
-        }
+
+        _handle = 0;
+        _disposed = true;
     }
 
     private static BufferFormat ConvertFormat(AudioFormat format)
@@ -120,7 +146,27 @@ public sealed class OpenALAudioBuffer : IAudioBuffer
                 "Unsupported audio format.")
         };
     }
+    internal void AcquireReference()
+    {
+        ThrowIfDisposed();
+        _device.ThrowIfDisposed();
 
+        checked
+        {
+            _referenceCount++;
+        }
+    }
+
+    internal void ReleaseReference()
+    {
+        if (_referenceCount <= 0)
+        {
+            throw new InvalidOperationException(
+                "Audio buffer has no active references.");
+        }
+
+        _referenceCount--;
+    }
     internal bool BelongsTo(
     OpenALAudioDevice device)
     {

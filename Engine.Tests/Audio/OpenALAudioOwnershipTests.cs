@@ -5,6 +5,33 @@ namespace Engine.Tests.Audio;
 public sealed class OpenALAudioOwnershipTests
 {
     [Fact]
+    public void Buffer_CannotBeDisposedWhileReferenced()
+    {
+        using var device = new OpenALAudioDevice();
+
+        using var buffer = device.CreateBuffer(
+            new Engine.Audio.Data.AudioData(
+                44100,
+                Engine.Audio.Data.AudioFormat.Mono16,
+                new byte[2]));
+
+        using var first = device.CreateSource(buffer);
+        using var second = device.CreateSource(buffer);
+
+        Assert.Throws<InvalidOperationException>(
+            buffer.Dispose);
+
+        first.Dispose();
+
+        Assert.Throws<InvalidOperationException>(
+            buffer.Dispose);
+
+        second.Dispose();
+
+        buffer.Dispose();
+    }
+
+    [Fact]
     public void ChildResources_RejectHandlesAfterDeviceIsDisposed()
     {
         var device = new OpenALAudioDevice();

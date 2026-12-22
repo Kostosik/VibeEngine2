@@ -4,6 +4,8 @@ namespace Engine.Audio;
 
 public interface IAudioSource : IDisposable
 {
+    AudioPlaybackState State { get; }
+
     void Play();
     void Pause();
     void Stop();

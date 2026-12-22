@@ -7,7 +7,8 @@ public sealed class OpenALAudioDevice : IAudioDevice
 {
     private readonly AL _al;
     private readonly ALContext _alc;
-
+    private readonly int _ownerThreadId =
+    Environment.CurrentManagedThreadId;
     private unsafe Device* _device;
     private unsafe Context* _context;
 
@@ -25,7 +26,8 @@ public sealed class OpenALAudioDevice : IAudioDevice
     {
         get
         {
-            ThrowIfDisposed();
+            EnsureContextCurrent();
+
             return _al;
         }
     }
@@ -107,7 +109,7 @@ public sealed class OpenALAudioDevice : IAudioDevice
         {
             return;
         }
-
+        EnsureOwnerThread();
         _disposed = true;
 
         var errors = new List<Exception>();
@@ -116,7 +118,15 @@ public sealed class OpenALAudioDevice : IAudioDevice
         {
             try
             {
-                _alc.MakeContextCurrent(null);
+                if (_context != null &&
+                    _alc.GetCurrentContext() == _context)
+                {
+                    if (!_alc.MakeContextCurrent(null))
+                    {
+                        throw new InvalidOperationException(
+                            "Failed to deactivate the OpenAL context.");
+                    }
+                }
             }
             catch (Exception exception)
             {
@@ -180,6 +190,65 @@ public sealed class OpenALAudioDevice : IAudioDevice
         }
     }
 
+    internal unsafe void EnsureContextCurrent()
+    {
+        ThrowIfDisposed();
+        EnsureOwnerThread();
+
+        if (_context == null)
+        {
+            throw new InvalidOperationException(
+                "OpenAL context is not initialized.");
+        }
+
+        if (_alc.GetCurrentContext() == _context)
+        {
+            return;
+        }
+
+        if (!_alc.MakeContextCurrent(_context))
+        {
+            throw new InvalidOperationException(
+                "Failed to activate the OpenAL context.");
+        }
+    }
+
+    internal AL BeginOperation(string operation)
+    {
+        EnsureContextCurrent();
+
+        var previousError = _al.GetError();
+
+        if ((int)previousError != 0)
+        {
+            throw new InvalidOperationException(
+                $"Pending OpenAL error before '{operation}': " +
+                $"{previousError}.");
+        }
+
+        return _al;
+    }
+
+    internal void EndOperation(string operation)
+    {
+        var error = _al.GetError();
+
+        if ((int)error != 0)
+        {
+            throw new InvalidOperationException(
+                $"OpenAL operation '{operation}' failed: {error}.");
+        }
+    }
+
+    internal void EnsureOwnerThread()
+    {
+        if (Environment.CurrentManagedThreadId != _ownerThreadId)
+        {
+            throw new InvalidOperationException(
+                "OpenAL operations must be performed " +
+                "on the device owner thread.");
+        }
+    }
     internal void ThrowIfDisposed()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

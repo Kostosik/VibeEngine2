@@ -231,6 +231,8 @@ public sealed class AudioEcsSystemTests
 
     private sealed class FakeAudioSource : IAudioSource
     {
+        public AudioPlaybackState State { get; private set; } =
+    AudioPlaybackState.Ready;
         public bool Disposed { get; private set; }
 
         public int PlayCount { get; private set; }
@@ -248,18 +250,25 @@ public sealed class AudioEcsSystemTests
         public void Play()
         {
             PlayCount++;
+            State = AudioPlaybackState.Playing;
         }
 
         public void Pause()
         {
+            if (State == AudioPlaybackState.Playing)
+            {
+                State = AudioPlaybackState.Paused;
+            }
         }
 
         public void Stop()
         {
+            State = AudioPlaybackState.Stopped;
         }
 
         public void Rewind()
         {
+            State = AudioPlaybackState.Ready;
         }
 
         public void SetGain(float gain)

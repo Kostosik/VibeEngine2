@@ -338,6 +338,8 @@ public sealed class AudioManagerTests
     private sealed class TestAudioSource :
         IAudioSource
     {
+        public AudioPlaybackState State { get; private set; } =
+    AudioPlaybackState.Ready;
         public bool Played { get; private set; }
 
         private readonly bool _throwOnPlay;
@@ -353,22 +355,30 @@ public sealed class AudioManagerTests
         {
             if (_throwOnPlay)
             {
-                throw new InvalidOperationException("Playback failed.");
+                throw new InvalidOperationException(
+                    "Playback failed.");
             }
 
             Played = true;
+            State = AudioPlaybackState.Playing;
         }
 
         public void Pause()
         {
+            if (State == AudioPlaybackState.Playing)
+            {
+                State = AudioPlaybackState.Paused;
+            }
         }
 
         public void Stop()
         {
+            State = AudioPlaybackState.Stopped;
         }
 
         public void Rewind()
         {
+            State = AudioPlaybackState.Ready;
         }
 
         public void SetGain(

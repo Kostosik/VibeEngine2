@@ -6,9 +6,51 @@ namespace Engine.Audio.OpenAL;
 public sealed class OpenALAudioSource : IAudioSource
 {
     private readonly OpenALAudioDevice _device;
-
+    private OpenALAudioBuffer? _buffer;
     private uint _handle;
     private bool _disposed;
+    private AudioPlaybackState _state =
+    AudioPlaybackState.Ready;
+
+    public AudioPlaybackState State
+    {
+        get
+        {
+            ThrowIfDisposed();
+
+            var al = _device.BeginOperation("Get source state");
+
+            al.GetSourceProperty(
+                _handle,
+                GetSourceInteger.SourceState,
+                out int nativeState);
+
+            _device.EndOperation("Get source state");
+
+            _state = (SourceState)nativeState switch
+            {
+                SourceState.Initial =>
+                    AudioPlaybackState.Ready,
+
+                SourceState.Playing =>
+                    AudioPlaybackState.Playing,
+
+                SourceState.Paused =>
+                    AudioPlaybackState.Paused,
+
+                SourceState.Stopped =>
+                    _state == AudioPlaybackState.Playing ||
+                    _state == AudioPlaybackState.Completed
+                        ? AudioPlaybackState.Completed
+                        : AudioPlaybackState.Stopped,
+
+                _ => throw new InvalidOperationException(
+                    $"Unknown OpenAL source state: {nativeState}.")
+            };
+
+            return _state;
+        }
+    }
 
     public uint Handle
     {
@@ -22,19 +64,121 @@ public sealed class OpenALAudioSource : IAudioSource
     }
 
     public OpenALAudioSource(
-        OpenALAudioDevice device,
-        IAudioBuffer buffer)
+    OpenALAudioDevice device,
+    IAudioBuffer buffer)
     {
-        ArgumentNullException.ThrowIfNull(
-            device);
+        ArgumentNullException.ThrowIfNull(device);
+        ArgumentNullException.ThrowIfNull(buffer);
 
-        ArgumentNullException.ThrowIfNull(
-            buffer);
-
-        _device =
-            device;
-
+        _device = device;
         _device.ThrowIfDisposed();
+
+        var openALBuffer = ValidateBuffer(buffer);
+
+        openALBuffer.AcquireReference();
+
+        try
+        {
+            _handle = _device.AL.GenSource();
+
+            CheckError("Create source");
+
+            if (_handle == 0)
+            {
+                throw new InvalidOperationException(
+                    "Failed to create OpenAL audio source.");
+            }
+
+            _device.AL.SetSourceProperty(
+                _handle,
+                SourceInteger.Buffer,
+                openALBuffer.Handle);
+
+            CheckError("Bind source buffer");
+
+            _buffer = openALBuffer;
+        }
+        catch (Exception initializationException)
+        {
+            try
+            {
+                if (_handle != 0)
+                {
+                    _device.AL.DeleteSource(_handle);
+                    CheckError("Delete source");
+                }
+            }
+            catch (Exception cleanupException)
+            {
+                // Сохраняем ссылку: удаление native source
+                // не подтверждено.
+                throw new AggregateException(
+                    initializationException,
+                    cleanupException);
+            }
+
+            _handle = 0;
+            openALBuffer.ReleaseReference();
+
+            throw;
+        }
+    }
+
+    public void SetBuffer(IAudioBuffer buffer)
+    {
+        ThrowIfDisposed();
+
+        var newBuffer = ValidateBuffer(buffer);
+
+        if (ReferenceEquals(_buffer, newBuffer))
+        {
+            return;
+        }
+
+        EnsureBufferCanBeChanged();
+
+        newBuffer.AcquireReference();
+
+        try
+        {
+            var al = _device.BeginOperation("Replace source buffer");
+
+            al.SetSourceProperty(
+                _handle,
+                SourceInteger.Buffer,
+                newBuffer.Handle);
+
+            _device.EndOperation("Replace source buffer");
+        }
+        catch
+        {
+            newBuffer.ReleaseReference();
+            throw;
+        }
+
+        var previousBuffer = _buffer;
+
+        _buffer = newBuffer;
+
+        previousBuffer?.ReleaseReference();
+    }
+
+    private void EnsureBufferCanBeChanged()
+    {
+        var state = State;
+
+        if (state is AudioPlaybackState.Playing
+            or AudioPlaybackState.Paused)
+        {
+            throw new InvalidOperationException(
+                "Cannot change the buffer of an active audio source.");
+        }
+    }
+
+    private OpenALAudioBuffer ValidateBuffer(
+    IAudioBuffer buffer)
+    {
+        ArgumentNullException.ThrowIfNull(buffer);
 
         if (buffer is not OpenALAudioBuffer openALBuffer)
         {
@@ -46,75 +190,11 @@ public sealed class OpenALAudioSource : IAudioSource
         if (!openALBuffer.BelongsTo(_device))
         {
             throw new ArgumentException(
-                "Audio buffer must belong to the same OpenAL audio device.",
+                "Audio buffer must belong to the same audio device.",
                 nameof(buffer));
         }
 
-        _handle =
-            _device.AL.GenSource();
-
-        if (_handle == 0)
-        {
-            throw new InvalidOperationException(
-                "Failed to create OpenAL audio source.");
-        }
-
-        try
-        {
-            _device.AL.SetSourceProperty(
-                _handle,
-                SourceInteger.Buffer,
-                openALBuffer.Handle);
-        }
-        catch (Exception initializationException)
-        {
-            try
-            {
-                _device.AL.DeleteSource(
-                    _handle);
-            }
-            catch (Exception cleanupException)
-            {
-                throw new AggregateException(
-                    "Failed to initialize the OpenAL audio source " +
-                    "and clean up its resources.",
-                    initializationException,
-                    cleanupException);
-            }
-            finally
-            {
-                _handle = 0;
-            }
-
-            throw;
-        }
-    }
-
-    public void SetBuffer(IAudioBuffer buffer)
-    {
-        ThrowIfDisposed();
-        ArgumentNullException.ThrowIfNull(buffer);
-
-        if (buffer is not OpenALAudioBuffer openALBuffer)
-        {
-            throw new ArgumentException(
-                "The audio buffer must be created by the same audio backend.",
-                nameof(buffer));
-        }
-
-        if (!openALBuffer.BelongsTo(_device))
-        {
-            throw new ArgumentException(
-                "The audio buffer must belong to the same OpenAL audio device.",
-                nameof(buffer));
-        }
-
-        _device.ThrowIfDisposed();
-
-        _device.AL.SetSourceProperty(
-            _handle,
-            SourceInteger.Buffer,
-            openALBuffer.Handle);
+        return openALBuffer;
     }
 
     public void ClearBuffer()
@@ -131,28 +211,63 @@ public sealed class OpenALAudioSource : IAudioSource
     {
         ThrowIfDisposed();
 
-        _device.AL.SourcePlay(_handle);
+        if (_buffer is null)
+        {
+            throw new InvalidOperationException(
+                "Audio source has no assigned buffer.");
+        }
+
+        var al = _device.BeginOperation("Play source");
+
+        al.SourcePlay(_handle);
+
+        _device.EndOperation("Play source");
+
+        _state = AudioPlaybackState.Playing;
     }
 
     public void Pause()
     {
         ThrowIfDisposed();
 
-        _device.AL.SourcePause(_handle);
+        if (State != AudioPlaybackState.Playing)
+        {
+            return;
+        }
+
+        var al = _device.BeginOperation("Pause source");
+
+        al.SourcePause(_handle);
+
+        _device.EndOperation("Pause source");
+
+        _ = State;
     }
 
     public void Stop()
     {
         ThrowIfDisposed();
 
-        _device.AL.SourceStop(_handle);
+        var al = _device.BeginOperation("Stop source");
+
+        al.SourceStop(_handle);
+
+        _device.EndOperation("Stop source");
+
+        _state = AudioPlaybackState.Stopped;
     }
 
     public void Rewind()
     {
         ThrowIfDisposed();
 
-        _device.AL.SourceRewind(_handle);
+        var al = _device.BeginOperation("Rewind source");
+
+        al.SourceRewind(_handle);
+
+        _device.EndOperation("Rewind source");
+
+        _state = AudioPlaybackState.Ready;
     }
 
     public void SetGain(float gain)
@@ -166,10 +281,14 @@ public sealed class OpenALAudioSource : IAudioSource
                 "Gain must be finite and non-negative.");
         }
 
-        _device.AL.SetSourceProperty(
+        var al = _device.BeginOperation("Set source gain");
+
+        al.SetSourceProperty(
             _handle,
             SourceFloat.Gain,
             gain);
+
+        _device.EndOperation("Set source gain");
     }
 
     public void SetPitch(float pitch)
@@ -183,20 +302,28 @@ public sealed class OpenALAudioSource : IAudioSource
                 "Pitch must be finite and greater than zero.");
         }
 
-        _device.AL.SetSourceProperty(
+        var al = _device.BeginOperation("Set source pitch");
+
+        al.SetSourceProperty(
             _handle,
             SourceFloat.Pitch,
             pitch);
+
+        _device.EndOperation("Set source pitch");
     }
 
     public void SetLooping(bool looping)
     {
         ThrowIfDisposed();
 
-        _device.AL.SetSourceProperty(
+        var al = _device.BeginOperation("Set source looping");
+
+        al.SetSourceProperty(
             _handle,
             SourceBoolean.Looping,
             looping);
+
+        _device.EndOperation("Set source looping");
     }
 
     private static void ValidateVector(
@@ -217,32 +344,36 @@ public sealed class OpenALAudioSource : IAudioSource
     {
         ThrowIfDisposed();
 
-        ValidateVector(
-            position,
-            nameof(position));
+        ValidateVector(position, nameof(position));
 
-        _device.AL.SetSourceProperty(
+        var al = _device.BeginOperation("Set source position");
+
+        al.SetSourceProperty(
             _handle,
             SourceVector3.Position,
             position.X,
             position.Y,
             position.Z);
+
+        _device.EndOperation("Set source position");
     }
 
     public void SetVelocity(Vector3 velocity)
     {
         ThrowIfDisposed();
 
-        ValidateVector(
-    velocity,
-    nameof(velocity));
+        ValidateVector(velocity, nameof(velocity));
 
-        _device.AL.SetSourceProperty(
+        var al = _device.BeginOperation("Set source velocity");
+
+        al.SetSourceProperty(
             _handle,
             SourceVector3.Velocity,
             velocity.X,
             velocity.Y,
             velocity.Z);
+
+        _device.EndOperation("Set source velocity");
     }
 
     public void Dispose()
@@ -251,23 +382,26 @@ public sealed class OpenALAudioSource : IAudioSource
         {
             return;
         }
+        _device.EnsureOwnerThread();
+        if (_handle != 0 && !_device.IsDisposed)
+        {
+            _device.AL.DeleteSource(_handle);
+            CheckError("Delete source");
+        }
 
-        try
-        {
-            if (_handle != 0 && !_device.IsDisposed)
-            {
-                _device.AL.DeleteSource(_handle);
-            }
-        }
-        finally
-        {
-            _handle = 0;
-            _disposed = true;
-        }
+        var buffer = _buffer;
+
+        _buffer = null;
+        _handle = 0;
+        _disposed = true;
+
+        buffer?.ReleaseReference();
     }
 
     private void ThrowIfDisposed()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+
+        _device.ThrowIfDisposed();
     }
 }

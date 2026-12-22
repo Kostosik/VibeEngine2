@@ -501,7 +501,7 @@ float normalized = random.NextFloat();
 - \`NextFloat()\`;
 - \`NextFloat(minInclusive, maxInclusive)\).
 
-При одинаковом seed и одинаковой последовательности вызовов генератор выдаёт одинаковую последовательность значений. Нулевой seed заменяется внутренним ненулевым начальным состоянием.
+При одинаковом seed и одинаковой последовательности вызовов генератор выдаёт одинаковую последовательность значений. Нулевой seed заменяется внутренним ненулевым начальным состоянием. Свойство State позволяет сохранить состояние, RestoreState(state) — восстановить его (ноль отклоняется). NextInt использует rejection sampling без modulo bias и может потреблять несколько значений генератора. Генератор не криптографический.
 
 ### 8.2. Хеширование состояния
 
@@ -517,7 +517,7 @@ void AddToHash(ref DeterministicStateHasher hasher);
 - целые числа 32 и 64 бита со знаком и без знака;
 - последовательности байтов;
 - строки UTF-8;
-- \`Fixed32\`;
+- \`Fixed32\` и \`Fixed64\`;
 - \`FixedVector2\`, \`FixedVector3\` и \`FixedQuaternion\`.
 
 \`GetHash()\` возвращает \`DeterministicStateHash\`, значение которого доступно через свойство \`Value\`.
@@ -532,9 +532,13 @@ hasher.AddString(stateId);
 DeterministicStateHash hash = hasher.GetHash();
 ~~~
 
-Хешер использует 64-битный FNV-1a-подобный аккумулятор. Для согласованного результата все участники должны добавлять поля в одинаковом порядке и одинаковым способом. Состав и порядок сериализуемых данных являются частью контракта детерминизма.
+Хешер использует 64-битный FNV-1a аккумулятор. Для согласованного результата все участники должны добавлять поля в одинаковом порядке и одинаковым способом. Состав и порядок сериализуемых данных являются частью контракта детерминизма.
 
 ---
+
+### 8.3. Версия симуляции
+
+DeterministicSimulationVersion.Current = 2; IsCompatible проверяет точное совпадение. Версия меняется при несовместимых изменениях детерминированных алгоритмов и независима от формата сериализации, сетевого протокола и версии игровых правил. Межплатформенная воспроизводимость отдельно не подтверждена.
 
 ## 9. Replay
 
@@ -603,7 +607,7 @@ player.EnqueueCommands(new Tick(1), queue);
 
 \`ReplayPlayer.EnqueueCommands\` помещает команды указанного тика в \`CommandQueue\`; фактическая обработка по-прежнему выполняется через диспетчер.
 
-Текущая версия формата в \`ReplaySerializer\` — 1. Файл сохраняется в JSON. Неизвестная версия, незарегистрированный тип команды или некорректная структура файла приводят к ошибке загрузки.
+Текущая версия формата в \`ReplaySerializer\` — 2. Файл содержит SimulationVersion; отсутствующая или несовместимая версия отклоняется. Формат 1 не поддерживается, миграция не предусмотрена. Файл сохраняется в JSON. Неизвестная версия, незарегистрированный тип команды или некорректная структура файла приводят к ошибке загрузки.
 
 ---
 
@@ -733,7 +737,7 @@ Engine.Core предоставляет фундаментальные механ
 - **Commands:** \`ICommand\`, \`ICommandHandler<TCommand>\`, \`CommandQueue\`, \`CommandDispatcher\`, \`CommandHandlerSubscription\`.
 - **Events:** \`IEvent\`, \`EventBus\`, \`EventSubscription\`.
 - **Assets and resources:** \`AssetPath\`, \`IAssetSource\`, \`IAsyncAssetSource\`, \`FileAssetSource\`, \`IResourceLoader<TResource>\`, \`ResourceManager<TResource>\`, \`TextResourceLoader\`.
-- **Determinism:** \`DeterministicRandom\`, \`IDeterministicState\`, \`DeterministicStateHasher\`, \`DeterministicStateHash\`.
+- **Determinism:** \`DeterministicRandom\`, \`IDeterministicState\`, \`DeterministicStateHasher\`, \`DeterministicStateHash\`, \`DeterministicSimulationVersion\`.
 - **Replay:** \`Replay\`, \`ReplayFrame\`, \`ReplayCommandData\`, \`ReplayCommandRegistry\`, \`ReplayRecorder\`, \`ReplayPlayer\`, \`ReplaySerializer\`.
 - **Diagnostics:** \`Diagnostic\`, \`DiagnosticLevel\`, \`IDiagnosticSink\`, \`DiagnosticReporter\`, \`DiagnosticCollector\`, \`DiagnosticLogger\`, \`CompositeDiagnosticSink\`, \`FatalError\`, \`FatalEngineException\`, \`Metric\`, \`MetricType\`, \`MetricCollector\`, \`PerformanceTimer\`.
 - **Logging:** \`ILogger\`.

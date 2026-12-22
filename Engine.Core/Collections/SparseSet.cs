@@ -1,5 +1,15 @@
 ﻿namespace Engine.Core.Collections;
 
+/// <summary>
+/// A set of non-negative integer values backed by
+/// sparse and dense arrays.
+/// </summary>
+/// <remarks>
+/// Removal uses swap-with-last and does not preserve
+/// element order.
+/// Read-only spans must not be retained across mutations.
+/// This collection is not thread-safe.
+/// </remarks>
 public sealed class SparseSet
 {
     private int[] _sparse;
@@ -12,24 +22,35 @@ public sealed class SparseSet
     public int Capacity =>
         _dense.Length;
 
+    public int SparseCapacity =>
+        _sparse.Length;
+
     public SparseSet(
-        int capacity = 16)
+    int capacity = 16)
+    : this(capacity, capacity)
     {
-        if (capacity < 1)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(capacity));
-        }
+    }
 
-        _sparse =
-            new int[capacity];
+    public SparseSet(
+        int denseCapacity,
+        int sparseCapacity)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(
+            denseCapacity);
 
-        _dense =
-            new int[capacity];
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(
+            sparseCapacity);
 
-        Array.Fill(
-            _sparse,
-            -1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            denseCapacity, Array.MaxLength);
+
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            sparseCapacity, Array.MaxLength);
+
+        _dense = new int[denseCapacity];
+        _sparse = new int[sparseCapacity];
+
+        Array.Fill(_sparse, -1);
     }
 
     public bool Contains(
@@ -53,29 +74,25 @@ public sealed class SparseSet
     public bool Add(
         int value)
     {
-        if (value < 0)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(value));
-        }
+        ArgumentOutOfRangeException.ThrowIfNegative(
+            value);
 
-        EnsureSparseCapacity(value);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(
+            value,
+            Array.MaxLength);
 
         if (Contains(value))
         {
             return false;
         }
 
-        EnsureDenseCapacity();
+        EnsureSparseCapacity(value + 1);
+        EnsureDenseCapacity(_count + 1);
 
-        var denseIndex =
-            _count;
+        var denseIndex = _count;
 
-        _dense[denseIndex] =
-            value;
-
-        _sparse[value] =
-            denseIndex;
+        _dense[denseIndex] = value;
+        _sparse[value] = denseIndex;
 
         _count++;
 
@@ -121,21 +138,6 @@ public sealed class SparseSet
         return _dense[index];
     }
 
-    public ref int GetRef(
-        int index)
-    {
-        ValidateIndex(index);
-
-        return ref _dense[index];
-    }
-
-    public Span<int> AsSpan()
-    {
-        return _dense.AsSpan(
-            0,
-            _count);
-    }
-
     public ReadOnlySpan<int> AsReadOnlySpan()
     {
         return _dense.AsSpan(
@@ -159,25 +161,40 @@ public sealed class SparseSet
         }
     }
 
-    private void EnsureSparseCapacity(
-        int value)
+    public void EnsureDenseCapacity(
+    int capacity)
     {
-        if (value < _sparse.Length)
+        ArgumentOutOfRangeException.ThrowIfNegative(
+            capacity);
+
+        if (capacity <= _dense.Length)
         {
             return;
         }
 
-        var previousCapacity =
-            _sparse.Length;
+        Array.Resize(
+            ref _dense,
+            CalculateCapacity(
+                _dense.Length,
+                capacity));
+    }
 
-        var newCapacity =
-            previousCapacity;
+    public void EnsureSparseCapacity(
+        int capacity)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(
+            capacity);
 
-        while (newCapacity <= value)
+        if (capacity <= _sparse.Length)
         {
-            newCapacity =
-                checked(newCapacity * 2);
+            return;
         }
+
+        var previousCapacity = _sparse.Length;
+
+        var newCapacity = CalculateCapacity(
+            previousCapacity,
+            capacity);
 
         Array.Resize(
             ref _sparse,
@@ -190,15 +207,18 @@ public sealed class SparseSet
             newCapacity - previousCapacity);
     }
 
-    private void EnsureDenseCapacity()
+    private static int CalculateCapacity(
+        int current,
+        int required)
     {
-        if (_count < _dense.Length)
-        {
-            return;
-        }
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            required,
+            Array.MaxLength);
 
-        Array.Resize(
-            ref _dense,
-            _dense.Length * 2);
+        var doubled = (long)current * 2;
+
+        return (int)System.Math.Min(
+            Array.MaxLength,
+            System.Math.Max(doubled, required));
     }
 }

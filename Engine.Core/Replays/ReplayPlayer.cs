@@ -16,25 +16,21 @@ public sealed class ReplayPlayer
     }
 
     public void EnqueueCommands(
-        Tick tick,
-        CommandQueue queue)
+    Tick tick,
+    CommandQueue queue)
     {
         ArgumentNullException.ThrowIfNull(queue);
 
-        foreach (var frame in _replay.Frames)
+        if (!_replay.TryGetFrame(tick, out var frame))
         {
-            if (frame.Tick != tick)
-            {
-                continue;
-            }
-
-            foreach (var command in frame.Commands)
-            {
-                queue.Enqueue(
-                    command);
-            }
-
             return;
+        }
+
+        var commands = frame.Commands;
+
+        for (var i = 0; i < commands.Count; i++)
+        {
+            queue.Enqueue(commands[i]);
         }
     }
 }

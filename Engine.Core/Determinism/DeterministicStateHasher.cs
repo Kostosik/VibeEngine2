@@ -1,6 +1,7 @@
 ﻿using Engine.Core.Math;
 using System.Buffers.Binary;
 using System.Text;
+using System.Buffers;
 
 namespace Engine.Core.Determinism;
 
@@ -11,7 +12,7 @@ public ref struct DeterministicStateHasher
 
     private const ulong Prime =
         1099511628211UL;
-
+    private const int StackBufferSize = 256;
     private ulong _value;
     private bool _initialized;
 
@@ -137,17 +138,41 @@ public ref struct DeterministicStateHasher
     }
 
     public void AddString(
-    string value)
+        string value)
     {
         ArgumentNullException.ThrowIfNull(value);
 
-        var bytes =
-            Encoding.UTF8.GetBytes(value);
+        var byteCount = Encoding.UTF8.GetByteCount(value);
 
-        AddUInt32(
-            (uint)bytes.Length);
+        if (byteCount <= StackBufferSize)
+        {
+            Span<byte> buffer = stackalloc byte[byteCount];
 
-        AddBytes(bytes);
+            var written = Encoding.UTF8.GetBytes(
+                value.AsSpan(),
+                buffer);
+
+            AddUInt32((uint)written);
+            AddBytes(buffer[..written]);
+
+            return;
+        }
+
+        var rented = ArrayPool<byte>.Shared.Rent(byteCount);
+
+        try
+        {
+            var written = Encoding.UTF8.GetBytes(
+                value.AsSpan(),
+                rented.AsSpan(0, byteCount));
+
+            AddUInt32((uint)written);
+            AddBytes(rented.AsSpan(0, written));
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
     }
 
     public readonly DeterministicStateHash GetHash()

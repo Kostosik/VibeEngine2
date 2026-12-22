@@ -1,7 +1,7 @@
 # ROADMAP AUDIO — аудиосистема VibeEngine2
 
 **Ветка:** `master`  
-**Статус:** план развития; AUDIO-01–11 не начаты.  
+**Статус:** AUDIO-01 завершён; AUDIO-02–11 не начаты.  
 **Связанные планы:** [ROADMAP](README.md), [WEB](WEB.md), [SYSTEMS](SYSTEMS.md), [CORE](CORE.md).  
 **Основание:** статический аудит Audio, OpenAL, Runtime и тестов 2026-12-21; сборка и тесты в рамках подготовки плана не выполнялись.
 
@@ -13,7 +13,7 @@
 
 Engine.Audio сохраняет существующую зависимость от Engine.Core (математика, asset contracts). Audio предоставляет механизмы, игра определяет их смысл. ECS, Scene, Runtime, Hosting, Content, Physics, World, NET, AI, Navigation, Graphics, UI и Editor не становятся обязательными зависимостями ядра Audio. Backend реализует общие контракты; Hosting выбирает и владеет композицией. Runtime-интеграция остаётся вне ядра. Dedicated Server может не подключать Audio. NPC hearing и игровые стимулы не зависят от фактического воспроизведения.
 
-## 3. Исходное состояние
+## 3. Исходное состояние (до AUDIO-01)
 
 - Engine.Audio: IAudioDevice, IAudioBuffer, IAudioSource, IAudioListener, AudioManager, AudioResourceManager, AudioData, AudioLoader, WAV PCM.
 - Engine.Audio.OpenAL: устройство, контекст, буферы, источники и listener; проверки принадлежности буферов устройству.
@@ -30,7 +30,7 @@ Engine.Audio сохраняет существующую зависимость 
 
 | ID | Направление | Приоритет | Статус |
 |---|---|---|---|
-| AUDIO-01 | Playback Lifecycle & Ownership | P0 | Не начато |
+| AUDIO-01 | Playback Lifecycle & Ownership | P0 | Завершено |
 | AUDIO-02 | Backend Composition & Capabilities | P0 | Не начато |
 | AUDIO-03 | Audio Resources & Content Integration | P1 | Не начато |
 | AUDIO-04 | Audio Mixer & Buses | P1 | Не начато |
@@ -48,15 +48,16 @@ P0 — фундамент; P1 — основные возможности; P2 �
 
 ### AUDIO-01 — Playback Lifecycle & Ownership
 
-**Приоритет:** P0. **Статус:** не начато.
+**Приоритет:** P0. **Статус:** завершено 2026-12-22. Проверенный код: `ae2a0621cfc67052862f3dbcc4950ebb6c55f780`.
 
 - **Objective / Scope:** Определить состояния, переходы, завершение, manual/managed/one-shot playback; безопасное владение устройствами, буферами и источниками; порядок shutdown, модель потоков и контекста, проверку ошибок OpenAL. Не вводить отдельный публичный AudioVoice без необходимости.
-- **Current State:** Существующие IAudioSource и AudioManager не предоставляют общего состояния и естественного завершения; владение источниками ручное.
+- **Result:** AudioPlaybackState, ручное и управляемое воспроизведение (PlayOneShot/Update), защита используемых OpenAL-буферов, отслеживание ресурсов устройства, проверка контекста и AL/ALC ошибок, повторяемые этапы shutdown, Runtime update независимо от ECS.
 - **Dependencies:** Существующие Audio и Core.
 - **Integration Scenarios:** Runtime и Hosting lifecycle; ECS cleanup.
 - **Implementation Prerequisites:** Аудит контрактов и OpenAL; согласование совместимости API.
 - **Acceptance Criteria:** Повторные play/pause/stop/restart и естественное завершение предсказуемы; используемые буферы не освобождаются преждевременно; managed playback освобождается.
-- **Validation:** Целевые lifecycle/ownership tests, OpenAL smoke и проверка ошибок.
+- **Validation:** Разработчик подтвердил успешную Release-сборку решения, целевые регрессии Audio/Runtime/GameLoop/SpriteRender/TilemapRender и пять успешных последовательных запусков Audio Tests, включая OpenAL smoke. Код проверен статически; независимый запуск и количественные замеры производительности не проводились.
+- **Remaining limitations:** Общая блокировка OpenAL, опрос состояния источников, отсутствие бюджета голосов; очистка one-shot требует Update или shutdown. При двойной ошибке инициализации устройства и очистки повторная попытка извне не гарантируется; ошибки освобождения API bindings после teardown не повторяются. Выбор backend, streaming, mixer и virtualization остаются последующим этапам.
 - **Out of Scope:** Микшер, виртуализация, новые форматы.
 
 ### AUDIO-02 — Backend Composition & Capabilities

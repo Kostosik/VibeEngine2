@@ -15,7 +15,7 @@ public sealed class OpenALAudioDevice : IAudioDevice
     private readonly HashSet<OpenALAudioBuffer> _buffers = [];
     private readonly HashSet<OpenALAudioListener> _listeners = [];
     private bool _disposed;
-
+    private static readonly object ContextLock = new();
     public IAudioBuffer CreateBuffer(AudioData data)
     {
         ThrowIfDisposed();
@@ -28,51 +28,107 @@ public sealed class OpenALAudioDevice : IAudioDevice
 
     public OpenALAudioDevice()
     {
-        _al = AL.GetApi(
+        lock (ContextLock)
+        {
+            _al = AL.GetApi(
             soft: true);
 
-        _alc = ALContext.GetApi(
-            soft: true);
+            _alc = ALContext.GetApi(
+                soft: true);
 
-        try
-        {
-            unsafe
-            {
-                _device = _alc.OpenDevice(null);
-
-                if (_device == null)
-                {
-                    throw new InvalidOperationException(
-                        "Failed to open the default OpenAL audio device.");
-                }
-
-                _context = _alc.CreateContext(_device, null);
-
-                if (_context == null)
-                {
-                    throw new InvalidOperationException(
-                        "Failed to create the OpenAL audio context.");
-                }
-
-                if (!_alc.MakeContextCurrent(_context))
-                {
-                    throw new InvalidOperationException(
-                        "Failed to make the OpenAL audio context current.");
-                }
-            }
-        }
-        catch
-        {
             try
             {
-                Dispose();
+                unsafe
+                {
+                    _device = _alc.OpenDevice(null);
+
+                    if (_device == null)
+                    {
+                        throw new InvalidOperationException(
+                            "Failed to open the default OpenAL audio device.");
+                    }
+
+                    _context = _alc.CreateContext(_device, null);
+
+                    if (_context == null)
+                    {
+                        throw new InvalidOperationException(
+                            "Failed to create the OpenAL audio context.");
+                    }
+
+                    if (!_alc.MakeContextCurrent(_context))
+                    {
+                        throw new InvalidOperationException(
+                            "Failed to make the OpenAL audio context current.");
+                    }
+                }
             }
             catch
             {
-                // Сохраняем первоначальную ошибку инициализации.
-            }
+                try
+                {
+                    Dispose();
+                }
+                catch
+                {
+                    // Сохраняем первоначальную ошибку инициализации.
+                }
 
-            throw;
+                throw;
+            }
+        }
+    }
+
+    internal readonly ref struct OperationScope
+    {
+        private readonly OpenALAudioDevice _device;
+        private readonly string _operation;
+
+        public AL Api => _device._al;
+
+        internal OperationScope(
+            OpenALAudioDevice device,
+            string operation)
+        {
+            _device = device;
+            _operation = operation;
+
+            Monitor.Enter(ContextLock);
+
+            try
+            {
+                device.EnsureContextCurrent();
+
+                var previousError = device._al.GetError();
+
+                if ((int)previousError != 0)
+                {
+                    throw new InvalidOperationException(
+                        $"Pending OpenAL error before '{operation}': " +
+                        $"{previousError}.");
+                }
+            }
+            catch
+            {
+                Monitor.Exit(ContextLock);
+                throw;
+            }
+        }
+
+        public void CheckError()
+        {
+            var error = _device._al.GetError();
+
+            if ((int)error != 0)
+            {
+                throw new InvalidOperationException(
+                    $"OpenAL operation '{_operation}' failed: {error}.");
+            }
+        }
+
+        public void Dispose()
+        {
+            Monitor.Exit(ContextLock);
         }
     }
 
@@ -130,92 +186,95 @@ public sealed class OpenALAudioDevice : IAudioDevice
     }
     public void Dispose()
     {
-        if (_disposed)
+        lock (ContextLock)
         {
-            return;
-        }
-
-        EnsureOwnerThread();
-
-        var errors = new List<Exception>();
-
-        DisposeResources(_sources, errors);
-        DisposeResources(_listeners, errors);
-        DisposeResources(_buffers, errors);
-
-        _disposed = true;
-
-        unsafe
-        {
-            if (_context != null)
+            if (_disposed)
             {
-                try
+                return;
+            }
+
+            EnsureOwnerThread();
+
+            var errors = new List<Exception>();
+
+            DisposeResources(_sources, errors);
+            DisposeResources(_listeners, errors);
+            DisposeResources(_buffers, errors);
+
+            _disposed = true;
+
+            unsafe
+            {
+                if (_context != null)
                 {
-                    if (_alc.GetCurrentContext() == _context)
+                    try
                     {
-                        if (!_alc.MakeContextCurrent(null))
+                        if (_alc.GetCurrentContext() == _context)
+                        {
+                            if (!_alc.MakeContextCurrent(null))
+                            {
+                                throw new InvalidOperationException(
+                                    "Failed to deactivate the OpenAL context.");
+                            }
+                        }
+
+                        _alc.DestroyContext(_context);
+
+                        _context = null;
+                    }
+                    catch (Exception exception)
+                    {
+                        errors.Add(exception);
+                    }
+                }
+
+                if (_device != null)
+                {
+                    try
+                    {
+                        if (!_alc.CloseDevice(_device))
                         {
                             throw new InvalidOperationException(
-                                "Failed to deactivate the OpenAL context.");
+                                "Failed to close the OpenAL audio device.");
                         }
+
+                        _device = null;
                     }
-
-                    _alc.DestroyContext(_context);
-
-                    _context = null;
-                }
-                catch (Exception exception)
-                {
-                    errors.Add(exception);
-                }
-            }
-
-            if (_device != null)
-            {
-                try
-                {
-                    if (!_alc.CloseDevice(_device))
+                    catch (Exception exception)
                     {
-                        throw new InvalidOperationException(
-                            "Failed to close the OpenAL audio device.");
+                        errors.Add(exception);
                     }
-
-                    _device = null;
-                }
-                catch (Exception exception)
-                {
-                    errors.Add(exception);
                 }
             }
-        }
 
-        _sources.Clear();
-        _listeners.Clear();
-        _buffers.Clear();
+            _sources.Clear();
+            _listeners.Clear();
+            _buffers.Clear();
 
-        try
-        {
-            _alc.Dispose();
-        }
-        catch (Exception exception)
-        {
-            errors.Add(exception);
-        }
+            try
+            {
+                _alc.Dispose();
+            }
+            catch (Exception exception)
+            {
+                errors.Add(exception);
+            }
 
-        try
-        {
-            _al.Dispose();
-        }
-        catch (Exception exception)
-        {
-            errors.Add(exception);
-        }
+            try
+            {
+                _al.Dispose();
+            }
+            catch (Exception exception)
+            {
+                errors.Add(exception);
+            }
 
-        if (errors.Count > 0)
-        {
-            throw new AggregateException(
-                "One or more OpenAL resources failed to dispose.",
-                errors);
+            if (errors.Count > 0)
+            {
+                throw new AggregateException(
+                    "One or more OpenAL resources failed to dispose.",
+                    errors);
+            }
         }
     }
     internal void RegisterSource(OpenALAudioSource source)
@@ -285,31 +344,9 @@ public sealed class OpenALAudioDevice : IAudioDevice
         }
     }
 
-    internal AL BeginOperation(string operation)
+    internal OperationScope BeginOperation(string operation)
     {
-        EnsureContextCurrent();
-
-        var previousError = _al.GetError();
-
-        if ((int)previousError != 0)
-        {
-            throw new InvalidOperationException(
-                $"Pending OpenAL error before '{operation}': " +
-                $"{previousError}.");
-        }
-
-        return _al;
-    }
-
-    internal void EndOperation(string operation)
-    {
-        var error = _al.GetError();
-
-        if ((int)error != 0)
-        {
-            throw new InvalidOperationException(
-                $"OpenAL operation '{operation}' failed: {error}.");
-        }
+        return new OperationScope(this, operation);
     }
 
     internal void EnsureOwnerThread()

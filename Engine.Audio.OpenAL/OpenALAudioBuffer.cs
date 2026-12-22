@@ -22,24 +22,29 @@ public sealed class OpenALAudioBuffer : IAudioBuffer
     }
 
     public OpenALAudioBuffer(
-        OpenALAudioDevice device,
-        AudioData data)
+    OpenALAudioDevice device,
+    AudioData data)
     {
         ArgumentNullException.ThrowIfNull(device);
         ArgumentNullException.ThrowIfNull(data);
 
         _device = device;
         _device.ThrowIfDisposed();
+        _device.EnsureOwnerThread();
 
         var format = ConvertFormat(data.Format);
 
-        unsafe
+        _device.RegisterBuffer(this);
+
+        try
         {
-            var al = _device.BeginOperation("Create buffer");
+            using (var operation =
+                _device.BeginOperation("Create buffer"))
+            {
+                _handle = operation.Api.GenBuffer();
 
-            _handle = al.GenBuffer();
-
-            _device.EndOperation("Create buffer");
+                operation.CheckError();
+            }
 
             if (_handle == 0)
             {
@@ -47,52 +52,41 @@ public sealed class OpenALAudioBuffer : IAudioBuffer
                     "Failed to create OpenAL audio buffer.");
             }
 
-            try
+            unsafe
             {
                 var samples = data.Samples.Span;
 
                 fixed (byte* dataPtr = samples)
                 {
-                    var bufferAl =
+                    using var operation =
                         _device.BeginOperation("Upload buffer data");
 
-                    bufferAl.BufferData(
+                    operation.Api.BufferData(
                         _handle,
                         format,
                         dataPtr,
                         samples.Length,
                         data.SampleRate);
 
-                    _device.EndOperation("Upload buffer data");
+                    operation.CheckError();
                 }
-
-                _device.RegisterBuffer(this);
             }
-            catch (Exception initializationException)
+        }
+        catch (Exception initializationException)
+        {
+            try
             {
-                try
-                {
-                    var deleteAl = _device.BeginOperation("Delete buffer");
-
-                    deleteAl.DeleteBuffer(_handle);
-
-                    _device.EndOperation("Delete buffer");
-                }
-                catch (Exception cleanupException)
-                {
-                    throw new AggregateException(
-                        "Failed to initialize the OpenAL audio buffer " +
-                        "and clean up its resources.",
-                        initializationException,
-                        cleanupException);
-                }
-                finally
-                {
-                    _handle = 0;
-                }
-
-                throw;
+                Dispose();
             }
+            catch (Exception cleanupException)
+            {
+                throw new AggregateException(
+                    "Failed to initialize and dispose OpenAL buffer.",
+                    initializationException,
+                    cleanupException);
+            }
+
+            throw;
         }
     }
 
@@ -116,11 +110,12 @@ public sealed class OpenALAudioBuffer : IAudioBuffer
 
             if (_handle != 0)
             {
-                var al = _device.BeginOperation("Delete buffer");
+                using var operation =
+                    _device.BeginOperation("Delete buffer");
 
-                al.DeleteBuffer(_handle);
+                operation.Api.DeleteBuffer(_handle);
 
-                _device.EndOperation("Delete buffer");
+                operation.CheckError();
             }
         }
 

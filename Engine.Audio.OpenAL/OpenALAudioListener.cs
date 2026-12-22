@@ -29,7 +29,7 @@ public sealed class OpenALAudioListener : IAudioListener
             position.X,
             position.Y,
             position.Z);
-
+        using var operation = _device.EnterOperation();
         var al = _device.BeginOperation("Set listener position");
 
         al.SetListenerProperty(
@@ -49,7 +49,7 @@ public sealed class OpenALAudioListener : IAudioListener
             velocity.X,
             velocity.Y,
             velocity.Z);
-
+        using var operation = _device.EnterOperation();
         var al = _device.BeginOperation("Set listener velocity");
 
         al.SetListenerProperty(
@@ -66,17 +66,17 @@ public sealed class OpenALAudioListener : IAudioListener
         if (!float.IsFinite(gain) || gain < 0.0f)
         {
             throw new ArgumentOutOfRangeException(
-                nameof(gain),
-                "Gain must be finite and non-negative.");
+                nameof(gain));
         }
 
-        var al = _device.BeginOperation("Set listener gain");
+        using var operation =
+            _device.BeginOperation("Set listener gain");
 
-        al.SetListenerProperty(
+        operation.Api.SetListenerProperty(
             ListenerFloat.Gain,
             gain);
 
-        _device.EndOperation("Set listener gain");
+        operation.CheckError();
     }
 
     public void SetOrientation(
@@ -97,7 +97,7 @@ public sealed class OpenALAudioListener : IAudioListener
         up.Y,
         up.Z
         ];
-
+        using var operation = _device.EnterOperation();
         var al = _device.BeginOperation(
             "Set listener orientation");
 

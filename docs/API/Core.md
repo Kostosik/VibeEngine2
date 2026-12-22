@@ -499,7 +499,8 @@ float normalized = random.NextFloat();
 - \`NextInt(minInclusive, maxExclusive)\`;
 - \`NextBool()\`;
 - \`NextFloat()\`;
-- \`NextFloat(minInclusive, maxInclusive)\).
+- \`NextFloat(minInclusive, maxInclusive)\);
+- \`NextFixed32()\` и \`NextFixed64()\` — значения в [0, 1).
 
 При одинаковом seed и одинаковой последовательности вызовов генератор выдаёт одинаковую последовательность значений. Нулевой seed заменяется внутренним ненулевым начальным состоянием. Свойство State позволяет сохранить состояние, RestoreState(state) — восстановить его (ноль отклоняется). NextInt использует rejection sampling без modulo bias и может потреблять несколько значений генератора. Генератор не криптографический.
 

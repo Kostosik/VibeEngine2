@@ -173,22 +173,41 @@ public readonly struct FixedQuaternion :
             checked((int)quotient));
     }
 
+    /// <summary>
+    /// Rotates a vector using a normalized quaternion.
+    /// </summary>
     public FixedVector3 Transform(FixedVector3 vector)
     {
-        // Оптимизированное вращение:
-        // v' = v + w * t + cross(q.xyz, t)
+        var x = (Int128)X.RawValue;
+        var y = (Int128)Y.RawValue;
+        var z = (Int128)Z.RawValue;
+        var w = (Int128)W.RawValue;
+
+        var vx = (Int128)vector.X.RawValue;
+        var vy = (Int128)vector.Y.RawValue;
+        var vz = (Int128)vector.Z.RawValue;
+
+        var scale = (Int128)Fixed32.One.RawValue;
+        var scaleSquared = scale * scale;
+
         // t = 2 * cross(q.xyz, v)
-        //
-        // Quaternion должен быть нормализован.
+        var tx = 2 * (y * vz - z * vy);
+        var ty = 2 * (z * vx - x * vz);
+        var tz = 2 * (x * vy - y * vx);
 
-        var q = new FixedVector3(X, Y, Z);
+        // v' = v + w * t + cross(q.xyz, t)
+        return new FixedVector3(
+            Fixed32.FromDoubleScaledProduct(
+                vx * scaleSquared +
+                w * tx + y * tz - z * ty),
 
-        var two = Fixed32.FromInt(2);
-        var t = q.Cross(vector) * two;
+            Fixed32.FromDoubleScaledProduct(
+                vy * scaleSquared +
+                w * ty + z * tx - x * tz),
 
-        return vector +
-               t * W +
-               q.Cross(t);
+            Fixed32.FromDoubleScaledProduct(
+                vz * scaleSquared +
+                w * tz + x * ty - y * tx));
     }
 
     public static FixedQuaternion CreateFromAxisAngle(

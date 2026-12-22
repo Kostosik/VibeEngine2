@@ -105,7 +105,8 @@ public sealed class NetworkPeerProtocol
     }
 
     public NetworkProtocolRole Role => _options.Role;
-
+    public NetworkProtocolIdentity Identity =>
+    _options.Identity;
     public IReadOnlyCollection<NetworkPeer> Peers => _peers.Values;
 
     public event Action<NetworkPeer>? PeerAdmitted;
@@ -594,7 +595,11 @@ public sealed class NetworkPeerProtocol
         {
             return NetworkAdmissionReason.ApplicationVersionMismatch;
         }
-
+        if (identity.SimulationVersion !=
+    _options.Identity.SimulationVersion)
+        {
+            return NetworkAdmissionReason.SimulationVersionMismatch;
+        }
         return NetworkAdmissionReason.None;
     }
 

@@ -53,6 +53,23 @@ public readonly struct Fixed32 :
         return FromRaw(checked((int)quotient));
     }
 
+    internal static Fixed32 FromDoubleScaledProduct(
+    Int128 value)
+    {
+        const long scaleSquared = Scale * Scale;
+
+        var quotient = value / scaleSquared;
+        var remainder = value % scaleSquared;
+
+        if (Int128.Abs(remainder) * 2 >= scaleSquared)
+        {
+            quotient += value < 0 ? -1 : 1;
+        }
+
+        return FromRaw(
+            checked((int)quotient));
+    }
+
     internal static UInt128 GetNormalizationLength(
     Fixed32 x,
     Fixed32 y,

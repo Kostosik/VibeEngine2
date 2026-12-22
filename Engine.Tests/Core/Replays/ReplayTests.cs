@@ -11,6 +11,37 @@ namespace Engine.Tests.Replays;
 public sealed class ReplayTests
 {
     [Fact]
+    public void ReplaySerializer_LoadRejectsLegacyFormat()
+    {
+        var path = Path.GetTempFileName();
+
+        try
+        {
+            File.WriteAllText(
+                path,
+                """
+            {
+                "Version": 1,
+                "Frames": []
+            }
+            """);
+
+            var exception = Assert.Throws<InvalidDataException>(
+                () => ReplaySerializer.Load(
+                    path,
+                    new ReplayCommandRegistry()));
+
+            Assert.Contains(
+                "Unsupported replay version",
+                exception.Message);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void ReplaySerializer_LoadRejectsNullFrame()
     {
         var path = Path.Combine(
@@ -19,7 +50,13 @@ public sealed class ReplayTests
 
         File.WriteAllText(
             path,
-            "{\"Version\":1,\"Frames\":[null]}");
+            $$"""
+            {
+                "Version": 2,
+                "SimulationVersion": {{DeterministicSimulationVersion.Current}},
+                "Frames": [null]
+            }
+            """);
 
         try
         {
@@ -46,7 +83,13 @@ public sealed class ReplayTests
 
         File.WriteAllText(
             path,
-            "{\"Version\":1,\"Frames\":[{\"Commands\":null}]}");
+            $$"""
+            {
+                "Version": 2,
+                "SimulationVersion": {{DeterministicSimulationVersion.Current}},
+                "Frames": [{"Commands": null}]
+            }
+            """);
 
         try
         {
@@ -108,7 +151,13 @@ public sealed class ReplayTests
 
         File.WriteAllText(
             path,
-            "{\"Version\":1,\"Frames\":null}");
+            $$"""
+            {
+                "Version": 2,
+                "SimulationVersion": {{DeterministicSimulationVersion.Current}},
+                "Frames": null
+            }
+            """);
 
         try
         {
@@ -123,6 +172,73 @@ public sealed class ReplayTests
             {
                 File.Delete(path);
             }
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void ReplaySerializer_LoadRejectsIncompatibleSimulationVersion(
+    int version)
+    {
+        var path = Path.GetTempFileName();
+
+        try
+        {
+            File.WriteAllText(
+                path,
+                $$"""
+            {
+                "Version": 2,
+                "SimulationVersion": {{version}},
+                "Frames": []
+            }
+            """);
+
+            var exception = Assert.Throws<InvalidDataException>(
+                () => ReplaySerializer.Load(
+                    path,
+                    new ReplayCommandRegistry()));
+
+            Assert.Contains(
+                "Unsupported deterministic simulation version",
+                exception.Message);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void ReplaySerializer_LoadRejectsMissingSimulationVersion()
+    {
+        var path = Path.GetTempFileName();
+
+        try
+        {
+            File.WriteAllText(
+                path,
+                """
+            {
+                "Version": 2,
+                "Frames": []
+            }
+            """);
+
+            var exception = Assert.Throws<InvalidDataException>(
+                () => ReplaySerializer.Load(
+                    path,
+                    new ReplayCommandRegistry()));
+
+            Assert.Contains(
+                "Unsupported deterministic simulation version",
+                exception.Message);
+        }
+        finally
+        {
+            File.Delete(path);
         }
     }
 

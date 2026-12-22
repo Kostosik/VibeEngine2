@@ -144,28 +144,48 @@ internal sealed class ProtocolMessageSerializer :
         NetworkProtocolIdentity identity)
     {
         ValidateIdentity(identity);
+
         writer.WriteUInt32(identity.ProtocolVersion);
         writer.WriteGuid(identity.ApplicationId);
         writer.WriteUInt32(identity.ApplicationProtocolVersion);
+
+        if (identity.ProtocolVersion >= 2)
+        {
+            writer.WriteUInt32(identity.SimulationVersion);
+        }
     }
 
     private static NetworkProtocolIdentity ReadIdentity(
         ref SerializationReader reader)
     {
+        var protocolVersion = reader.ReadUInt32();
+        var applicationId = reader.ReadGuid();
+        var applicationProtocolVersion = reader.ReadUInt32();
+
+        var simulationVersion = protocolVersion >= 2
+            ? reader.ReadUInt32()
+            : 0u;
+
         var identity = new NetworkProtocolIdentity(
-            reader.ReadUInt32(),
-            reader.ReadGuid(),
-            reader.ReadUInt32());
+            protocolVersion,
+            applicationId,
+            applicationProtocolVersion,
+            simulationVersion);
 
         ValidateIdentity(identity);
+
         return identity;
     }
 
-    private static void ValidateIdentity(NetworkProtocolIdentity identity)
+    private static void ValidateIdentity(
+        NetworkProtocolIdentity identity)
     {
-        if (!identity.IsValid)
+        if (!identity.IsValid ||
+            (identity.ProtocolVersion < 2 &&
+             identity.SimulationVersion != 0))
         {
-            throw new InvalidDataException("Invalid protocol or application identity.");
+            throw new InvalidDataException(
+                "Invalid protocol or application identity.");
         }
     }
 

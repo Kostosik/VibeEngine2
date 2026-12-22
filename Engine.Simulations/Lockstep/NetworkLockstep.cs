@@ -58,7 +58,15 @@ public sealed class NetworkLockstep :
             throw new ArgumentOutOfRangeException(
                 nameof(localParticipant));
         }
-
+        if (session.Protocol is { } protocol &&
+    protocol.Identity.SimulationVersion !=
+        (uint)DeterministicSimulationVersion.Current)
+        {
+            throw new ArgumentException(
+                "NetworkLockstep requires the current " +
+                "deterministic simulation version.",
+                nameof(session));
+        }
         _coordinator =
             coordinator;
 
@@ -149,7 +157,12 @@ public sealed class NetworkLockstep :
                 "Connection must belong to the NetworkSession and be connected.",
                 nameof(connection));
         }
-
+        if (_session.Protocol is { } protocol &&
+    !protocol.TryGetClientId(connection, out _))
+        {
+            throw new InvalidOperationException(
+                "NetworkLockstep requires an admitted peer.");
+        }
         if (_connections.TryGetValue(
                 participant,
                 out _))

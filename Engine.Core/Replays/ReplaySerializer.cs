@@ -1,11 +1,12 @@
 ﻿using Engine.Core.Time;
 using System.Text.Json;
+using Engine.Core.Determinism;
 
 namespace Engine.Core.Replays;
 
 public static class ReplaySerializer
 {
-    private const int CurrentVersion = 1;
+    private const int CurrentVersion = 2;
 
     private static readonly JsonSerializerOptions JsonOptions =
         new()
@@ -27,7 +28,8 @@ public static class ReplaySerializer
             {
                 Version =
                     CurrentVersion,
-
+                SimulationVersion =
+                    DeterministicSimulationVersion.Current,
                 Frames =
                     replay.Frames
                         .Select(
@@ -89,7 +91,14 @@ public static class ReplaySerializer
             throw new InvalidDataException(
                 $"Unsupported replay version '{file.Version}'.");
         }
-
+        if (!DeterministicSimulationVersion.IsCompatible(
+        file.SimulationVersion))
+        {
+            throw new InvalidDataException(
+                $"Unsupported deterministic simulation version " +
+                $"'{file.SimulationVersion}'. " +
+                $"Expected '{DeterministicSimulationVersion.Current}'.");
+        }
         if (file.Frames is null)
         {
             throw new InvalidDataException(
@@ -129,6 +138,8 @@ public static class ReplaySerializer
     private sealed class ReplayFile
     {
         public int Version { get; set; }
+
+        public int SimulationVersion { get; set; }
 
         public List<ReplayFrameFile>? Frames { get; set; } = new();
     }

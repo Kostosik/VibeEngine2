@@ -142,6 +142,43 @@ public sealed class FixedQuaternionTests
     }
 
     [Fact]
+    public void Transform_HandlesIntermediateOverflow()
+    {
+        var rotation = new FixedQuaternion(
+            Fixed32.Zero,
+            Fixed32.Zero,
+            Fixed32.One,
+            Fixed32.Zero);
+
+        var vector = new FixedVector3(
+            Fixed32.FromInt(20000),
+            Fixed32.Zero,
+            Fixed32.Zero);
+
+        var result = rotation.Transform(vector);
+
+        Assert.Equal(
+            new FixedVector3(
+                Fixed32.FromInt(-20000),
+                Fixed32.Zero,
+                Fixed32.Zero),
+            result);
+    }
+
+    [Fact]
+    public void Transform_IdentityPreservesExtremeValues()
+    {
+        var vector = new FixedVector3(
+            Fixed32.MinValue,
+            Fixed32.MaxValue,
+            Fixed32.Epsilon);
+
+        Assert.Equal(
+            vector,
+            FixedQuaternion.Identity.Transform(vector));
+    }
+
+    [Fact]
     public void Inverse_RoundsToNearest()
     {
         var value = new FixedQuaternion(

@@ -10,6 +10,100 @@ public sealed class NetworkPeerProtocolTests
         new(1, new Guid("12345678-1234-5678-9abc-123456789abc"), 3);
 
     [Fact]
+    public void Server_AdmitsMatchingSimulationVersion()
+    {
+        var identity = Identity with
+        {
+            ProtocolVersion =
+                NetworkProtocolIdentity.CurrentProtocolVersion,
+            SimulationVersion = 2
+        };
+
+        var (protocol, sent, _) = Create(new(
+            NetworkProtocolRole.Server, identity));
+
+        var connection = Connect(
+            protocol,
+            1,
+            NetworkConnectionDirection.Inbound);
+
+        Receive(
+            protocol,
+            connection,
+            new ProtocolMessage.ClientHello(identity, default));
+
+        var accepted =
+            Assert.IsType<ProtocolMessage.AdmissionAccepted>(
+                Assert.Single(sent));
+
+        Assert.Equal(identity, accepted.Identity);
+
+        Receive(
+            protocol,
+            connection,
+            new ProtocolMessage.AdmissionAck(
+                accepted.ClientId));
+
+        Assert.True(
+            protocol.TryGetClientId(connection.Id, out _));
+    }
+
+    [Theory]
+    [InlineData(0u)]
+    [InlineData(1u)]
+    [InlineData(3u)]
+    public void Server_RejectsIncompatibleSimulationVersion(
+    uint remoteVersion)
+    {
+        var identity = Identity with
+        {
+            ProtocolVersion =
+                NetworkProtocolIdentity.CurrentProtocolVersion,
+            SimulationVersion = 2
+        };
+
+        var evaluations = 0;
+
+        var (protocol, sent, _) = Create(new(
+            NetworkProtocolRole.Server, identity)
+        {
+            AdmissionPolicy = _ =>
+            {
+                evaluations++;
+                return NetworkAdmissionResult.Accept();
+            }
+        });
+
+        var connection = Connect(
+            protocol,
+            1,
+            NetworkConnectionDirection.Inbound);
+
+        Receive(
+            protocol,
+            connection,
+            new ProtocolMessage.ClientHello(
+                identity with
+                {
+                    SimulationVersion = remoteVersion
+                },
+                default));
+
+        var rejected =
+            Assert.IsType<ProtocolMessage.AdmissionRejected>(
+                Assert.Single(sent));
+
+        Assert.Equal(
+            NetworkAdmissionReason.SimulationVersionMismatch,
+            rejected.Reason);
+
+        Assert.Equal(0, evaluations);
+
+        Assert.False(
+            protocol.TryGetClientId(connection.Id, out _));
+    }
+
+    [Fact]
     public void Server_AdmitsOnlyAfterMatchingAck_AndDoesNotReuseClientId()
     {
         var evaluations = 0;

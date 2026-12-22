@@ -10,5 +10,6 @@ public enum NetworkAdmissionReason : byte
     AdmissionDenied = 5,
     InvalidHandshake = 6,
     ProtocolViolation = 7,
-    InternalError = 8
+    InternalError = 8,
+    SimulationVersionMismatch = 9
 }

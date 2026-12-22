@@ -10,11 +10,146 @@ using Engine.Networking.Simulation;
 using Engine.Networking.Transport;
 using Engine.Simulations;
 using Engine.Simulations.Lockstep;
+using Engine.Networking.Protocol;
 
 namespace Engine.Tests.Simulations;
 
 public sealed class NetworkLockstepTests
 {
+    [Fact]
+    public void Constructor_RejectsProtocolWithoutSimulationVersion()
+    {
+        using var transport = new LoopbackTransport();
+
+        var identity = new NetworkProtocolIdentity(
+            NetworkProtocolIdentity.CurrentProtocolVersion,
+            Guid.NewGuid(),
+            1);
+
+        using var session = new NetworkSession(
+            transport,
+            new NetworkProtocolOptions(
+                NetworkProtocolRole.Server,
+                identity));
+
+        var simulation = CreateSimulation(
+            new NetworkLockstepState());
+
+        var coordinator = new LockstepCoordinator(
+            simulation,
+            2);
+
+        var registry = new ReplayCommandRegistry();
+
+        using var commandChannel =
+            new NetworkCommandChannel(session, registry);
+
+        using var hashChannel =
+            new NetworkStateHashChannel(session);
+
+        Assert.Throws<ArgumentException>(() =>
+            new NetworkLockstep(
+                coordinator,
+                session,
+                commandChannel,
+                hashChannel,
+                0));
+    }
+
+    [Fact]
+    public void AddConnection_RequiresProtocolAdmission()
+    {
+        var identity = new NetworkProtocolIdentity(
+            NetworkProtocolIdentity.CurrentProtocolVersion,
+            Guid.NewGuid(),
+            1,
+            (uint)DeterministicSimulationVersion.Current);
+
+        using var server = new NetworkSession(
+            new LoopbackTransport(),
+            new NetworkProtocolOptions(
+                NetworkProtocolRole.Server,
+                identity));
+
+        using var client = new NetworkSession(
+            new LoopbackTransport(),
+            new NetworkProtocolOptions(
+                NetworkProtocolRole.Client,
+                identity));
+
+        server.Start(
+            new NetworkListenEndpoint(
+                "lockstep-admission-server", 1930));
+
+        client.Start(
+            new NetworkListenEndpoint(
+                "lockstep-admission-client", 1931));
+
+        client.Connect(
+            new NetworkEndpoint(
+                "lockstep-admission-server", 1930));
+
+        server.Update();
+
+        var connection = Assert.Single(server.Connections);
+
+        var simulation = CreateSimulation(
+            new NetworkLockstepState());
+
+        simulation.Initialize();
+
+        try
+        {
+            var coordinator = new LockstepCoordinator(
+                simulation,
+                2);
+
+            var registry = new ReplayCommandRegistry();
+
+            using var commandChannel =
+                new NetworkCommandChannel(server, registry);
+
+            using var hashChannel =
+                new NetworkStateHashChannel(server);
+
+            using var lockstep = new NetworkLockstep(
+                coordinator,
+                server,
+                commandChannel,
+                hashChannel,
+                0);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                lockstep.AddConnection(1, connection.Id));
+
+            for (var i = 0; i < 10; i++)
+            {
+                client.Update();
+                server.Update();
+            }
+
+            Assert.True(
+                server.Protocol!.TryGetClientId(
+                    connection.Id,
+                    out _));
+
+            lockstep.AddConnection(1, connection.Id);
+
+            Assert.True(
+                lockstep.TryGetConnection(
+                    1,
+                    out var assignedConnection));
+
+            Assert.Equal(
+                connection.Id,
+                assignedConnection);
+        }
+        finally
+        {
+            simulation.Shutdown();
+        }
+    }
+
     [Fact]
     public void SubmitLocalAndReceiveRemote_ExecutesTickDeterministically()
     {

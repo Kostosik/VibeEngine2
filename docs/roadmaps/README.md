@@ -1,7 +1,7 @@
 # Roadmap развития VibeEngine2
 
 **Дата формирования:** 2026-11-27  
-**Дата актуализации документа:** 2026-12-21  
+**Дата актуализации документа:** 2026-12-22  
 **Ветка:** `master`  
 **Ревизия исторической выборочной проверки кода (2026-12-14):** `c8d2a611ae26fc48b3ad7d4421d143270943036d`  
 **Ревизия исходных архитектурных аудитов:** `703dd55c9e2430a5d52251bdc11795782759d528`  
@@ -66,6 +66,7 @@
 | [ROADMAP PHYSICS](PHYSICS.md) | Physics 2D/3D, пространственные запросы, тела, контакты и Tilemap Collision (PHYS-06) |
 | [ROADMAP WORLD](WORLD.md) | Пространственная организация мира, residency, streaming, persistence и интеграция пространственных кандидатов с Networking |
 | [ROADMAP WEB](WEB.md) | Browser Host, WebGL, платформенные Input/UI/Content/Audio и Browser Build/Publish |
+| [ROADMAP CONTENT](CONTENT.md) | Общий жизненный цикл ContentManager, конкурентная загрузка и владение ресурсами |
 | [ROADMAP AUDIO](AUDIO.md) | Общие Audio lifecycle, backend contracts, resources, mixer, spatial audio, streaming, effects и audio tools |
 | [ROADMAP SYSTEMS](SYSTEMS.md) | Общие UI lifecycle, Animation, Input composites, Tilemap/World bridge и межсистемная диагностика |
 | [ROADMAP NAVIGATION](NAVIGATION.md) | Grid/Graph, NavMesh 2D/3D, запросы, карты, агенты и интеграция навигации |
@@ -202,7 +203,7 @@
 **Статус:** выполняется по отдельному решению разработчика, несмотря на отложенный этап 0. Задачи 1.1 и 1.3 проверены; 1.2 реализована с одним дополнительным сценарием проверки; следующая задача — 1.4.  
 **Цель:** дать разработчику возможность создавать и изменять основные данные игры через Editor, сохранять проект и возвращаться к работе без ручного редактирования внутренних файлов.
 
-Функциональные критерии Workspace, Hierarchy, Inspector и Asset Browser остаются здесь; визуальное оформление и удобство принадлежат [ROADMAP_EDITOR_DESIGN](EDITOR_DESIGN.md). Общий Content workflow остаётся здесь, браузерная адаптация — в [ROADMAP_WEB, этап 3](WEB.md#этап-3-browser-content-и-ресурсы). CORE-07 согласуется с Content по identity/ownership без повторной реализации.
+Функциональные критерии Workspace, Hierarchy, Inspector и Asset Browser остаются здесь; визуальное оформление и удобство принадлежат [ROADMAP_EDITOR_DESIGN](EDITOR_DESIGN.md). Общий Content workflow остаётся здесь; надёжность жизненного цикла ContentManager принадлежит [ROADMAP CONTENT](CONTENT.md), браузерная адаптация — в [ROADMAP_WEB, этап 3](WEB.md#этап-3-browser-content-и-ресурсы). CORE-07 согласуется с Content по identity/ownership без повторной реализации.
 
 ### Задачи
 
@@ -509,6 +510,7 @@ Core владеет общими контрактами и оптимизаци�
 | SYSTEMS и WEB | Общий UI lifecycle принадлежит SYSTEMS, платформенная адаптация — WEB; сквозной UI workflow требует согласования обоих направлений |
 | NAVIGATION, CORE, WORLD, PHYSICS и SYSTEMS | Проверять пересечения каждого NAV-этапа; Navigation владеет навигационными данными и маршрутами, не дублирует Jobs, streaming и collision; внешние зависимости определяются по сценарию |
 | AUDIO и WEB | Общие Audio-контракты принадлежат AUDIO, Browser backend и hosting — WEB; согласовать lifecycle и capabilities без дублирования |
+| Content и AUDIO | CONTENT-01 блокирует завершение AUDIO-03 в Hosting; автономный Audio сохраняется |
 | Content и WEB | Общие контракты Content и платформенный Browser asset workflow согласуются без дублирования механизмов |
 | PHYSICS и общий 3D workflow | PHYS-07/08 развиваются самостоятельно; PHYS-09 согласуется с задачами 3.8–3.9 и решением о поздней стандартной 3D Runtime-интеграции |
 | Editor workflow и EDITOR_DESIGN | Функциональные критерии и визуальное развитие разделены; общие точки изменения согласуются |
@@ -564,7 +566,8 @@ Core владеет общими контрактами и оптимизаци�
 | [NET](NET.md) | NET-01–02 интегрированы | NET-03 (Server Composition); production security остаётся открытой |
 | [PHYSICS](PHYSICS.md) | PHYS-01–02 интегрированы и проверены | PHYS-03; последующие задачи требуют согласования |
 | [WORLD](WORLD.md) | WORLD-01 интегрирована | WORLD-02 не начата |
-| [AUDIO](AUDIO.md) | AUDIO-01 и AUDIO-02 завершены: lifecycle, ownership, managed playback, backend composition, capabilities, Null Audio и повторная инициализация; Release, регрессии и Desktop Runtime подтверждены разработчиком | AUDIO-03 — Audio Resources & Content Integration (не начато) |
+| [AUDIO](AUDIO.md) | AUDIO-01 и AUDIO-02 завершены: lifecycle, ownership, managed playback, backend composition, capabilities, Null Audio и повторная инициализация; Release, регрессии и Desktop Runtime подтверждены разработчиком | AUDIO-03 — в работе, этапы 01–08 реализованы; Hosting заблокирован CONTENT-01 |
+| [CONTENT](CONTENT.md) | Целевой статический аудит жизненного цикла выполнен | CONTENT-01 — не начато, блокирует интеграцию AUDIO-03 |
 | [WEB](WEB.md) | WEB-UI-01 и WEB-CONTENT-01 интегрированы; исследование растеризации TTF в WEB-UI-02 интегрировано | WebGL Font Manager отложен; полный UI/Content workflow и платформенное расширение остаются открытыми |
 | [SYSTEMS](SYSTEMS.md) | Границы ответственности согласованы в DOC-01; собственные задачи не начаты, если явно не отмечено иное | Общий UI lifecycle и другие задачи по согласованному порядку |
 | [NAVIGATION](NAVIGATION.md) | План NAV-01–10 согласован; реализация не начата | Отдельный аудит и согласование NAV-01 |

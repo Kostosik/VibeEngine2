@@ -1,6 +1,7 @@
 ﻿using Engine.Core.Math;
 using Engine.ECS;
 using Engine.ECS.Entities;
+using Engine.ECS.Components;
 using Engine.Physics.BroadPhase;
 using Engine.Physics.Collision;
 using Engine.Physics.Components;
@@ -19,6 +20,102 @@ public sealed class PhysicsQuery2D
 
         _spatialIndex = new PhysicsQuerySpatialIndex2D(world);
         _collisionDetector = new CollisionDetector2D();
+    }
+
+    public bool ShapeCast(
+        Collider2D collider,
+        WorldTransform2D start,
+        FixedVector2 displacement,
+        out PhysicsShapeCastHit2D hit,
+        uint layerMask = uint.MaxValue,
+        bool includeTriggers = false,
+        EntityId excludeEntity = default)
+    {
+        if (!PhysicsColliderProxy.TryCreate(excludeEntity, collider, start, out var moving))
+            throw new ArgumentException("Shape cast requires an enabled, non-degenerate source collider.", nameof(collider));
+
+        PhysicsShapeCast2D.ValidateSource(moving);
+
+        // Validate both the entity position and the complete swept geometry.
+        _ = start.Position + displacement;
+        var end = moving.Bounds.Translate(displacement);
+        var swept = new FixedBounds2(
+            new FixedVector2(Fixed32.Min(moving.Bounds.Min.X, end.Min.X), Fixed32.Min(moving.Bounds.Min.Y, end.Min.Y)),
+            new FixedVector2(Fixed32.Max(moving.Bounds.Max.X, end.Max.X), Fixed32.Max(moving.Bounds.Max.Y, end.Max.Y)));
+
+        var candidates = _spatialIndex.QueryBounds(swept);
+        hit = default;
+        var found = false;
+        PhysicsShapeCast2D.Contact best = default;
+        EntityId bestEntity = default;
+        var safeTime = ShapeCastMath2D.TimeScale;
+
+        foreach (var target in candidates)
+        {
+            if (!Eligible(target) || !PhysicsShapeCast2D.TryCast(moving, target, displacement, out var contact))
+                continue;
+
+            safeTime = System.Math.Min(safeTime, contact.Time.Lower);
+            if (!found || IsEarlier(contact, target.Entity, best, bestEntity))
+            {
+                found = true;
+                best = contact;
+                bestEntity = target.Entity;
+            }
+        }
+
+        if (!found)
+            return false;
+
+        const int TimeShift = 32; // Q48 time to Q16.16
+        var fraction = Fixed32.FromRaw((int)((best.Time.Upper + (1L << TimeShift) - 1) >> TimeShift));
+        var safeFraction = Fixed32.FromRaw((int)(safeTime >> TimeShift));
+        var translation = displacement * safeFraction;
+
+        // Fixed32 vector multiplication rounds each component. Verify the
+        // actual resulting path, not merely its theoretical scalar fraction.
+        if (!IsSafe(translation))
+        {
+            safeFraction = Fixed32.Max(Fixed32.Zero, safeFraction - Fixed32.Epsilon);
+            translation = displacement * safeFraction;
+            if (!IsSafe(translation))
+            {
+                safeFraction = Fixed32.Zero;
+                translation = FixedVector2.Zero;
+            }
+        }
+
+        hit = new PhysicsShapeCastHit2D(bestEntity, best.Normal, fraction, safeFraction, translation, best.StartedOverlapping);
+        return true;
+
+        bool Eligible(PhysicsColliderProxy target) =>
+            target.Entity != excludeEntity &&
+            MatchesQuery(target.Collider, layerMask, includeTriggers) &&
+            target.Bounds.Intersects(swept);
+
+        bool IsSafe(FixedVector2 motion)
+        {
+            if (motion == FixedVector2.Zero)
+                return true;
+            foreach (var target in candidates)
+            {
+                if (Eligible(target) && PhysicsShapeCast2D.TryCast(moving, target, motion, out _))
+                    return false;
+            }
+            return true;
+        }
+    }
+
+    private static bool IsEarlier(
+        PhysicsShapeCast2D.Contact candidate, EntityId entity,
+        PhysicsShapeCast2D.Contact best, EntityId bestEntity)
+    {
+        if (candidate.StartedOverlapping != best.StartedOverlapping)
+            return candidate.StartedOverlapping;
+        if (candidate.Time.Upper != best.Time.Upper)
+            return candidate.Time.Upper < best.Time.Upper;
+        return entity.Index < bestEntity.Index ||
+            (entity.Index == bestEntity.Index && entity.Generation < bestEntity.Generation);
     }
 
     public bool Raycast(

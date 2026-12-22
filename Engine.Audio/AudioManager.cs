@@ -8,7 +8,7 @@ public sealed class AudioManager :
     IAudioManager
 {
     private readonly IAudioDevice _device;
-    private readonly IAudioResourceManager _resources;
+    private readonly AudioResourceManager _resources;
     private readonly List<IAudioSource> _managedSources = [];
     private bool _disposed;
     private bool _shutdownStarted;
@@ -57,6 +57,58 @@ public sealed class AudioManager :
             path);
     }
 
+    public ValueTask<IAudioBuffer> LoadAsync(
+    AssetPath path,
+    CancellationToken cancellationToken = default)
+    {
+        EnsureNotDisposed();
+
+        return _resources.LoadAsync(
+            path,
+            cancellationToken);
+    }
+
+    public ValueTask PreloadAsync(
+        AssetPath path,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureNotDisposed();
+
+        return _resources.PreloadAsync(
+            path,
+            cancellationToken);
+    }
+
+    public bool IsLoaded(AssetPath path)
+    {
+        EnsureNotDisposed();
+
+        return _resources.IsLoaded(path);
+    }
+
+    public bool TryGet(
+        AssetPath path,
+        out IAudioBuffer buffer)
+    {
+        EnsureNotDisposed();
+
+        return _resources.TryGet(path, out buffer);
+    }
+
+    public bool Unload(AssetPath path)
+    {
+        EnsureNotDisposed();
+
+        return _resources.Unload(path);
+    }
+
+    public void UnloadAll()
+    {
+        EnsureNotDisposed();
+
+        _resources.UnloadAll();
+    }
+
     public IAudioSource CreateSource(
         IAudioBuffer buffer)
     {
@@ -72,7 +124,7 @@ public sealed class AudioManager :
     public void Update()
     {
         EnsureNotDisposed();
-
+        _resources.Update();
         List<Exception>? errors = null;
 
         for (var i = _managedSources.Count - 1; i >= 0; i--)

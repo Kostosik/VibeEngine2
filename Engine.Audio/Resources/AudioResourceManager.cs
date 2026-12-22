@@ -11,9 +11,8 @@ public sealed class AudioResourceManager
     private readonly IAudioDataProvider _dataProvider;
     private readonly IAudioDevice _audio;
 
-    private readonly Dictionary<AssetPath, IAudioBuffer> _loaded =
-        new();
-
+    private readonly Dictionary<AssetPath, IAudioBuffer> _loaded = new();
+    private readonly Dictionary<AssetPath, PendingAudioLoad> _pending = new();
     private bool _disposed;
 
     public AudioResourceManager(
@@ -46,9 +45,63 @@ public sealed class AudioResourceManager
         if (_loaded.TryGetValue(path, out var existing))
             return existing;
 
-        var data = _dataProvider.Load(path);
+        _pending.TryGetValue(path, out var pending);
 
-        return LoadPrepared(path, data);
+        AudioData data;
+
+        if (pending is not null &&
+            pending.Preparation.IsCompletedSuccessfully)
+        {
+            data = pending.Preparation
+                .GetAwaiter()
+                .GetResult();
+        }
+        else
+        {
+            data = _dataProvider.Load(path);
+        }
+
+        var buffer = LoadPrepared(path, data);
+
+        if (pending is not null)
+        {
+            _pending.Remove(path);
+
+            pending.Completion.TrySetResult(buffer);
+
+            pending.CancelPreparationAndRelease();
+        }
+
+        return buffer;
+    }
+
+    public ValueTask<IAudioBuffer> LoadAsync(
+    AssetPath path,
+    CancellationToken cancellationToken = default)
+    {
+        EnsureNotDisposed();
+        EnsurePathValid(path);
+
+        _audio.ValidateExecutionContext();
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (_loaded.TryGetValue(path, out var existing))
+        {
+            return ValueTask.FromResult(existing);
+        }
+
+        var pending = GetOrStartLoad(path);
+
+        return pending.WaitAsync(cancellationToken);
+    }
+
+    public async ValueTask PreloadAsync(
+        AssetPath path,
+        CancellationToken cancellationToken = default)
+    {
+        await LoadAsync(path, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     public async ValueTask<AudioData> PrepareAsync(
@@ -114,6 +167,9 @@ public sealed class AudioResourceManager
     public bool IsLoaded(AssetPath path)
     {
         EnsureNotDisposed();
+        EnsurePathValid(path);
+
+        _audio.ValidateExecutionContext();
 
         return _loaded.ContainsKey(path);
     }
@@ -123,7 +179,10 @@ public sealed class AudioResourceManager
         out IAudioBuffer buffer)
     {
         EnsureNotDisposed();
+        EnsurePathValid(path);
+
         _audio.ValidateExecutionContext();
+
         return _loaded.TryGetValue(
             path,
             out buffer!);
@@ -132,6 +191,7 @@ public sealed class AudioResourceManager
     public bool Unload(AssetPath path)
     {
         EnsureNotDisposed();
+        EnsurePathValid(path);
         _audio.ValidateExecutionContext();
         if (!_loaded.TryGetValue(
                 path,
@@ -158,13 +218,134 @@ public sealed class AudioResourceManager
     public void Dispose()
     {
         if (_disposed)
-        {
             return;
-        }
+
         _audio.ValidateExecutionContext();
+
+        CancelPendingLoads();
+
         DisposeLoadedBuffers();
 
         _disposed = true;
+    }
+
+    private PendingAudioLoad GetOrStartLoad(
+    AssetPath path)
+    {
+        if (_pending.TryGetValue(path, out var existing))
+        {
+            if (existing.HasWaiters)
+            {
+                return existing;
+            }
+
+            _pending.Remove(path);
+
+            existing.CancelAndRelease();
+        }
+
+        var pending = new PendingAudioLoad(
+            cancellationToken =>
+                PrepareAsync(
+                    path,
+                    cancellationToken).AsTask());
+
+        _pending.Add(path, pending);
+
+        return pending;
+    }
+
+    internal void Update()
+    {
+        EnsureNotDisposed();
+
+        _audio.ValidateExecutionContext();
+
+        if (_pending.Count == 0)
+            return;
+
+        List<AssetPath>? readyPaths = null;
+
+        foreach (var entry in _pending)
+        {
+            var pending = entry.Value;
+
+            if (!pending.HasWaiters ||
+                pending.Preparation.IsCompleted)
+            {
+                (readyPaths ??= []).Add(entry.Key);
+            }
+        }
+
+        if (readyPaths is null)
+            return;
+
+        foreach (var path in readyPaths)
+        {
+            var pending = _pending[path];
+
+            _pending.Remove(path);
+
+            if (!pending.HasWaiters)
+            {
+                pending.CancelAndRelease();
+
+                continue;
+            }
+
+            CompleteLoad(path, pending);
+        }
+    }
+
+    private void CompleteLoad(
+        AssetPath path,
+        PendingAudioLoad pending)
+    {
+        try
+        {
+            pending.CancellationToken
+                .ThrowIfCancellationRequested();
+
+            var data = pending.Preparation
+                .GetAwaiter()
+                .GetResult();
+
+            var buffer = LoadPrepared(path, data);
+
+            pending.Completion.TrySetResult(buffer);
+        }
+        catch (OperationCanceledException exception)
+        {
+            pending.Completion.TrySetCanceled(
+                exception.CancellationToken);
+        }
+        catch (Exception exception)
+        {
+            pending.Completion.TrySetException(exception);
+        }
+        finally
+        {
+            // Наблюдаем ошибку подготовки, даже если
+            // операция была отменена до получения результата.
+            _ = pending.Preparation.Exception;
+
+            pending.Dispose();
+        }
+    }
+
+    private void CancelPendingLoads()
+    {
+        if (_pending.Count == 0)
+            return;
+
+        var pendingLoads = _pending.Values.ToArray();
+
+        _pending.Clear();
+
+        foreach (var pending in pendingLoads)
+        {
+            pending.CancelAndRelease();
+        }
     }
 
     private void DisposeLoadedBuffers()

@@ -6,6 +6,13 @@ namespace Engine.Audio.Resources;
 public interface IAudioResourceManager : IDisposable
 {
     IAudioBuffer Load(AssetPath path);
+    ValueTask<IAudioBuffer> LoadAsync(
+    AssetPath path,
+    CancellationToken cancellationToken = default);
+
+    ValueTask PreloadAsync(
+        AssetPath path,
+        CancellationToken cancellationToken = default);
     ValueTask<AudioData> PrepareAsync(
     AssetPath path,
     CancellationToken cancellationToken = default);

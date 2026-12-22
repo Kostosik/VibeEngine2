@@ -1,0 +1,320 @@
+﻿using Engine.Audio;
+using Engine.Audio.Data;
+using Engine.Audio.Loading;
+using Engine.Audio.Null;
+using Engine.Core.Assets;
+using System.Diagnostics;
+
+namespace Engine.Tests.Audio;
+
+public sealed class AudioAsyncLoadingTests
+{
+    private static readonly AssetPath s_path =
+        new("test.wav");
+
+    [Fact]
+    public void LoadAsync_CreatesBufferDuringUpdate()
+    {
+        var provider = new TestDataProvider();
+
+        using var audio = new AudioManager(
+            provider, new NullAudioDevice());
+
+        var request = audio.LoadAsync(s_path).AsTask();
+
+        Assert.False(request.IsCompleted);
+
+        provider.Complete();
+
+        Assert.False(request.IsCompleted);
+
+        UpdateUntilCompleted(audio, request);
+
+        Assert.True(request.IsCompletedSuccessfully);
+
+        var buffer = GetResult(request);
+
+        Assert.Same(buffer, audio.Load(s_path));
+        Assert.Equal(1, provider.AsyncLoadCount);
+        Assert.Equal(0, provider.SyncLoadCount);
+    }
+
+    [Fact]
+    public void LoadAsync_DeduplicatesRequests()
+    {
+        var provider = new TestDataProvider();
+
+        using var audio = new AudioManager(
+            provider, new NullAudioDevice());
+
+        var first = audio.LoadAsync(s_path).AsTask();
+        var second = audio.LoadAsync(s_path).AsTask();
+        var preload = audio.PreloadAsync(s_path).AsTask();
+
+        Assert.Equal(1, provider.AsyncLoadCount);
+
+        provider.Complete();
+        UpdateUntilCompleted(audio, first);
+        audio.Update();
+
+        var buffer = GetResult(first);
+
+        Assert.Same(buffer, GetResult(second));
+
+        preload.WaitAsync(TimeSpan.FromSeconds(5))
+            .GetAwaiter()
+            .GetResult();
+
+        Assert.Same(buffer, audio.Load(s_path));
+        Assert.Equal(0, provider.SyncLoadCount);
+    }
+
+    [Fact]
+    public void LoadAsync_CancelsOnlyRequestedWaiter()
+    {
+        var provider = new TestDataProvider();
+
+        using var audio = new AudioManager(
+            provider, new NullAudioDevice());
+
+        using var cancellation =
+            new CancellationTokenSource();
+
+        var first = audio.LoadAsync(
+            s_path, cancellation.Token).AsTask();
+
+        var second = audio.LoadAsync(s_path).AsTask();
+
+        cancellation.Cancel();
+
+        AssertCancelled(first);
+
+        audio.Update();
+
+        Assert.False(
+            provider.LastToken.IsCancellationRequested);
+
+        provider.Complete();
+        UpdateUntilCompleted(audio, second);
+        audio.Update();
+
+        Assert.Same(
+            GetResult(second),
+            audio.Load(s_path));
+
+        Assert.Equal(1, provider.AsyncLoadCount);
+    }
+
+    [Fact]
+    public void LoadAsync_CancelsAbandonedPreparation()
+    {
+        var provider = new TestDataProvider();
+
+        using var audio = new AudioManager(
+            provider, new NullAudioDevice());
+
+        using var cancellation =
+            new CancellationTokenSource();
+
+        var request = audio.LoadAsync(
+            s_path, cancellation.Token).AsTask();
+
+        cancellation.Cancel();
+
+        AssertCancelled(request);
+
+        audio.Update();
+
+        Assert.True(
+            provider.LastToken.IsCancellationRequested);
+
+        provider.Complete();
+
+        audio.Update();
+
+        audio.Load(s_path);
+
+        Assert.Equal(1, provider.SyncLoadCount);
+    }
+
+    [Fact]
+    public void LoadAsync_CanRetryAfterFailure()
+    {
+        var provider = new TestDataProvider();
+
+        using var audio = new AudioManager(
+            provider, new NullAudioDevice());
+
+        var first = audio.LoadAsync(s_path).AsTask();
+
+        provider.Fail(
+            new InvalidDataException("Invalid audio data."));
+        UpdateUntilCompleted(audio, first);
+        audio.Update();
+
+        Assert.Throws<InvalidDataException>(
+            () => GetResult(first));
+
+        var second = audio.LoadAsync(s_path).AsTask();
+
+        Assert.Equal(2, provider.AsyncLoadCount);
+
+        provider.Complete();
+        UpdateUntilCompleted(audio, second);
+        audio.Update();
+
+        Assert.Same(
+            GetResult(second),
+            audio.Load(s_path));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Load_SharesBufferWithPendingAsyncRequest(
+     bool preparationCompleted)
+    {
+        var provider = new TestDataProvider();
+
+        using var audio = new AudioManager(
+            provider, new NullAudioDevice());
+
+        var request = audio.LoadAsync(s_path).AsTask();
+
+        if (preparationCompleted)
+        {
+            provider.Complete();
+
+            UpdateUntilCompleted(audio, request);
+        }
+
+        var buffer = audio.Load(s_path);
+
+        Assert.Same(buffer, GetResult(request));
+
+        Assert.Equal(1, provider.AsyncLoadCount);
+
+        Assert.Equal(
+            preparationCompleted ? 0 : 1,
+            provider.SyncLoadCount);
+
+        if (!preparationCompleted)
+        {
+            provider.Complete();
+        }
+
+        audio.Update();
+
+        Assert.Same(buffer, audio.Load(s_path));
+    }
+
+    [Fact]
+    public void Dispose_CancelsPendingRequests()
+    {
+        var provider = new TestDataProvider();
+
+        using var audio = new AudioManager(
+            provider, new NullAudioDevice());
+
+        var request = audio.LoadAsync(s_path).AsTask();
+
+        audio.Dispose();
+
+        AssertCancelled(request);
+
+        Assert.True(
+            provider.LastToken.IsCancellationRequested);
+
+        provider.Complete();
+    }
+    private static void UpdateUntilCompleted(
+    AudioManager audio,
+    Task task)
+    {
+        var stopwatch = Stopwatch.StartNew();
+
+        while (!task.IsCompleted)
+        {
+            if (stopwatch.Elapsed >= TimeSpan.FromSeconds(5))
+            {
+                throw new TimeoutException(
+                    "Audio loading did not complete during updates.");
+            }
+
+            audio.Update();
+
+            Thread.Sleep(1);
+        }
+    }
+    private static IAudioBuffer GetResult(
+        Task<IAudioBuffer> task)
+    {
+        return task
+            .WaitAsync(TimeSpan.FromSeconds(5))
+            .GetAwaiter()
+            .GetResult();
+    }
+
+    private static void AssertCancelled(
+        Task<IAudioBuffer> task)
+    {
+        Assert.ThrowsAny<OperationCanceledException>(
+            () => GetResult(task));
+    }
+
+    private sealed class TestDataProvider
+        : IAudioDataProvider
+    {
+        private TaskCompletionSource<AudioData>? _pending;
+
+        public int SyncLoadCount { get; private set; }
+
+        public int AsyncLoadCount { get; private set; }
+
+        public CancellationToken LastToken
+        {
+            get;
+            private set;
+        }
+
+        public AudioData Load(AssetPath path)
+        {
+            SyncLoadCount++;
+
+            return CreateData();
+        }
+
+        public ValueTask<AudioData> LoadAsync(
+            AssetPath path,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            AsyncLoadCount++;
+
+            LastToken = cancellationToken;
+
+            _pending = new TaskCompletionSource<AudioData>();
+
+            return new ValueTask<AudioData>(_pending.Task);
+        }
+
+        public void Complete()
+        {
+            _pending!.SetResult(CreateData());
+        }
+
+        public void Fail(Exception exception)
+        {
+            _pending!.SetException(exception);
+        }
+
+        private static AudioData CreateData()
+        {
+            return new AudioData(
+                8000,
+                AudioFormat.Mono8,
+                new byte[8000]);
+        }
+    }
+}

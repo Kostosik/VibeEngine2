@@ -9,6 +9,62 @@ public interface IAudioManager : IDisposable
     /// </summary>
     AudioCapabilities Capabilities => AudioCapabilities.None;
     IAudioBuffer Load(AssetPath path);
+    ValueTask<IAudioBuffer> LoadAsync(
+    AssetPath path,
+    CancellationToken cancellationToken = default)
+    {
+        throw new NotSupportedException(
+            "Asynchronous audio loading is not supported.");
+    }
+
+    async ValueTask PreloadAsync(
+        AssetPath path,
+        CancellationToken cancellationToken = default)
+    {
+        await LoadAsync(path, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Determines whether the audio buffer is loaded.
+    /// Pending loads are not considered loaded.
+    /// </summary>
+    bool IsLoaded(AssetPath path)
+    {
+        throw new NotSupportedException(
+            "Audio resource queries are not supported.");
+    }
+
+    /// <summary>
+    /// Gets an existing audio buffer without loading it.
+    /// The returned buffer is owned by the manager.
+    /// </summary>
+    bool TryGet(
+        AssetPath path,
+        out IAudioBuffer buffer)
+    {
+        throw new NotSupportedException(
+            "Audio resource queries are not supported.");
+    }
+
+    /// <summary>
+    /// Unloads an audio resource.
+    /// Buffers referenced by audio sources cannot be unloaded.
+    /// </summary>
+    bool Unload(AssetPath path)
+    {
+        throw new NotSupportedException(
+            "Audio resource unloading is not supported.");
+    }
+
+    /// <summary>
+    /// Unloads audio resources owned by the manager.
+    /// </summary>
+    void UnloadAll()
+    {
+        throw new NotSupportedException(
+            "Audio resource unloading is not supported.");
+    }
 
     IAudioSource CreateSource(IAudioBuffer buffer);
 

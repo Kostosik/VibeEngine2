@@ -35,7 +35,6 @@
 | \`Engine.Core.Commands\` | Команды, очередь и диспетчеризация |
 | \`Engine.Core.Events\` | События и подписки |
 | \`Engine.Core.Assets\` | Пути к файлам ресурсов и источники данных |
-| \`Engine.Core.Resources\` | Универсальный менеджер загружаемых ресурсов |
 | \`Engine.Core.Determinism\` | Детерминированный генератор и хеширование состояния |
 | \`Engine.Core.Replays\` | Запись, сохранение и воспроизведение последовательностей команд |
 | \`Engine.Core.Diagnostics\` | Диагностические сообщения, приёмники и метрики |
@@ -410,7 +409,7 @@ eventBus.DispatchPending();
 
 ---
 
-## 7. Пути к ассетам и базовые ресурсы
+## 7. Пути к ассетам и источники данных
 
 ### 7.1. AssetPath
 
@@ -421,7 +420,7 @@ var path = new AssetPath("textures/player.png");
 string normalized = path.Value;
 ~~~
 
-Конструктор заменяет обратные косые черты на прямые и удаляет начальные и конечные разделители. Проверка выхода за корневой каталог выполняется источником файловых данных, а не самим \`AssetPath\`.
+Конструктор нормализует разделители в /, удаляет повторные и конечные разделители и сегменты точки. Абсолютные пути, сегменты родительского каталога, двоеточия, управляющие символы, пустые и состоящие только из пробелов имена сегментов запрещены. Регистр и Unicode сохраняются; равенство и хеширование основаны на канонической строке с ordinal-сравнением. Канонический вход не требует новой строки. \`default(AssetPath)\` невалиден: \`IsValid\` возвращает false, Value может быть null, ToString возвращает пустую строку. Проверка существования файла и платформенных ограничений имён не входит в этот контракт.
 
 ### 7.2. Источники данных
 
@@ -429,7 +428,7 @@ string normalized = path.Value;
 - \`IAsyncAssetSource.LoadAsync(AssetPath, CancellationToken)\` — асинхронный контракт чтения.
 - \`FileAssetSource\` реализует оба интерфейса и читает файлы из заданного корневого каталога.
 
-Файловый источник проверяет, что разрешённый путь не выходит за корневой каталог и не проходит через символические ссылки или другие reparse points. Это ограничение относится к реализации \`FileAssetSource\`; для других реализаций источника необходимо отдельно определить их модель безопасности.
+Оба метода FileAssetSource используют общий механизм разрешения пути, проверяют IsValid, границы корня и reparse points корня и компонентов внутри него. Отсутствующие файлы и каталоги при разрешении пути приводят к FileNotFoundException; ошибки доступа не скрываются проверкой File.Exists. LoadAsync проверяет отмену до валидации пути и между проверками компонентов, передаёт токен чтению; проверки метаданных остаются синхронными. Защита не является файловой песочницей: предки корня не проверяются, возможны изменения файловой системы между проверкой и чтением. Другие источники определяют собственную модель безопасности.
 
 ~~~csharp
 var source = new FileAssetSource("Assets");
@@ -446,36 +445,9 @@ ReadOnlyMemory<byte> data = await source.LoadAsync(
     cancellationToken);
 ~~~
 
-### 7.3. ResourceManager
+### 7.3. Границы ответственности
 
-\`IResourceLoader<TResource>\` преобразует данные источника в ресурс. \`ResourceManager<TResource>\` объединяет источник, загрузчик и простой кэш по \`AssetPath\`.
-
-Доступные операции:
-
-- \`Load(path)\` — получить ресурс из кэша или загрузить и закэшировать его;
-- \`TryGet(path, out resource)\` — проверить кэш;
-- \`IsLoaded(path)\` — проверить наличие записи;
-- \`Unload(path)\` — удалить один ресурс;
-- \`UnloadAll()\` — освободить все загруженные ресурсы.
-
-При выгрузке менеджер вызывает \`Dispose()\` у ресурса, если тот реализует \`IDisposable\`.
-
-Пример текстового загрузчика:
-
-~~~csharp
-var textResources = new ResourceManager<string>(
-    source,
-    new TextResourceLoader());
-
-string json = textResources.Load(
-    new AssetPath("configs/game.json"));
-
-textResources.UnloadAll();
-~~~
-
-\`ResourceManager<TResource>\` не реализует \`IDisposable\`; выгрузку нужно выполнять явно. Он использует синхронный \`IAssetSource\` и сам по себе не предоставляет асинхронную загрузку через \`IAsyncAssetSource\`.
-
-**Важно:** эти типы являются низкоуровневой основой работы с байтами и простым кэшированием. Более высокий Content Pipeline, типизированные дескрипторы, каталоги, загрузчики контента и hot reload относятся к отдельному проекту \`Engine.Content\`.
+Core предоставляет идентичность ассетов и чтение байтов. Типизированная загрузка, каталог, кэш, зависимости и владение загруженными объектами относятся к [Content API](Content.md). Устаревшие ResourceManager<TResource>, IResourceLoader<TResource> и TextResourceLoader удалены в CORE-07; внешним потребителям необходимо перейти на Content или прямое чтение байтов. Специализированные менеджеры Graphics, Graphics3D и Audio не изменены.
 
 ---
 
@@ -713,8 +685,8 @@ DiagnosticCollector и MetricCollector требуют внешней синхр�
 2. \`SystemScheduler\` не освобождает зарегистрированные системы автоматически.
 3. \`CommandHandlerSubscription\` и \`EventSubscription\` нужно освобождать, когда обработчик или подписчик больше не должен получать вызовы.
 4. \`ReplayRecorder\` следует освобождать, чтобы он снял подписку с \`CommandDispatcher\`.
-5. \`ResourceManager<TResource>\` освобождает ресурсы при \`Unload\` и \`UnloadAll\`, если они реализуют \`IDisposable\`. Владелец должен вызвать выгрузку явно.
-6. \`EventBus\`, \`CommandQueue\`, \`CommandDispatcher\`, \`SystemScheduler\` и \`ResourceManager<TResource>\` используют изменяемые коллекции и не предоставляют встроенной синхронизации потоков. Не следует обращаться к одному экземпляру конкурентно без внешней синхронизации.
+5. Core не управляет жизненным циклом типизированных ресурсов; правила владения описаны в [Content API](Content.md).
+6. \`EventBus\`, \`CommandQueue\`, \`CommandDispatcher\`, \`SystemScheduler\` используют изменяемые коллекции и не предоставляют встроенной синхронизации потоков. Не следует обращаться к одному экземпляру конкурентно без внешней синхронизации.
 
 Engine.Core предоставляет фундаментальные механизмы. Более специализированные сценарии — полноценный Content Pipeline, ECS-мир, Runtime, физика, графика, ввод, аудио и UI — документируются в соответствующих разделах справочника API.
 
@@ -730,7 +702,7 @@ Engine.Core предоставляет фундаментальные механ
 - **Simulation contract:** \`ISimulation\`.
 - **Commands:** \`ICommand\`, \`ICommandHandler<TCommand>\`, \`CommandQueue\`, \`CommandDispatcher\`, \`CommandHandlerSubscription\`.
 - **Events:** \`IEvent\`, \`EventBus\`, \`EventSubscription\`.
-- **Assets and resources:** \`AssetPath\`, \`IAssetSource\`, \`IAsyncAssetSource\`, \`FileAssetSource\`, \`IResourceLoader<TResource>\`, \`ResourceManager<TResource>\`, \`TextResourceLoader\`.
+- **Assets and resources:** \`AssetPath\`, \`IAssetSource\`, \`IAsyncAssetSource\`, \`FileAssetSource\`.
 - **Determinism:** \`DeterministicRandom\`, \`IDeterministicState\`, \`DeterministicStateHasher\`, \`DeterministicStateHash\`, \`DeterministicSimulationVersion\`.
 - **Replay:** \`Replay\`, \`ReplayFrame\`, \`ReplayCommandData\`, \`ReplayCommandRegistry\`, \`ReplayRecorder\`, \`ReplayPlayer\`, \`ReplaySerializer\`.
 - **Diagnostics:** \`Diagnostic\`, \`DiagnosticLevel\`, \`IDiagnosticSink\`, `NullDiagnosticSink`, \`DiagnosticReporter\`, \`DiagnosticCollector\`, \`DiagnosticLogger\`, \`CompositeDiagnosticSink\`, \`FatalError\`, \`FatalEngineException\`, \`Metric\`, \`MetricType\`, \`MetricCollector\`, \`PerformanceTimer\`.

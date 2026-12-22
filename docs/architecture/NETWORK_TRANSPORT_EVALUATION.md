@@ -1,9 +1,12 @@
 # Оценка транспортной основы VibeEngine2
 
-**Дата:** 2026-12-17  
-**Статус:** WebSocket и WebTransport приняты к проектированию для Browser → Dedicated Server. Server-side WebTransport feasibility требует отдельного прототипа; общий native UDP/security stack не выбран.  
+**Дата исследования:** 2026-12-17  
+**Дата актуализации документа:** 2026-12-22  
+**Статус исследования на 2026-12-17:** WebSocket и WebTransport приняты к проектированию для Browser → Dedicated Server. Server-side WebTransport feasibility требует отдельного прототипа; общий native UDP/security stack не выбран.  
 **Область:** этап 1.1 ROADMAP NET.  
 **Связанные документы:** [Сетевая архитектура](NETWORKING.md), [ROADMAP NET](../roadmaps/NET.md).
+
+Этот документ сохраняет исходное сравнение транспортов, контекст решений и требования к прототипам на дату исследования. Описания состояния реализации и незакрытых проверок ниже относятся к тому снимку, а не к актуальной master. Актуальные контракты и архитектурные решения ведутся в [Networking API](../API/Networking.md) и [сетевой архитектуре](NETWORKING.md), статусы задач и результаты проверок — в [ROADMAP NET](../roadmaps/NET.md) и [ROADMAP WEB](../roadmaps/WEB.md). Внешние источники и исходный код при данной документационной актуализации повторно не проверялись.
 
 ## 1. Вывод
 
@@ -21,7 +24,7 @@
 - отдельно оценить security adapter и Steam-specific transport;
 - не считать результат прототипа production-готовым решением.
 
-## 2. Текущая точка интеграции VibeEngine2
+## 2. Точка интеграции VibeEngine2 на дату исследования
 
 Проверены:
 - Engine.Networking/Engine.Networking.csproj;
@@ -336,7 +339,7 @@ WebTransport — отдельный browser backend поверх HTTP/3 / QUIC.
 
 ## 9. WebSocket baseline implementation status
 
-**Дата:** 2026-12-17.
+**Дата исходной записи:** 2026-12-17. Ниже сохранён статус до выполнения последующих проверок.
 
 WebSocket is now implemented as the first browser transport baseline:
 
@@ -347,6 +350,14 @@ WebSocket is now implemented as the first browser transport baseline:
 - Per-connection queues and a maximum message size are configurable. Outbound queue saturation returns `false`; inbound backpressure is applied by pausing socket reads rather than dropping reliable packets.
 - The transport uses the existing `NetworkSession` connection lifecycle and polling boundary. No protocol admission, Game Session, authentication, replication or game-specific logic is included.
 
-A Kestrel integration test has been added for a real local WebSocket handshake and bidirectional packet exchange. Build/test execution and a browser WebAssembly smoke test remain verification gates; this implementation status must not be interpreted as production readiness. Origin allow-listing is not authentication, and WSS does not replace application-level client identity/admission.
+A Kestrel integration test has been added for a real local WebSocket handshake and bidirectional packet exchange. At the time of this initial implementation record, build/test execution and a browser WebAssembly smoke test remained verification gates; this implementation status must not be interpreted as production readiness. Origin allow-listing is not authentication, and WSS does not replace application-level client identity/admission.
 
 WebTransport remains a separate feasibility task. The implementation and verification of WebSocket do not select Kestrel as the future WebTransport datagram provider.
+
+### 9.1. Последующие документированные проверки
+
+- 17.12.2026: ручной Browser WASM → Kestrel echo smoke test подтверждён в [сетевой архитектуре, §14.10](NETWORKING.md#1410-подтверждённый-browser-webassembly-localhost-smoke-test-17122026).
+- 18.12.2026: ROADMAP NET фиксирует реальную интеграцию BomberMan с Browser WASM, WebSocket, Kestrel и DedicatedServerHost.
+- 21.12.2026: ROADMAP NET фиксирует регрессию NET-02 (185/185), включая localhost UDP/reliable и WebSocket/Kestrel. Browser WASM с новой реализацией NET-02 отдельно не проверялся.
+
+Эти результаты не подтверждают production security, универсальный multiplayer workflow или WebTransport datagrams. WebTransport остаётся отдельной feasibility-задачей при наличии потребности в Unreliable browser delivery. Подробные условия, ревизии и ограничения проверок см. в [ROADMAP NET](../roadmaps/NET.md). Здесь они не воспроизводились.

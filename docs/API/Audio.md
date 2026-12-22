@@ -4,12 +4,14 @@
 
 ## 1. Модель аудиосистемы
 
-Аудиоподсистема разделена на три уровня:
+Аудиоподсистема разделена по ответственности:
 
 | Проект / слой | Ответственность |
 |---|---|
 | `Engine.Audio` | Общие контракты устройства, буфера, источника, слушателя и менеджера; аудиоданные, WAV-загрузка и ECS-компоненты |
 | `Engine.Audio.OpenAL` | Реализация общих контрактов через OpenAL |
+| `Engine.Audio.Null` | Беззвучный backend с логическим воспроизведением |
+| `Engine.Hosting.Desktop` / `Engine.Hosting.Desktop.SilkNet` | Выбор и владение аудиокомпозицией; SilkNet задаёт OpenAL по умолчанию |
 | `Engine.Runtime` | `AudioEcsSystem`: обновление источников и слушателя из ECS-компонентов |
 
 Игровой код, которому достаточно стандартного desktop-host, обычно работает через `IAudioManager`. Это сохраняет независимость от конкретной реализации аудиоустройства.
@@ -22,6 +24,8 @@
 - `Engine.Audio.Resources` — `AudioResourceManager`, `IAudioResourceManager`;
 - `Engine.Audio.Components` — `AudioSourceComponent`, `AudioListenerComponent`;
 - `Engine.Audio.OpenAL` — OpenAL device, buffers, sources и listener;
+- `Engine.Audio.Null` — `NullAudioDevice`;
+- `Engine.Hosting.Desktop` — `DesktopAudioOptions`, `AudioAvailabilityMode`;
 - `Engine.Runtime` — `AudioEcsSystem`.
 
 ## 2. Доступ через DesktopGameHost
@@ -34,6 +38,8 @@ using Engine.Core.Assets;
 var sound = context.Audio.Load(
     new AssetPath("Audio/click.wav"));
 ~~~
+
+Перед обращением проверяй `context.HasAudio`, если приложение допускает отсутствие аудиосервиса. Свойство `Audio` выбрасывает `InvalidOperationException`, если сервис отсутствует.
 
 Свойство имеет тип `IAudioManager`. Оно предоставляет загрузку буферов, создание источников, ручное и управляемое воспроизведение, обновление управляемых источников и создание слушателя.
 
@@ -293,7 +299,9 @@ world.Add(
 
 - `SampleRate` — частоту дискретизации;
 - `Format` — один из форматов `Mono8`, `Stereo8`, `Mono16`, `Stereo16`;
-- `Samples` — аудиоданные в виде `ReadOnlyMemory<byte>`.
+- `Samples` — аудиоданные в виде `ReadOnlyMemory<byte>`;
+- `FrameCount` — число аудиокадров;
+- `Duration` — длительность (`TimeSpan`).
 
 Конструктор проверяет положительную частоту, непустой массив данных и соответствие длины данных размеру полного аудиокадра.
 
@@ -304,6 +312,7 @@ world.Add(
 ~~~csharp
 public interface IAudioDevice : IDisposable
 {
+    AudioCapabilities Capabilities => AudioCapabilities.None;
     IAudioBuffer CreateBuffer(AudioData data);
     IAudioSource CreateSource(IAudioBuffer buffer);
     IAudioListener CreateListener();
@@ -314,7 +323,7 @@ public interface IAudioDevice : IDisposable
 
 Реализация устройства отвечает за создание собственных буферов, источников и listener. Все эти объекты должны реализовывать соответствующие общие контракты и корректно освобождать принадлежащие backend ресурсы.
 
-OpenAL дополнительно проверяет, что буфер, переданный при создании источника, создан тем же экземпляром `OpenALAudioDevice`. Буфер из другого устройства или другого backend не подходит.
+OpenAL и Null проверяют, что буфер, переданный при создании источника, создан тем же экземпляром устройства. Буфер из другого устройства или другого backend не подходит.
 
 ### AudioResourceManager
 
@@ -331,25 +340,52 @@ OpenAL дополнительно проверяет, что буфер, пер�
 
 У `AudioResourceManager` нет счётчика внешних ссылок игрового кода. OpenAL отклоняет освобождение буфера, пока к нему привязан источник. При неудачном освобождении запись сохраняется в кеше для повторной попытки. Вызывающий код по-прежнему отвечает за использование полученных ссылок.
 
-## 9. OpenAL backend и Desktop Host
+## 9. Backend composition, capabilities и жизненный цикл
 
-Стандартный desktop-host в `Engine.Hosting.Desktop.DesktopGameHost` создаёт:
+`SilkNetDesktopHost` по умолчанию передаёт фабрику OpenAL в общий `DesktopGameHost`. Общий host не зависит от OpenAL и выбирает устройство через `DesktopGameHostOptions.Audio` (`DesktopAudioOptions`).
+
+| AudioAvailabilityMode | Поведение |
+|---|---|
+| Required (по умолчанию) | Ошибка создания устройства прерывает запуск |
+| Optional | При `AudioDeviceUnavailableException` используется Null Audio |
+| Disabled | Аудиосервис отсутствует, фабрика не вызывается |
 
 ~~~csharp
-using var audio = new AudioManager(
-    assetSource,
-    new OpenALAudioDevice());
+using Engine.Hosting.Desktop;
+using Engine.Audio.Null;
+
+var options = new DesktopGameHostOptions
+{
+    Audio = new DesktopAudioOptions
+    {
+        Mode = AudioAvailabilityMode.Optional,
+        DeviceFactory = () => new NullAudioDevice()
+    }
+};
 ~~~
 
-`OpenALAudioDevice` открывает устройство OpenAL по умолчанию. В текущем `DesktopGameHostOptions` нет настройки выбора устройства или регистрации альтернативного аудиобэкенда: стандартная композиция host напрямую связана с OpenAL.
+Пример явно выбирает Null Audio. Для стандартного OpenAL с fallback достаточно Optional без собственной фабрики при запуске через SilkNetDesktopHost. Прямой вызов DesktopGameHost в Required/Optional требует явной фабрики. Фабрика должна возвращать новый ненулевой экземпляр устройства и самостоятельно очищать частично созданные ресурсы при исключении. После успешного возврата владение переходит к композиции, затем к AudioManager.
+
+Optional не скрывает произвольные ошибки, включая отсутствие native-библиотек, ошибки создания контекста и ошибки очистки. OpenAL классифицирует невозможность открыть устройство по умолчанию как AudioDeviceUnavailableException.
+
+### Capabilities
+
+`IAudioDevice.Capabilities` и `IAudioManager.Capabilities` возвращают флаги `AudioCapabilities`. Базовые операции воспроизведения доступны независимо от дополнительных флагов.
+
+| Backend | Capabilities |
+|---|---|
+| OpenAL | AudioOutput, SpatialAudio |
+| Null | None |
+
+Null Audio моделирует состояния, естественное завершение, pause/resume, pitch и looping через TimeProvider без физического вывода. Буферы хранят длительность, а не PCM; пространственные параметры не обрабатываются. Нет фонового потока. Null сохраняет проверки владения и потока владельца.
+
+### Жизненный цикл
 
 OpenAL требует выполнения операций в потоке владельца устройства. Менеджер проверяет контекст исполнения, включая попадания в кеш. Нативные операции защищены общей блокировкой контекста OpenAL и проверками AL/ALC ошибок. Пауза fixed simulation не останавливает аудио; при полной остановке Update очистка завершённых one-shot откладывается до возобновления или shutdown.
 
-Время жизни сервисов организовано host. Runtime получает `IAudioManager` через `EngineRuntimeServices.Audio`, но не владеет им и не освобождает его при своём завершении. Поэтому аудиосистема Runtime сначала освобождает принадлежащие ей ECS-источники и listener, а сам менеджер и устройство освобождает host.
+Runtime не владеет переданным AudioManager: сначала освобождаются ECS-источники и listener, затем host освобождает менеджер и устройство. При отсутствии сервиса (`HasAudio == false`) Runtime пропускает аудио-обновление; прямой доступ к Audio выбрасывает InvalidOperationException. Null Audio, напротив, является полноценным логическим сервисом (`HasAudio == true`).
 
-При ручном создании `EngineRuntime` необходимо передать настроенный `IAudioManager` через `EngineRuntimeServices`. Пустой `EngineRuntimeServices` не создаёт аудиоустройство; headless-конструктор `EngineRuntime(options)` использует именно такой контейнер сервисов. При отсутствии аудиосервиса Runtime пропускает аудио-обновление даже при наличии аудиокомпонентов; прямое обращение к `Services.Audio` завершится `InvalidOperationException`.
-
-Для пользовательской композиции можно создать собственную реализацию `IAudioDevice` и передать её в `AudioManager`, либо предоставить собственный `IAudioManager` через `EngineRuntimeServices`. Замена backend внутри стандартного Desktop Host без изменения его композиции сейчас не предусмотрена.
+После Dispose можно создать новый экземпляр устройства и менеджера. Старые ресурсы не переносятся. Автоматическое восстановление потерянного устройства и горячая замена backend не реализованы. При ручной композиции можно передать собственный IAudioDevice в AudioManager или IAudioManager в EngineRuntimeServices.
 
 ## 10. Практические правила и текущие ограничения
 
@@ -361,12 +397,12 @@ OpenAL требует выполнения операций в потоке вл
 - Для ECS-аудио добавляй к аудиокомпонентам `WorldTransform2D`; оставляй не более одного активного listener.
 - Не рассчитывай на автоматическое следование listener за камерой или на учёт поворота 2D-трансформации.
 - Для текущего загрузчика используй PCM WAV: mono/stereo, 8/16 бит.
-- Потоковая загрузка, дополнительные аудиоформаты, переключение устройства через Desktop Host, несколько активных listener и универсальное событие окончания воспроизведения в текущем API отсутствуют.
+- Потоковая загрузка, дополнительные аудиоформаты, горячее переключение устройства, несколько активных listener и универсальное событие окончания воспроизведения в текущем API отсутствуют.
 
 ## 11. Связанные документы
 
 - [Core API](Core.md) — игровой цикл, ресурсы и `AssetPath`.
 - [Content API](Content.md) — общий источник ассетов и типизированная загрузка ресурсов; аудио в текущей реализации использует отдельный загрузчик.
 - [ECS API](ECS/README.md) — сущности, компоненты и запросы.
-- [Индекс проектов](../PROJECT_INDEX.md) — проекты `Engine.Audio`, `Engine.Audio.OpenAL`, `Engine.Runtime` и `Engine.Hosting.Desktop`.
+- [Индекс проектов](../PROJECT_INDEX.md) — проекты `Engine.Audio`, `Engine.Audio.OpenAL`, `Engine.Audio.Null`, `Engine.Runtime` и `Engine.Hosting.Desktop`.
 - [Матрица поддержки](../SUPPORT_MATRIX.md) — подтверждённые ограничения форматов, времени жизни и стандартной desktop-композиции.

@@ -1,7 +1,7 @@
 # ROADMAP AUDIO — аудиосистема VibeEngine2
 
 **Ветка:** `master`  
-**Статус:** AUDIO-01 завершён; AUDIO-02–11 не начаты.  
+**Статус:** AUDIO-01 и AUDIO-02 завершены; AUDIO-03–11 не начаты.  
 **Связанные планы:** [ROADMAP](README.md), [WEB](WEB.md), [SYSTEMS](SYSTEMS.md), [CORE](CORE.md).  
 **Основание:** статический аудит Audio, OpenAL, Runtime и тестов 2026-12-21; сборка и тесты в рамках подготовки плана не выполнялись.
 
@@ -31,7 +31,7 @@ Engine.Audio сохраняет существующую зависимость 
 | ID | Направление | Приоритет | Статус |
 |---|---|---|---|
 | AUDIO-01 | Playback Lifecycle & Ownership | P0 | Завершено |
-| AUDIO-02 | Backend Composition & Capabilities | P0 | Не начато |
+| AUDIO-02 | Backend Composition & Capabilities | P0 | Завершено |
 | AUDIO-03 | Audio Resources & Content Integration | P1 | Не начато |
 | AUDIO-04 | Audio Mixer & Buses | P1 | Не начато |
 | AUDIO-05 | Spatial Audio 2D/3D | P1 | Не начато |
@@ -62,15 +62,16 @@ P0 — фундамент; P1 — основные возможности; P2 �
 
 ### AUDIO-02 — Backend Composition & Capabilities
 
-**Приоритет:** P0. **Статус:** не начато.
+**Приоритет:** P0. **Статус:** завершено 2026-12-22. Проверенный код: `deaa44491d05814e1cb702979d1c9d04976473d4`.
 
 - **Objective / Scope:** Выбор backend в Hosting, минимальный обязательный контракт, явные unsupported capabilities, политика отсутствия устройства, повторная инициализация; опциональный Null Audio для тестов/беззвучных приложений. Не создавать глобальный registry ради Audio.
-- **Current State:** Desktop Host использует OpenAL; Browser backend отсутствует.
+- **Result:** Factory в DesktopAudioOptions, Required/Optional/Disabled, AudioCapabilities, типизированная ошибка недоступности, Null Audio с логическим playback и TimeProvider, перенос OpenAL в SilkNetDesktopHost, nullable audio service в Runtime, упаковка Null DLL.
 - **Dependencies:** Контракты AUDIO-01.
 - **Integration Scenarios:** Desktop Host; WEB владеет Web Audio и autoplay; server может не подключать Audio.
 - **Implementation Prerequisites:** Согласованная семантика lifecycle и выполнения.
 - **Acceptance Criteria:** Один игровой API для поддерживаемых backend; неподдерживаемые операции имеют определённое поведение.
-- **Validation:** Контрактные тесты, Desktop composition и повторный запуск; Browser проверки в WEB.
+- **Validation:** Разработчик подтвердил Release-сборку, целевые регрессии Audio/Runtime/GameLoop/BuildTools/ProjectCreationService, три последовательных запуска Audio Tests, сборку и проверку Desktop Runtime, ручные проверки Sandbox и Editor. Тесты композиции, повторной инициализации обоих backend и опционального Runtime-сервиса пройдены по подтверждению разработчика. Статическое ревью выполнено по указанному SHA; независимый запуск и количественные замеры не проводились.
+- **Remaining limitations:** Optional fallback только при AudioDeviceUnavailableException; native library/context/cleanup errors не подавляются. Нет горячей замены и автоматического восстановления устройства. Null не выполняет физический вывод и spatial processing. Прямой DesktopGameHost требует фабрику в Required/Optional. Browser Audio остаётся в WEB.
 - **Out of Scope:** Реализация Web Audio и универсальный registry.
 
 ### AUDIO-03 — Audio Resources & Content Integration

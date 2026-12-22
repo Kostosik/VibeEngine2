@@ -564,7 +564,7 @@ Core владеет общими контрактами и оптимизаци�
 | [NET](NET.md) | NET-01–02 интегрированы | NET-03 (Server Composition); production security остаётся открытой |
 | [PHYSICS](PHYSICS.md) | PHYS-01–02 интегрированы и проверены | PHYS-03; последующие задачи требуют согласования |
 | [WORLD](WORLD.md) | WORLD-01 интегрирована | WORLD-02 не начата |
-| [AUDIO](AUDIO.md) | AUDIO-01 завершён: lifecycle, ownership, managed playback, OpenAL reliability и Runtime integration; Release и целевые регрессии подтверждены разработчиком | AUDIO-02 — Backend Composition & Capabilities (не начато) |
+| [AUDIO](AUDIO.md) | AUDIO-01 и AUDIO-02 завершены: lifecycle, ownership, managed playback, backend composition, capabilities, Null Audio и повторная инициализация; Release, регрессии и Desktop Runtime подтверждены разработчиком | AUDIO-03 — Audio Resources & Content Integration (не начато) |
 | [WEB](WEB.md) | WEB-UI-01 и WEB-CONTENT-01 интегрированы; исследование растеризации TTF в WEB-UI-02 интегрировано | WebGL Font Manager отложен; полный UI/Content workflow и платформенное расширение остаются открытыми |
 | [SYSTEMS](SYSTEMS.md) | Границы ответственности согласованы в DOC-01; собственные задачи не начаты, если явно не отмечено иное | Общий UI lifecycle и другие задачи по согласованному порядку |
 | [NAVIGATION](NAVIGATION.md) | План NAV-01–10 согласован; реализация не начата | Отдельный аудит и согласование NAV-01 |

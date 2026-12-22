@@ -1,15 +1,15 @@
 ﻿using Engine.Audio.Loading;
 using Engine.Core.Assets;
 using System.Runtime.ExceptionServices;
+using Engine.Audio.Data;
 
 namespace Engine.Audio.Resources;
 
 public sealed class AudioResourceManager
     : IAudioResourceManager
 {
-    private readonly IAssetSource _assets;
+    private readonly IAudioDataProvider _dataProvider;
     private readonly IAudioDevice _audio;
-    private readonly AudioLoader _loader;
 
     private readonly Dictionary<AssetPath, IAudioBuffer> _loaded =
         new();
@@ -19,13 +19,21 @@ public sealed class AudioResourceManager
     public AudioResourceManager(
         IAssetSource assets,
         IAudioDevice audio)
+        : this(
+            new AssetAudioDataProvider(assets),
+            audio)
     {
-        ArgumentNullException.ThrowIfNull(assets);
+    }
+
+    public AudioResourceManager(
+        IAudioDataProvider dataProvider,
+        IAudioDevice audio)
+    {
+        ArgumentNullException.ThrowIfNull(dataProvider);
         ArgumentNullException.ThrowIfNull(audio);
 
-        _assets = assets;
+        _dataProvider = dataProvider;
         _audio = audio;
-        _loader = new AudioLoader();
     }
 
     public IAudioBuffer Load(AssetPath path)
@@ -33,34 +41,70 @@ public sealed class AudioResourceManager
         EnsureNotDisposed();
         EnsurePathValid(path);
 
+        _audio.ValidateExecutionContext();
+
         if (_loaded.TryGetValue(path, out var existing))
             return existing;
 
-        var data =
-            _loader.Load(
-                _assets,
-                path);
+        var data = _dataProvider.Load(path);
 
-        var buffer =
-            _audio.CreateBuffer(data);
+        return LoadPrepared(path, data);
+    }
+
+    public async ValueTask<AudioData> PrepareAsync(
+        AssetPath path,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureNotDisposed();
+        EnsurePathValid(path);
+
+        _audio.ValidateExecutionContext();
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var data = await _dataProvider
+            .LoadAsync(path, cancellationToken)
+            .ConfigureAwait(false);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return data;
+    }
+
+    public IAudioBuffer LoadPrepared(
+        AssetPath path,
+        AudioData data)
+    {
+        EnsureNotDisposed();
+        EnsurePathValid(path);
+
+        _audio.ValidateExecutionContext();
+
+        ArgumentNullException.ThrowIfNull(data);
+
+        if (_loaded.TryGetValue(path, out var existing))
+            return existing;
+
+        var buffer = _audio.CreateBuffer(data);
 
         try
         {
-            _loaded.Add(
-                path,
-                buffer);
+            _loaded.Add(path, buffer);
 
             return buffer;
         }
-        catch
+        catch (Exception registrationException)
         {
             try
             {
                 buffer.Dispose();
             }
-            catch
+            catch (Exception cleanupException)
             {
-                // Не подменяем исходную ошибку регистрации.
+                throw new AggregateException(
+                    "Failed to register and dispose audio buffer.",
+                    registrationException,
+                    cleanupException);
             }
 
             throw;
@@ -79,7 +123,7 @@ public sealed class AudioResourceManager
         out IAudioBuffer buffer)
     {
         EnsureNotDisposed();
-
+        _audio.ValidateExecutionContext();
         return _loaded.TryGetValue(
             path,
             out buffer!);
@@ -88,7 +132,7 @@ public sealed class AudioResourceManager
     public bool Unload(AssetPath path)
     {
         EnsureNotDisposed();
-
+        _audio.ValidateExecutionContext();
         if (!_loaded.TryGetValue(
                 path,
                 out var buffer))
@@ -107,6 +151,7 @@ public sealed class AudioResourceManager
     public void UnloadAll()
     {
         EnsureNotDisposed();
+        _audio.ValidateExecutionContext();
         DisposeLoadedBuffers();
     }
 
@@ -116,7 +161,7 @@ public sealed class AudioResourceManager
         {
             return;
         }
-
+        _audio.ValidateExecutionContext();
         DisposeLoadedBuffers();
 
         _disposed = true;

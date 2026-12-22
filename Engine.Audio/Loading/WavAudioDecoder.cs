@@ -4,9 +4,23 @@ using System.Buffers.Binary;
 
 namespace Engine.Audio.Loading;
 
-internal static class WavAudioDecoder
+internal sealed class WavAudioDecoder : IAudioDecoder
 {
-    public static AudioData Decode(
+    public bool CanDecode(AssetPath path)
+    {
+        return string.Equals(
+            Path.GetExtension(path.Value),
+            ".wav",
+            StringComparison.OrdinalIgnoreCase);
+    }
+
+    public AudioData Decode(
+        ReadOnlyMemory<byte> data,
+        AssetPath path)
+    {
+        return Decode(data.Span, path);
+    }
+    private static AudioData Decode(
         ReadOnlySpan<byte> data,
         AssetPath path)
     {

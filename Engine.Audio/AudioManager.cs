@@ -1,5 +1,6 @@
 ﻿using Engine.Audio.Resources;
 using Engine.Core.Assets;
+using Engine.Audio.Loading;
 
 namespace Engine.Audio;
 
@@ -25,22 +26,26 @@ public sealed class AudioManager :
     }
 
     public AudioManager(
-        IAssetSource assets,
+    IAssetSource assets,
+    IAudioDevice device)
+    : this(
+        new AssetAudioDataProvider(assets),
+        device)
+    {
+    }
+
+    public AudioManager(
+        IAudioDataProvider dataProvider,
         IAudioDevice device)
     {
-        ArgumentNullException.ThrowIfNull(
-            assets);
+        ArgumentNullException.ThrowIfNull(dataProvider);
+        ArgumentNullException.ThrowIfNull(device);
 
-        ArgumentNullException.ThrowIfNull(
+        _device = device;
+
+        _resources = new AudioResourceManager(
+            dataProvider,
             device);
-
-        _device =
-            device;
-
-        _resources =
-            new AudioResourceManager(
-                assets,
-                device);
     }
 
     public IAudioBuffer Load(

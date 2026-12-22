@@ -1,11 +1,18 @@
 ﻿using Engine.Core.Assets;
+using Engine.Audio.Data;
 
 namespace Engine.Audio.Resources;
 
 public interface IAudioResourceManager : IDisposable
 {
     IAudioBuffer Load(AssetPath path);
+    ValueTask<AudioData> PrepareAsync(
+    AssetPath path,
+    CancellationToken cancellationToken = default);
 
+    IAudioBuffer LoadPrepared(
+        AssetPath path,
+        AudioData data);
     bool IsLoaded(AssetPath path);
 
     bool TryGet(

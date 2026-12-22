@@ -5,34 +5,132 @@ namespace Engine.Audio.Loading;
 
 public sealed class AudioLoader
 {
+    private readonly IAudioDecoder[] _decoders;
+
+    public AudioLoader()
+        : this(Array.Empty<IAudioDecoder>())
+    {
+    }
+
+    public AudioLoader(
+        IEnumerable<IAudioDecoder> additionalDecoders)
+    {
+        ArgumentNullException.ThrowIfNull(
+            additionalDecoders);
+
+        var decoders = new List<IAudioDecoder>
+        {
+            new WavAudioDecoder()
+        };
+
+        foreach (var decoder in additionalDecoders)
+        {
+            ArgumentNullException.ThrowIfNull(decoder);
+
+            decoders.Add(decoder);
+        }
+
+        _decoders = decoders.ToArray();
+    }
+
     public AudioData Load(
         IAssetSource source,
         AssetPath path)
     {
         ArgumentNullException.ThrowIfNull(source);
 
-        var extension = Path.GetExtension(path.Value);
-
-        if (string.IsNullOrWhiteSpace(extension))
-        {
-            throw new InvalidDataException(
-                $"Audio asset '{path}' has no file extension.");
-        }
+        var decoder = ResolveDecoder(path);
 
         var data = source.Load(path);
 
+        return DecodeCore(decoder, data, path);
+    }
+
+    public async ValueTask<AudioData> LoadAsync(
+    IAssetSource source,
+    AssetPath path,
+    CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var decoder = ResolveDecoder(path);
+
+        if (source is not IAsyncAssetSource asyncSource)
+        {
+            throw new NotSupportedException(
+                "Asset source does not support asynchronous loading.");
+        }
+
+        var data = await asyncSource
+            .LoadAsync(path, cancellationToken)
+            .ConfigureAwait(false);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var result = DecodeCore(decoder, data, path);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return result;
+    }
+
+    public AudioData Decode(
+        ReadOnlyMemory<byte> data,
+        AssetPath path)
+    {
+        var decoder = ResolveDecoder(path);
+
+        return DecodeCore(decoder, data, path);
+    }
+
+    private IAudioDecoder ResolveDecoder(
+        AssetPath path)
+    {
+        if (!path.IsValid)
+        {
+            throw new ArgumentException(
+                "Asset path must be valid.",
+                nameof(path));
+        }
+
+        IAudioDecoder? selected = null;
+
+        foreach (var decoder in _decoders)
+        {
+            if (!decoder.CanDecode(path))
+                continue;
+
+            if (selected is not null)
+            {
+                throw new InvalidOperationException(
+                    $"Multiple audio decoders support '{path}'.");
+            }
+
+            selected = decoder;
+        }
+
+        return selected
+            ?? throw new NotSupportedException(
+                $"No audio decoder supports '{path}'.");
+    }
+
+    private static AudioData DecodeCore(
+        IAudioDecoder decoder,
+        ReadOnlyMemory<byte> data,
+        AssetPath path)
+    {
         if (data.IsEmpty)
         {
             throw new InvalidDataException(
                 $"Audio asset '{path}' is empty.");
         }
 
-        return extension.ToLowerInvariant() switch
-        {
-            ".wav" => WavAudioDecoder.Decode(data.Span, path),
+        var result = decoder.Decode(data, path);
 
-            _ => throw new NotSupportedException(
-                $"Audio format '{extension}' is not supported.")
-        };
+        return result
+            ?? throw new InvalidOperationException(
+                $"Audio decoder returned null for '{path}'.");
     }
 }

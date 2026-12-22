@@ -11,7 +11,11 @@ namespace Engine.Physics.Queries;
 internal sealed class PhysicsQuerySpatialIndex2D
 {
     private readonly World _world;
-    private readonly Fixed32 _cellSize = Fixed32.FromInt(2);
+    private const int CellSizeRaw = 2 * 65536;
+    private const int MaxCells = 4096;
+
+    private readonly List<PhysicsColliderProxy> _allProxies = new();
+    private readonly List<PhysicsColliderProxy> _largeProxies = new();
 
     private readonly Dictionary<GridCell, List<PhysicsColliderProxy>>
         _cells = new();
@@ -46,6 +50,22 @@ internal sealed class PhysicsQuerySpatialIndex2D
 
         var minimum = ToCell(bounds.Min);
         var maximum = ToCell(bounds.Max);
+
+        if (CellCount(minimum, maximum) > MaxCells)
+        {
+            foreach (var proxy in _allProxies)
+            {
+                if (proxy.Bounds.Intersects(bounds))
+                    _candidates.Add(proxy);
+            }
+            return _candidates;
+        }
+
+        foreach (var proxy in _largeProxies)
+        {
+            if (proxy.Bounds.Intersects(bounds))
+                _candidates.Add(proxy);
+        }
 
         for (var x = minimum.X; x <= maximum.X; x++)
         {
@@ -108,6 +128,8 @@ internal sealed class PhysicsQuerySpatialIndex2D
         }
 
         _cells.Clear();
+        _allProxies.Clear();
+        _largeProxies.Clear();
 
         foreach (var item in _world.QueryReadOnly<Collider2D>())
         {
@@ -143,6 +165,12 @@ internal sealed class PhysicsQuerySpatialIndex2D
     {
         var minimum = ToCell(collider.Bounds.Min);
         var maximum = ToCell(collider.Bounds.Max);
+        _allProxies.Add(collider);
+        if (CellCount(minimum, maximum) > MaxCells)
+        {
+            _largeProxies.Add(collider);
+            return;
+        }
 
         for (var x = minimum.X; x <= maximum.X; x++)
         {
@@ -165,14 +193,20 @@ internal sealed class PhysicsQuerySpatialIndex2D
         }
     }
 
-    private GridCell ToCell(FixedVector2 position)
-    {
-        var halfCellSize =
-            _cellSize * Fixed32.FromRatio(1, 2);
+    private static long CellCount(GridCell minimum, GridCell maximum) =>
+        ((long)maximum.X - minimum.X + 1) * ((long)maximum.Y - minimum.Y + 1);
 
-        return new GridCell(
-            ((position.X + halfCellSize) / _cellSize).FloorToInt(),
-            ((position.Y + halfCellSize) / _cellSize).FloorToInt());
+    private static GridCell ToCell(FixedVector2 position) =>
+        new(ToCellCoordinate(position.X), ToCellCoordinate(position.Y));
+
+    private static int ToCellCoordinate(Fixed32 coordinate)
+    {
+        // Preserve the centered grid without overflowing at Fixed32 limits.
+        var shifted = (long)coordinate.RawValue + CellSizeRaw / 2;
+        var quotient = shifted / CellSizeRaw;
+        if (shifted % CellSizeRaw < 0)
+            quotient--;
+        return (int)quotient;
     }
 
     private readonly record struct GridCell(int X, int Y);

@@ -37,13 +37,13 @@ Engine не знает, какую именно игру он запускает
 Одна и та же инфраструктура должна позволять создавать разные типы игр:
 
 * 2D;
-* 3D-графика и отдельные 3D-механизмы уже присутствуют в репозитории; полнота пользовательского 3D workflow оценивается отдельно;
+* 3D;
 * simulation-heavy games;
 * networked games;
 * single-player games;
 * editor-driven projects.
 
-Конкретная игровая логика находится за пределами Engine.
+Конкретная игровая логика находится за пределами Engine. Перечень направлений описывает назначение архитектуры, а не подтверждённую полноту реализации; готовность конкретных сценариев отражена в [SUPPORT_MATRIX](SUPPORT_MATRIX.md).
 
 ---
 
@@ -423,7 +423,7 @@ Engine.Camera
     └── Camera3DController
 ```
 
-`Camera3D` предоставляет view/projection matrices, FOV, near/far planes, LookAt и настройку viewport. При этом стандартный `EngineRuntimeServices` по-прежнему принимает и предоставляет только `Camera2D`; наличие Camera3D API не означает готовую стандартную runtime/editor интеграцию.
+`Camera3D` предоставляет view/projection matrices, FOV, near/far planes, LookAt и настройку viewport.
 
 Camera отвечает за преобразование между пространствами и camera-specific operations.
 
@@ -439,7 +439,7 @@ Screen Space
 
 Graphics может использовать Camera implementation в конкретном backend или renderer, но Camera не должна зависеть от Graphics.
 
-Контракты камер и ограничения интеграции описаны в [Camera API](API/Camera.md) и [Runtime API](API/Runtime.md).
+Контракты камер и ограничения интеграции описаны в [Camera API](API/Camera.md) и [Runtime API](API/Runtime.md). Историческая оценка готовности 3D приведена в [отчёте аудита 3D Engine](audits/06-3D-ENGINE.md).
 
 ---
 
@@ -482,7 +482,7 @@ Transform не является исключительно graphics concept.
 
 Physics является отдельным механизмом simulation.
 
-В репозитории присутствует законченный по составу базовых механизмов 2D Physics. В `Engine.Physics/3D` также есть 3D bodies, colliders, primitive shapes, broad-phase proxy/bounds и pairwise `CollisionDetector3D`, но не обнаружены полный 3D stepping system, broad-phase implementation, contact solver/response, queries или joints. Наличие 3D-типов и detector не означает завершённую 3D physics workflow.
+Архитектура физики разделяет представление тел и форм, обнаружение столкновений и выполнение симуляции. Наличие отдельных 2D или 3D механизмов не означает полноту соответствующего workflow. Историческая оценка состава 3D Physics и недостающих механизмов приведена в [отчёте аудита 3D Engine](audits/06-3D-ENGINE.md).
 
 Основные механизмы:
 

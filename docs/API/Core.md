@@ -356,13 +356,18 @@ dispatcher.DispatchPending();
 
 Особенности текущей реализации:
 
-- для каждого точного типа команды допускается только один обработчик;
-- обработчик выбирается по фактическому типу команды;
-- отсутствие обработчика для команды приводит к исключению;
-- \`DispatchPending()\` обрабатывает очередь до опустошения, включая команды, добавленные обработчиками во время диспетчеризации;
-- событие \`CommandDispatched\` вызывается после успешного выполнения обработчика;
-- \`ClearPending()\` очищает очередь, не снимая зарегистрированные обработчики;
-- \`Dispose()\` очищает таблицу обработчиков и событие, но не освобождает переданную очередь.
+- регистрация допускает только конкретные типы команд; интерфейсы и абстрактные типы отклоняются;
+- для каждого точного типа допускается один обработчик; поиск выполняется по фактическому типу;
+- отсутствие обработчика вызывает исключение, команда остаётся в очереди;
+- DispatchPending обрабатывает FIFO, включая добавленные обработчиками команды, до опустошения очереди или достижения лимита;
+- DefaultMaxCommandsPerDispatch равен 100 000; перегрузка конструктора принимает положительный maxCommandsPerDispatch, свойство MaxCommandsPerDispatch доступно для чтения;
+- при превышении лимита выбрасывается InvalidOperationException, оставшиеся команды сохраняются;
+- повторный вход в DispatchPending и Dispose во время диспетчеризации запрещены; guard снимается в finally;
+- команда извлекается до вызова обработчика; при его ошибке команда не возвращается в очередь, автоматического отката нет;
+- CommandDispatched вызывается после успешного обработчика; исключение подписчика прерывает проход и может помешать последующим подписчикам;
+- ClearPending очищает очередь без снятия обработчиков;
+- Dispose очищает обработчики и событие, но не очищает переданную очередь;
+- конкурентный доступ требует внешней синхронизации.
 
 ---
 
@@ -420,7 +425,7 @@ var path = new AssetPath("textures/player.png");
 string normalized = path.Value;
 ~~~
 
-Конструктор нормализует разделители в /, удаляет повторные и конечные разделители и сегменты точки. Абсолютные пути, сегменты родительского каталога, двоеточия, управляющие символы, пустые и состоящие только из пробелов имена сегментов запрещены. Регистр и Unicode сохраняются; равенство и хеширование основаны на канонической строке с ordinal-сравнением. Канонический вход не требует новой строки. \`default(AssetPath)\` невалиден: \`IsValid\` возвращает false, Value может быть null, ToString возвращает пустую строку. Проверка существования файла и платформенных ограничений имён не входит в этот контракт.
+Конструктор нормализует разделители в /, удаляет повторные и конечные разделители и сегменты точки. Абсолютные пути, сегменты родительского каталога, двоеточия, управляющие символы, сегменты, состоящие только из пробельных символов, запрещены; пустые сегменты между разделителями нормализуются. Регистр и Unicode сохраняются; равенство и хеширование основаны на канонической строке с ordinal-сравнением. Канонический вход не требует новой строки. \`default(AssetPath)\` невалиден: \`IsValid\` возвращает false, Value может быть null, ToString возвращает пустую строку. Проверка существования файла и платформенных ограничений имён не входит в этот контракт.
 
 ### 7.2. Источники данных
 
@@ -540,7 +545,7 @@ var registry = new ReplayCommandRegistry();
 registry.Register<DamageCommand>("game.damage");
 ~~~
 
-Идентификатор должен быть стабильным в пределах формата сохранённых Replay. Повторная регистрация типа или идентификатора приводит к исключению.
+Регистрация допускает только конкретные типы команд; интерфейсы и абстрактные классы отклоняются. Идентификатор должен быть стабильным в пределах формата сохранённых Replay. Повторная регистрация типа или идентификатора приводит к исключению.
 
 Команды сериализуются с помощью \`System.Text.Json\`. Все типы команд должны быть совместимы с используемой JSON-сериализацией.
 
@@ -696,12 +701,12 @@ Engine.Core предоставляет фундаментальные механ
 
 Для навигации по исходникам:
 
-- **Application:** \`Application\`, \`IApplication\`, \`GameLoop\`, \`IGameLoopController\`, \`IFrameTimingGameLoop\`, \`IFrameTimingRecorder\`, \`IShutdownGuard\`.
+- **Application:** \`Application\`, \`IApplication\`, \`GameLoop\`, \`IGameLoopController\`, \`IFrameTimingGameLoop\`, \`IFrameTimingRecorder\`, \`IShutdownGuard\`, `GameLoopOptions`, `GameLoopStatistics`, `IGameLoopDiagnostics`, `SimulationOverloadPolicy`.
 - **Time:** \`Duration\`, \`Tick\`, \`SimulationRate\`, \`SimulationTime\`, \`TimeSnapshot\`, \`IClock\`, \`StopwatchClock\`.
-- **Systems:** \`IUpdateSystem\`, \`IFixedUpdateSystem\`, \`SystemContext\`, \`FixedSystemContext\`, \`SystemPhase\`, \`SystemScheduler\`, \`SystemRegistration\`, \`ISystemExecutionStrategy\`.
+- **Systems:** \`IUpdateSystem\`, \`IFixedUpdateSystem\`, \`SystemContext\`, \`FixedSystemContext\`, \`SystemPhase\`, \`SystemScheduler\`, \`SystemRegistration\`, \`ISystemExecutionStrategy\`, `SystemExecutionStatistics`.
 - **Simulation contract:** \`ISimulation\`.
 - **Commands:** \`ICommand\`, \`ICommandHandler<TCommand>\`, \`CommandQueue\`, \`CommandDispatcher\`, \`CommandHandlerSubscription\`.
-- **Events:** \`IEvent\`, \`EventBus\`, \`EventSubscription\`.
+- **Events:** \`IEvent\`, \`EventBus\`, \`EventSubscription\`, `EventDispatchStatistics`.
 - **Assets and resources:** \`AssetPath\`, \`IAssetSource\`, \`IAsyncAssetSource\`, \`FileAssetSource\`.
 - **Determinism:** \`DeterministicRandom\`, \`IDeterministicState\`, \`DeterministicStateHasher\`, \`DeterministicStateHash\`, \`DeterministicSimulationVersion\`.
 - **Replay:** \`Replay\`, \`ReplayFrame\`, \`ReplayCommandData\`, \`ReplayCommandRegistry\`, \`ReplayRecorder\`, \`ReplayPlayer\`, \`ReplaySerializer\`.

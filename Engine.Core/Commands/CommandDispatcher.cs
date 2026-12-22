@@ -3,6 +3,11 @@
 public sealed class CommandDispatcher : IDisposable
 {
     private bool _disposed;
+    private bool _isDispatching;
+
+    public const int DefaultMaxCommandsPerDispatch = 100_000;
+
+    public int MaxCommandsPerDispatch { get; }
     public event Action<ICommand>? CommandDispatched;
 
     private readonly CommandQueue _queue;
@@ -11,13 +16,25 @@ public sealed class CommandDispatcher : IDisposable
         Type,
         Action<ICommand>> _handlers = new();
 
-    public CommandDispatcher(
-        CommandQueue queue)
+    public CommandDispatcher(CommandQueue queue)
+        : this(queue, DefaultMaxCommandsPerDispatch)
     {
-        ArgumentNullException.ThrowIfNull(
-            queue);
+    }
+
+    public CommandDispatcher(
+        CommandQueue queue,
+        int maxCommandsPerDispatch)
+    {
+        ArgumentNullException.ThrowIfNull(queue);
+
+        if (maxCommandsPerDispatch <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(maxCommandsPerDispatch));
+        }
 
         _queue = queue;
+        MaxCommandsPerDispatch = maxCommandsPerDispatch;
     }
 
     public int PendingCount =>
@@ -33,7 +50,12 @@ public sealed class CommandDispatcher : IDisposable
 
         var commandType =
             typeof(TCommand);
-
+        if (commandType.IsInterface || commandType.IsAbstract)
+        {
+            throw new ArgumentException(
+                $"Command handlers require a concrete command type. " +
+                $"'{commandType.Name}' is not concrete.");
+        }
         if (_handlers.ContainsKey(
                 commandType))
         {
@@ -62,35 +84,56 @@ public sealed class CommandDispatcher : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        while (_queue.TryPeek(
-            out var command))
+        if (_isDispatching)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            ArgumentNullException.ThrowIfNull(
-                command);
+            throw new InvalidOperationException(
+                "Command dispatcher does not support reentrant dispatch.");
+        }
 
-            var commandType =
-                command.GetType();
+        _isDispatching = true;
 
-            if (!_handlers.TryGetValue(
-                    commandType,
-                    out var handler))
+        var dispatchedCount = 0;
+
+        try
+        {
+            while (_queue.TryPeek(out var command))
             {
-                throw new InvalidOperationException(
-                    $"No handler is registered for command " +
-                    $"'{commandType.Name}'.");
+                if (dispatchedCount >= MaxCommandsPerDispatch)
+                {
+                    throw new InvalidOperationException(
+                        $"Command dispatch limit of " +
+                        $"{MaxCommandsPerDispatch} commands exceeded. " +
+                        $"Pending commands: {_queue.Count}.");
+                }
+
+                ArgumentNullException.ThrowIfNull(command);
+
+                var commandType = command.GetType();
+
+                if (!_handlers.TryGetValue(
+                        commandType,
+                        out var handler))
+                {
+                    throw new InvalidOperationException(
+                        $"No handler is registered for command " +
+                        $"'{commandType.Name}'.");
+                }
+
+                _queue.TryDequeue(out var dequeuedCommand);
+
+                ArgumentNullException.ThrowIfNull(
+                    dequeuedCommand);
+
+                dispatchedCount++;
+
+                handler(dequeuedCommand);
+
+                CommandDispatched?.Invoke(dequeuedCommand);
             }
-
-            _queue.TryDequeue(
-                out var dequeuedCommand);
-
-            ArgumentNullException.ThrowIfNull(
-                dequeuedCommand);
-
-            handler(dequeuedCommand);
-
-            CommandDispatched?.Invoke(
-            dequeuedCommand);
+        }
+        finally
+        {
+            _isDispatching = false;
         }
     }
 
@@ -125,7 +168,15 @@ public sealed class CommandDispatcher : IDisposable
     public void Dispose()
     {
         if (_disposed)
+        {
             return;
+        }
+
+        if (_isDispatching)
+        {
+            throw new InvalidOperationException(
+                "Command dispatcher cannot be disposed during dispatch.");
+        }
 
         _handlers.Clear();
         CommandDispatched = null;

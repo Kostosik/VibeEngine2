@@ -18,7 +18,12 @@ public sealed class ReplayCommandRegistry
 
         var type =
             typeof(TCommand);
-
+        if (type.IsInterface || type.IsAbstract)
+        {
+            throw new ArgumentException(
+                $"Replay commands require a concrete command type. " +
+                $"'{type.Name}' is not concrete.");
+        }
         if (_byType.ContainsKey(type))
         {
             throw new InvalidOperationException(

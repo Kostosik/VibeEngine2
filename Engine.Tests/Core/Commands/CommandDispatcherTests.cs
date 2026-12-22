@@ -284,4 +284,135 @@ public sealed class CommandDispatcherTests
             0,
             dispatcher.PendingCount);
     }
+
+    [Fact]
+    public void HandlerFailureDoesNotPreventNextDispatch()
+    {
+        var queue = new CommandQueue();
+        using var dispatcher = new CommandDispatcher(queue);
+
+        var handled = 0;
+        var notified = 0;
+
+        var failure = new InvalidOperationException(
+            "Handler failure.");
+
+        using var subscription = dispatcher.Register(
+            new CallbackCommandHandler(_ =>
+            {
+                handled++;
+
+                if (handled == 1)
+                {
+                    throw failure;
+                }
+            }));
+
+        dispatcher.CommandDispatched += _ => notified++;
+
+        queue.Enqueue(new TestCommand(1));
+        queue.Enqueue(new TestCommand(2));
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => dispatcher.DispatchPending());
+
+        Assert.Same(failure, exception);
+        Assert.Equal(1, handled);
+        Assert.Equal(0, notified);
+        Assert.Equal(1, queue.Count);
+
+        dispatcher.DispatchPending();
+
+        Assert.Equal(2, handled);
+        Assert.Equal(1, notified);
+        Assert.Equal(0, queue.Count);
+    }
+
+    [Fact]
+    public void DispatchLimitPreservesPendingCommands()
+    {
+        var queue = new CommandQueue();
+
+        using var dispatcher = new CommandDispatcher(
+            queue,
+            maxCommandsPerDispatch: 2);
+
+        var received = new List<int>();
+
+        using var subscription = dispatcher.Register(
+            new TestCommandHandler(received));
+
+        queue.Enqueue(new TestCommand(1));
+        queue.Enqueue(new TestCommand(2));
+        queue.Enqueue(new TestCommand(3));
+
+        Assert.Throws<InvalidOperationException>(
+            () => dispatcher.DispatchPending());
+
+        Assert.Equal(new[] { 1, 2 }, received);
+        Assert.Equal(1, queue.Count);
+
+        dispatcher.DispatchPending();
+
+        Assert.Equal(new[] { 1, 2, 3 }, received);
+        Assert.Equal(0, queue.Count);
+    }
+
+    [Fact]
+    public void DisposeDuringDispatchIsRejected()
+    {
+        var queue = new CommandQueue();
+        using var dispatcher = new CommandDispatcher(queue);
+
+        using var subscription = dispatcher.Register(
+            new CallbackCommandHandler(_ =>
+            {
+                Assert.Throws<InvalidOperationException>(
+                    () => dispatcher.Dispose());
+            }));
+
+        queue.Enqueue(new TestCommand(1));
+
+        dispatcher.DispatchPending();
+
+        Assert.Equal(0, queue.Count);
+
+        dispatcher.DispatchPending();
+    }
+
+    [Fact]
+    public void ReentrantDispatchIsRejected()
+    {
+        var queue = new CommandQueue();
+        using var dispatcher = new CommandDispatcher(queue);
+
+        var handled = 0;
+
+        using var subscription = dispatcher.Register(
+            new CallbackCommandHandler(_ =>
+            {
+                Assert.Throws<InvalidOperationException>(
+                    () => dispatcher.DispatchPending());
+
+                handled++;
+            }));
+
+        queue.Enqueue(new TestCommand(1));
+        queue.Enqueue(new TestCommand(2));
+
+        dispatcher.DispatchPending();
+
+        Assert.Equal(2, handled);
+        Assert.Equal(0, queue.Count);
+    }
+
+    private sealed class CallbackCommandHandler(
+    Action<TestCommand> callback)
+    : ICommandHandler<TestCommand>
+    {
+        public void Handle(TestCommand command)
+        {
+            callback(command);
+        }
+    }
 }

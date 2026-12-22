@@ -160,8 +160,11 @@ public static class BrowserGameHost
 
             gameLoop = new GameLoop(
                 hostedApplication,
-                runtime.SimulationRate);
+                runtime.SimulationRate,
+                runtime.GameLoopOptions);
+
             runtime.AttachGameLoopDiagnostics(gameLoop);
+
             var session = new BrowserGameHostSession(
                 runtime,
                 gameLoop,

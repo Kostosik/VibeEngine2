@@ -61,7 +61,8 @@ public sealed class DesktopGameHostContext : IDisposable
 
     public IInput Input =>
         Runtime.Services.Input;
-
+    public bool HasAudio =>
+    Runtime.Services.HasAudio;
     public IAudioManager Audio =>
         Runtime.Services.Audio;
 

@@ -7,7 +7,12 @@ public sealed class AudioData
     public AudioFormat Format { get; }
 
     public ReadOnlyMemory<byte> Samples { get; }
+    public int FrameCount =>
+    Samples.Length / GetBytesPerFrame(Format);
 
+    public TimeSpan Duration =>
+        TimeSpan.FromSeconds(
+            (double)FrameCount / SampleRate);
     public AudioData(
         int sampleRate,
         AudioFormat format,

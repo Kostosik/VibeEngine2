@@ -25,7 +25,7 @@ public sealed class DesktopGameHostOptions
     public int Height { get; init; } = 720;
     public bool Fullscreen { get; init; }
     public string? AssetsDirectory { get; init; }
-
+    public DesktopAudioOptions Audio { get; init; } = new();
     public EngineRuntimeOptions RuntimeOptions { get; init; } = new();
 
     /// <summary>

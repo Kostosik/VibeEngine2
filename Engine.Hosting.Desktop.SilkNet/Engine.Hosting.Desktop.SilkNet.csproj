@@ -7,6 +7,7 @@
 	</PropertyGroup>
 
 	<ItemGroup>
+		<ProjectReference Include="..\Engine.Audio.OpenAL\Engine.Audio.OpenAL.csproj" />
 		<ProjectReference Include="..\Engine.Hosting.Desktop\Engine.Hosting.Desktop.csproj" />
 		<ProjectReference Include="..\Engine.Platform.SilkNet\Engine.Platform.SilkNet.csproj" />
 		<ProjectReference Include="..\Engine.Graphics.OpenGL\Engine.Graphics.OpenGL.csproj" />

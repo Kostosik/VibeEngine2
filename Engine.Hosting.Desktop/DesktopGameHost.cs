@@ -1,5 +1,4 @@
 ﻿using Engine.Audio;
-using Engine.Audio.OpenAL;
 using Engine.Content;
 using Engine.Content.Assets;
 using Engine.Content.Loading;
@@ -7,10 +6,10 @@ using Engine.Core.Application;
 using Engine.Core.Assets;
 using Engine.Graphics.Resources;
 using Engine.Input;
+using Engine.Platform;
 using Engine.Runtime;
 using Engine.Serialization.Content;
 using System.Runtime.ExceptionServices;
-using Engine.Platform;
 
 namespace Engine.Hosting.Desktop;
 
@@ -43,7 +42,7 @@ public static class DesktopGameHost
         }
 
         ArgumentNullException.ThrowIfNull(options.RuntimeOptions);
-
+        ArgumentNullException.ThrowIfNull(options.Audio);
         var assetsDirectory = Path.GetFullPath(
             options.AssetsDirectory
             ?? Path.Combine(
@@ -93,9 +92,9 @@ public static class DesktopGameHost
             contentCatalog,
             contentLoaders);
 
-        using var audio = new AudioManager(
+        using var audio = DesktopAudioComposition.Create(
             assetSource,
-            new OpenALAudioDevice());
+            options.Audio);
 
         var inputActions =
             options.InputActions ?? new InputActionMap();

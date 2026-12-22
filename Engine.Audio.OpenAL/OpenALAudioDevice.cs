@@ -17,6 +17,10 @@ public sealed class OpenALAudioDevice : IAudioDevice
     private bool _disposed;
     private bool _shutdownStarted;
     private static readonly object ContextLock = new();
+
+    public AudioCapabilities Capabilities =>
+    AudioCapabilities.AudioOutput |
+    AudioCapabilities.SpatialAudio;
     public IAudioBuffer CreateBuffer(AudioData data)
     {
         ThrowIfDisposed();
@@ -41,7 +45,7 @@ public sealed class OpenALAudioDevice : IAudioDevice
 
                     if (_device == null)
                     {
-                        throw new InvalidOperationException(
+                        throw new AudioDeviceUnavailableException(
                             "Failed to open the default OpenAL audio device.");
                     }
 

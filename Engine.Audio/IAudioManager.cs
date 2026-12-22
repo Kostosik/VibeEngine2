@@ -4,6 +4,10 @@ namespace Engine.Audio;
 
 public interface IAudioManager : IDisposable
 {
+    /// <summary>
+    /// Additional capabilities supported by the active audio backend.
+    /// </summary>
+    AudioCapabilities Capabilities => AudioCapabilities.None;
     IAudioBuffer Load(AssetPath path);
 
     IAudioSource CreateSource(IAudioBuffer buffer);

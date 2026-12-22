@@ -50,6 +50,7 @@ public static class EngineRuntimeBuilder
         {
         "Engine.AI.dll",
         "Engine.Animation.dll",
+        "Engine.Audio.Null.dll",
         "Engine.Audio.OpenAL.dll",
         "Engine.Audio.dll",
         "Engine.Camera.dll",

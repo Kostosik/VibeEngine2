@@ -13,6 +13,17 @@ public sealed class AudioManager :
     private bool _shutdownStarted;
     private bool _sourcesReleased;
     private bool _resourcesReleased;
+
+    public AudioCapabilities Capabilities
+    {
+        get
+        {
+            EnsureNotDisposed();
+
+            return _device.Capabilities;
+        }
+    }
+
     public AudioManager(
         IAssetSource assets,
         IAudioDevice device)

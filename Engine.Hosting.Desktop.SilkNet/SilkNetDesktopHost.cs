@@ -1,4 +1,6 @@
-﻿using Engine.Core.Application;
+﻿using Engine.Audio;
+using Engine.Audio.OpenAL;
+using Engine.Core.Application;
 using Engine.Hosting.Desktop;
 using Engine.Runtime;
 
@@ -33,7 +35,7 @@ public static class SilkNetDesktopHost
         DesktopGameHostOptions? options)
     {
         options ??= new DesktopGameHostOptions();
-
+        ArgumentNullException.ThrowIfNull(options.Audio);
         return new DesktopGameHostOptions
         {
             GraphicsBackend = options.GraphicsBackend,
@@ -44,6 +46,11 @@ public static class SilkNetDesktopHost
             Height = options.Height,
             Fullscreen = options.Fullscreen,
             AssetsDirectory = options.AssetsDirectory,
+            Audio = new DesktopAudioOptions
+            {
+                Mode = options.Audio.Mode,
+                DeviceFactory = options.Audio.DeviceFactory ?? new Func<IAudioDevice>(() => new OpenALAudioDevice())
+            },
             RuntimeOptions = options.RuntimeOptions,
             InputActions = options.InputActions,
             ConfigureContentLoaders = options.ConfigureContentLoaders,

@@ -57,7 +57,7 @@ public sealed class EngineRuntimeServices
         IGraphicsDevice graphics,
         IInput input,
         Camera2D camera,
-        IAudioManager audio,
+        IAudioManager? audio,
         IContentManager content,
         InputActionMap? inputActions = null, IPointerInput? pointerInput = null)
         : this(graphics, input, camera, audio, content, inputActions, pointerInput, null)
@@ -68,7 +68,7 @@ public sealed class EngineRuntimeServices
         IGraphicsDevice graphics,
         IInput input,
         Camera2D camera,
-        IAudioManager audio,
+        IAudioManager? audio,
         IContentManager content,
         InputActionMap? inputActions,
         IPointerInput? pointerInput,
@@ -77,7 +77,6 @@ public sealed class EngineRuntimeServices
         ArgumentNullException.ThrowIfNull(graphics);
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(camera);
-        ArgumentNullException.ThrowIfNull(audio);
         ArgumentNullException.ThrowIfNull(content);
 
         _graphics = graphics;

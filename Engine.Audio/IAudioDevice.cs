@@ -4,6 +4,10 @@ namespace Engine.Audio;
 
 public interface IAudioDevice : IDisposable
 {
+    /// <summary>
+    /// Additional capabilities supported by this audio device.
+    /// </summary>
+    AudioCapabilities Capabilities => AudioCapabilities.None;
     IAudioBuffer CreateBuffer(AudioData data);
 
     IAudioSource CreateSource(IAudioBuffer buffer);

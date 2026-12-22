@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Engine.AI\Engine.AI.csproj" />
     <ProjectReference Include="..\Engine.Animation\Engine.Animation.csproj" />
+    <ProjectReference Include="..\Engine.Audio.Null\Engine.Audio.Null.csproj" />
     <ProjectReference Include="..\Engine.Audio.OpenAL\Engine.Audio.OpenAL.csproj" />
     <ProjectReference Include="..\Engine.Audio\Engine.Audio.csproj" />
     <ProjectReference Include="..\Engine.Camera\Engine.Camera.csproj" />
@@ -34,6 +35,7 @@
     <ProjectReference Include="..\Engine.Graphics.OpenGL\Engine.Graphics.OpenGL.csproj" />
     <ProjectReference Include="..\Engine.Graphics3D\Engine.Graphics3D.csproj" />
     <ProjectReference Include="..\Engine.Graphics\Engine.Graphics.csproj" />
+    <ProjectReference Include="..\Engine.Hosting.Desktop\Engine.Hosting.Desktop.csproj" />
     <ProjectReference Include="..\Engine.Hosting.Server\Engine.Hosting.Server.csproj" />
     <ProjectReference Include="..\Engine.Hosting.Server.WebSockets\Engine.Hosting.Server.WebSockets.csproj" />
     <ProjectReference Include="..\Engine.Input\Engine.Input.csproj" />

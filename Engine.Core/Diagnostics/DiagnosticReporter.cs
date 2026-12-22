@@ -21,7 +21,10 @@ public sealed class DiagnosticReporter
         _sink = sink;
         _source = source;
     }
-
+    public bool IsEnabled(DiagnosticLevel level)
+    {
+        return _sink.IsEnabled(level);
+    }
     public void Trace(
         string code,
         string message,
@@ -78,6 +81,11 @@ public sealed class DiagnosticReporter
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
         ArgumentException.ThrowIfNullOrWhiteSpace(message);
+
+        if (!_sink.IsEnabled(level))
+        {
+            return;
+        }
 
         var diagnostic = new Diagnostic(
             level,

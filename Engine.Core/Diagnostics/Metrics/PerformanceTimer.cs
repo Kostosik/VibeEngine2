@@ -4,20 +4,23 @@ namespace Engine.Core.Diagnostics.Metrics;
 
 public readonly struct PerformanceTimer
 {
-    private readonly Stopwatch? _stopwatch;
+    private readonly long _startTimestamp;
+    private readonly bool _started;
 
-    private PerformanceTimer(
-        Stopwatch stopwatch)
+    private PerformanceTimer(long startTimestamp)
     {
-        _stopwatch = stopwatch;
+        _startTimestamp = startTimestamp;
+        _started = true;
     }
 
     public static PerformanceTimer Start()
     {
         return new PerformanceTimer(
-            Stopwatch.StartNew());
+            Stopwatch.GetTimestamp());
     }
 
     public TimeSpan Elapsed =>
-        _stopwatch?.Elapsed ?? TimeSpan.Zero;
+        _started
+            ? Stopwatch.GetElapsedTime(_startTimestamp)
+            : TimeSpan.Zero;
 }

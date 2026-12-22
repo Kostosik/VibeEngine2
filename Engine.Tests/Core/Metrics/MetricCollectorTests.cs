@@ -5,6 +5,132 @@ namespace Engine.Tests.Core.Diagnostics.Metrics;
 public sealed class MetricCollectorTests
 {
     [Fact]
+    public void MetricTypeCannotBeChanged()
+    {
+        var metrics = new MetricCollector();
+
+        metrics.Increment("Test", 5);
+
+        Assert.Throws<InvalidOperationException>(
+            () => metrics.Set("Test", 10));
+
+        Assert.Throws<InvalidOperationException>(
+            () => metrics.RecordTime(
+                "Test",
+                TimeSpan.Zero));
+
+        Assert.True(metrics.TryGet("Test", out var metric));
+
+        Assert.Equal(MetricType.Counter, metric.Type);
+        Assert.Equal(5, metric.Value);
+
+        metrics.Set("Gauge", 10);
+
+        Assert.Throws<InvalidOperationException>(
+            () => metrics.Increment("Gauge"));
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void NonFiniteValuesAreRejected(double value)
+    {
+        var metrics = new MetricCollector();
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => metrics.Increment("Counter", value));
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => metrics.Set("Gauge", value));
+
+        Assert.Empty(metrics.Metrics);
+    }
+
+    [Fact]
+    public void NegativeCounterIncrementIsRejected()
+    {
+        var metrics = new MetricCollector();
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => metrics.Increment("Test", -1));
+
+        Assert.Empty(metrics.Metrics);
+    }
+
+    [Fact]
+    public void CounterOverflowPreservesPreviousValue()
+    {
+        var metrics = new MetricCollector();
+
+        metrics.Increment("Test", double.MaxValue);
+
+        Assert.Throws<OverflowException>(
+            () => metrics.Increment("Test", double.MaxValue));
+
+        Assert.True(metrics.TryGet("Test", out var metric));
+        Assert.Equal(double.MaxValue, metric.Value);
+    }
+
+    [Fact]
+    public void GaugeAcceptsNegativeValues()
+    {
+        var metrics = new MetricCollector();
+
+        metrics.Set("Test", -10);
+
+        Assert.True(metrics.TryGet("Test", out var metric));
+        Assert.Equal(-10, metric.Value);
+    }
+
+    [Fact]
+    public void NegativeDurationIsRejected()
+    {
+        var metrics = new MetricCollector();
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => metrics.RecordTime(
+                "Test",
+                TimeSpan.FromTicks(-1)));
+
+        Assert.Empty(metrics.Metrics);
+    }
+
+    [Fact]
+    public void RecordTimeReplacesPreviousDuration()
+    {
+        var metrics = new MetricCollector();
+
+        metrics.RecordTime(
+            "Test",
+            TimeSpan.FromMilliseconds(5));
+
+        metrics.RecordTime(
+            "Test",
+            TimeSpan.FromMilliseconds(2));
+
+        Assert.True(metrics.TryGet("Test", out var metric));
+        Assert.Equal(MetricType.Timing, metric.Type);
+        Assert.Equal(2, metric.Value);
+    }
+
+    [Fact]
+    public void ClearAllowsMetricTypeToBeChanged()
+    {
+        var metrics = new MetricCollector();
+
+        metrics.Increment("Test");
+        metrics.Clear();
+
+        metrics.Set("Test", 10);
+
+        Assert.Equal(1, metrics.Count);
+
+        Assert.True(metrics.TryGet("Test", out var metric));
+        Assert.Equal(MetricType.Gauge, metric.Type);
+    }
+
+    [Fact]
     public void Increment_CreatesCounter()
     {
         var metrics = new MetricCollector();

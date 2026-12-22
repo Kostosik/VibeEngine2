@@ -23,7 +23,10 @@ if (benchmarkOptionIndex >= 0)
     {
 
         Console.Error.WriteLine(
-            "Usage: --benchmark <all|math|physics|physics-broadphase|physics-narrowphase|physics-solver|physics-system|graphics|runtime|tilemap|transforms|list|physics-queries>");
+            "Usage: --benchmark <all|math|physics|physics-broadphase|" +
+            "physics-narrowphase|physics-solver|physics-system|" +
+            "graphics|runtime|tilemap|transforms|physics-queries|" +
+            "collections|diagnostics|list>"); 
         Environment.ExitCode = 2;
         return;
     }
@@ -43,6 +46,9 @@ if (benchmarkOptionIndex >= 0)
             return;
         case "collections":
             Engine.Benchmarks.CollectionsBenchmark.Run();
+            return;
+        case "diagnostics":
+            Engine.Benchmarks.DiagnosticsBenchmark.Run();
             return;
         case "physics":
             Engine.Benchmarks.PhysicsBroadPhaseBenchmark.Run();
@@ -85,7 +91,8 @@ if (benchmarkOptionIndex >= 0)
             Console.WriteLine(
                 "Available benchmarks: all, math, physics, physics-broadphase, " +
                 "physics-narrowphase, physics-solver, physics-system, " +
-                "graphics, runtime, tilemap, transforms, physics-queries");
+                "graphics, runtime, tilemap, transforms, physics-queries, " +
+                "collections, diagnostics");
             return;
 
         default:

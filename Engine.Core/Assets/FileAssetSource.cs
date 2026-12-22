@@ -6,132 +6,60 @@ public sealed class FileAssetSource :
 {
     private readonly string _rootDirectory;
 
-    public FileAssetSource(
-        string rootDirectory)
+    public FileAssetSource(string rootDirectory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(
             rootDirectory);
 
-        _rootDirectory =
-            Path.GetFullPath(
-                rootDirectory);
+        _rootDirectory = Path.GetFullPath(
+            rootDirectory);
     }
 
-    public ReadOnlyMemory<byte> Load(
-        AssetPath path)
+    public ReadOnlyMemory<byte> Load(AssetPath path)
     {
-        if (string.IsNullOrWhiteSpace(path.Value))
-        {
-            throw new ArgumentException(
-                "Asset path is empty.",
-                nameof(path));
-        }
-
         var fullPath = ResolveAssetPath(path);
 
-        var relativePath =
-            Path.GetRelativePath(
-                _rootDirectory,
-                fullPath);
-
-        if (Path.IsPathRooted(relativePath) ||
-            relativePath == ".." ||
-            relativePath.StartsWith(
-                ".." + Path.DirectorySeparatorChar,
-                StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException(
-                $"Asset path '{path}' escapes the asset root.");
-        }
-
-        if (!File.Exists(fullPath))
-        {
-            throw new FileNotFoundException(
-                $"Asset '{path}' was not found.",
-                fullPath);
-        }
-
-        return File.ReadAllBytes(
-            fullPath);
+        return File.ReadAllBytes(fullPath);
     }
 
     public async ValueTask<ReadOnlyMemory<byte>> LoadAsync(
-    AssetPath path,
-    CancellationToken cancellationToken = default)
+        AssetPath path,
+        CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(path.Value))
-        {
-            throw new ArgumentException(
-                "Asset path is empty.",
-                nameof(path));
-        }
+        cancellationToken.ThrowIfCancellationRequested();
 
-        var fullPath = ResolveAssetPath(path);
+        var fullPath = ResolveAssetPath(
+            path,
+            cancellationToken);
 
-        var relativePath =
-            Path.GetRelativePath(
-                _rootDirectory,
-                fullPath);
-
-        if (Path.IsPathRooted(relativePath) ||
-            relativePath == ".." ||
-            relativePath.StartsWith(
-                ".." + Path.DirectorySeparatorChar,
-                StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException(
-                $"Asset path '{path}' escapes the asset root.");
-        }
-
-        if (!File.Exists(fullPath))
-        {
-            throw new FileNotFoundException(
-                $"Asset '{path}' was not found.",
-                fullPath);
-        }
-
-        var data =
-            await File.ReadAllBytesAsync(
+        return await File.ReadAllBytesAsync(
                 fullPath,
-                cancellationToken);
-
-        return data;
+                cancellationToken)
+            .ConfigureAwait(false);
     }
 
-    private void EnsureAssetRootIsNotReparsePoint()
+    private string ResolveAssetPath(
+        AssetPath path,
+        CancellationToken cancellationToken = default)
     {
-        if (!Directory.Exists(_rootDirectory))
-        {
-            return;
-        }
-
-        var attributes = File.GetAttributes(_rootDirectory);
-
-        if ((attributes & FileAttributes.ReparsePoint) != 0)
-        {
-            throw new InvalidOperationException(
-                $"Asset root '{_rootDirectory}' must not be a symbolic link or reparse point.");
-        }
-    }
-
-    private string ResolveAssetPath(AssetPath path)
-    {
-        EnsureAssetRootIsNotReparsePoint();
-        if (string.IsNullOrWhiteSpace(path.Value))
+        if (!path.IsValid)
         {
             throw new ArgumentException(
-                "Asset path is empty.",
+                "Asset path is invalid.",
                 nameof(path));
         }
 
         var fullPath = Path.GetFullPath(
-            Path.Combine(_rootDirectory, path.Value));
+            Path.Combine(
+                _rootDirectory,
+                path.Value));
 
         var relativePath = Path.GetRelativePath(
             _rootDirectory,
             fullPath);
 
         if (Path.IsPathRooted(relativePath) ||
+            relativePath == "." ||
             relativePath == ".." ||
             relativePath.StartsWith(
                 ".." + Path.DirectorySeparatorChar,
@@ -144,38 +72,77 @@ public sealed class FileAssetSource :
                 $"Asset path '{path}' escapes the asset root.");
         }
 
-        var currentPath = _rootDirectory;
-
-        var segments = relativePath.Split(
-            new[]
-            {
-            Path.DirectorySeparatorChar,
-            Path.AltDirectorySeparatorChar
-            },
-            StringSplitOptions.RemoveEmptyEntries);
-
-        foreach (var segment in segments)
+        try
         {
-            currentPath = Path.Combine(
-                currentPath,
-                segment);
+            EnsureNotReparsePoint(
+                _rootDirectory,
+                path);
 
-            if (!File.Exists(currentPath) &&
-                !Directory.Exists(currentPath))
+            var currentPath = _rootDirectory;
+
+            var segments = relativePath.Split(
+                new[]
+                {
+                    Path.DirectorySeparatorChar,
+                    Path.AltDirectorySeparatorChar
+                },
+                StringSplitOptions.RemoveEmptyEntries);
+
+            FileAttributes attributes = default;
+
+            foreach (var segment in segments)
             {
-                break;
+                cancellationToken
+                    .ThrowIfCancellationRequested();
+
+                currentPath = Path.Combine(
+                    currentPath,
+                    segment);
+
+                attributes = EnsureNotReparsePoint(
+                    currentPath,
+                    path);
             }
 
-            var attributes = File.GetAttributes(currentPath);
-
-            if ((attributes & FileAttributes.ReparsePoint) != 0)
+            if ((attributes & FileAttributes.Directory) != 0)
             {
-                throw new InvalidOperationException(
-                    $"Asset path '{path}' traverses a symbolic link " +
-                    "or reparse point.");
+                throw new FileNotFoundException(
+                    $"Asset '{path}' is not a file.",
+                    fullPath);
             }
+        }
+        catch (DirectoryNotFoundException exception)
+        {
+            throw new FileNotFoundException(
+                $"Asset '{path}' was not found.",
+                fullPath,
+                exception);
+        }
+        catch (FileNotFoundException exception)
+            when (exception.FileName != fullPath)
+        {
+            throw new FileNotFoundException(
+                $"Asset '{path}' was not found.",
+                fullPath,
+                exception);
         }
 
         return fullPath;
+    }
+
+    private static FileAttributes EnsureNotReparsePoint(
+        string fullPath,
+        AssetPath assetPath)
+    {
+        var attributes = File.GetAttributes(fullPath);
+
+        if ((attributes & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new InvalidOperationException(
+                $"Asset path '{assetPath}' traverses " +
+                "a symbolic link or reparse point.");
+        }
+
+        return attributes;
     }
 }

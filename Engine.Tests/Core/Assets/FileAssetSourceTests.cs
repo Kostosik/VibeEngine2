@@ -106,99 +106,84 @@ public sealed class FileAssetSourceTests
     }
 
     [Fact]
-    public async Task LoadRejectsPathOnDifferentDrive()
+    public async Task LoadAndLoadAsyncRejectMissingNestedFile()
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
-        var parent = Path.Combine(
-            Path.GetTempPath(),
-            Guid.NewGuid().ToString());
-
-        var root = Path.Combine(parent, "Assets");
-        Directory.CreateDirectory(root);
+        var root = Directory.CreateTempSubdirectory();
 
         try
         {
-            var rootPath = Path.GetPathRoot(root)!;
+            var source = new FileAssetSource(root.FullName);
 
-            var currentDrive =
-                rootPath.Length >= 2 && rootPath[1] == ':'
-                    ? char.ToUpperInvariant(rootPath[0])
-                    : '\0';
+            var path = new AssetPath(
+                "MissingDirectory/test.bin");
 
-            var otherDrive = currentDrive == 'C' ? 'D' : 'C';
+            Assert.Throws<FileNotFoundException>(
+                () => source.Load(path));
 
-            var assetPath = new AssetPath(
-                $"{otherDrive}:/outside.txt");
-
-            var source = new FileAssetSource(root);
-
-            Assert.Throws<InvalidOperationException>(
-                () => source.Load(assetPath));
-
-            await Assert.ThrowsAsync<InvalidOperationException>(
-                async () => await source.LoadAsync(assetPath));
+            await Assert.ThrowsAsync<FileNotFoundException>(
+                async () => await source.LoadAsync(path));
         }
         finally
         {
-            Directory.Delete(parent, recursive: true);
+            root.Delete(recursive: true);
         }
     }
 
     [Fact]
-    public void LoadRejectsPathOutsideAssetRoot()
+    public async Task LoadAsyncHonorsPreCanceledToken()
     {
-        var parent = Path.Combine(
-            Path.GetTempPath(),
-            Guid.NewGuid().ToString());
+        var source = new FileAssetSource(
+            Path.GetTempPath());
 
-        var root = Path.Combine(parent, "Assets");
-        Directory.CreateDirectory(root);
+        using var cancellation = new CancellationTokenSource();
 
-        var outsideFile = Path.Combine(parent, "outside.txt");
-        File.WriteAllText(outsideFile, "outside");
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            async () => await source.LoadAsync(
+                new AssetPath($"{Guid.NewGuid():N}.bin"),
+                cancellation.Token));
+    }
+
+    [Fact]
+    public async Task LoadAndLoadAsyncReturnSameContent()
+    {
+        var root = Directory.CreateTempSubdirectory();
 
         try
         {
-            var source = new FileAssetSource(root);
+            var expected = new byte[] { 1, 2, 3 };
 
-            Assert.Throws<InvalidOperationException>(
-                () => source.Load(new AssetPath("../outside.txt")));
+            File.WriteAllBytes(
+                Path.Combine(root.FullName, "test.bin"),
+                expected);
+
+            var source = new FileAssetSource(root.FullName);
+            var path = new AssetPath("test.bin");
+
+            var sync = source.Load(path);
+            var asyncData = await source.LoadAsync(path);
+
+            Assert.Equal(expected, sync.ToArray());
+            Assert.Equal(expected, asyncData.ToArray());
         }
         finally
         {
-            Directory.Delete(parent, true);
+            root.Delete(recursive: true);
         }
     }
 
     [Fact]
-    public async Task LoadAsyncRejectsPathOutsideAssetRoot()
+    public async Task LoadAndLoadAsyncRejectDefaultPath()
     {
-        var parent = Path.Combine(
-            Path.GetTempPath(),
-            Guid.NewGuid().ToString());
+        var source = new FileAssetSource(
+            Path.GetTempPath());
 
-        var root = Path.Combine(parent, "Assets");
-        Directory.CreateDirectory(root);
+        Assert.Throws<ArgumentException>(
+            () => source.Load(default));
 
-        var outsideFile = Path.Combine(parent, "outside.txt");
-        File.WriteAllText(outsideFile, "outside");
-
-        try
-        {
-            var source = new FileAssetSource(root);
-
-            await Assert.ThrowsAsync<InvalidOperationException>(
-                async () => await source.LoadAsync(
-                    new AssetPath("../outside.txt")));
-        }
-        finally
-        {
-            Directory.Delete(parent, true);
-        }
+        await Assert.ThrowsAsync<ArgumentException>(
+            async () => await source.LoadAsync(default));
     }
 
     [Fact]

@@ -620,64 +620,53 @@ player.EnqueueCommands(new Tick(1), queue);
 
 ### 10.1. Диагностические сообщения
 
-\`Diagnostic\` содержит уровень, код, сообщение и необязательное исключение.
+`Diagnostic` — readonly record struct с уровнем, кодом, сообщением и необязательным Exception. Уровни `DiagnosticLevel`: Trace, Debug, Info, Warning, Error, Critical.
 
-\`DiagnosticLevel\` включает:
+`IDiagnosticSink.Report(Diagnostic)` принимает сообщение; `IsEnabled(DiagnosticLevel)` по умолчанию возвращает true для совместимости существующих реализаций.
 
-- \`Trace\`;
-- \`Debug\`;
-- \`Info\`;
-- \`Warning\`;
-- \`Error\`;
-- \`Critical\`.
-
-\`IDiagnosticSink\` — контракт приёмника диагностических сообщений. В Engine.Core доступны:
-
-- \`DiagnosticCollector\` — хранит сообщения в памяти и предоставляет \`Diagnostics\`, \`Count\` и \`Clear()\`;
-- \`DiagnosticLogger\` — переводит диагностические сообщения в вызовы \`ILogger\`;
-- \`CompositeDiagnosticSink\` — передаёт сообщение всем указанным приёмникам.
-
-\`DiagnosticReporter\` привязывает источник к диагностике и предоставляет методы \`Trace\`, \`Debug\`, \`Info\`, \`Warning\`, \`Error\` и \`Critical\`.
+- `NullDiagnosticSink.Instance` отключает все уровни и игнорирует сообщения.
+- `DiagnosticReporter` предоставляет Trace, Debug, Info, Warning, Error, Critical и IsEnabled. Проверяет непустые код и сообщение даже при отключённом уровне; формирует код source.code только после проверки фильтра.
+- `CompositeDiagnosticSink` копирует массив приёмников, отклоняет null, сохраняет порядок и отправляет сообщения только включённым приёмникам. IsEnabled возвращает true при наличии хотя бы одного включённого приёмника. Пустая композиция отключена. Исключение прерывает доставку (fail-fast); владение и освобождение приёмников остаются у вызывающего кода.
+- `DiagnosticCollector` предоставляет Count, MaxCount, Diagnostics и Clear. Конструктор без параметров сохраняет практически неограниченное хранение (int.MaxValue); конструктор с положительным maxCount сохраняет последние N сообщений. При заполнении перезапись старейшего сообщения выполняется за O(1). Память выделяется постепенно; лимит относится к количеству, не байтам. Diagnostics — защищённое живое read-only представление в хронологическом порядке, не снимок. Clear освобождает ссылки на сообщения, сохраняя ёмкость. Не изменяйте коллекцию во время обхода; для частого чтения предпочтителен индексный обход.
 
 ~~~csharp
-var collector = new DiagnosticCollector();
-
-var diagnostics = new DiagnosticReporter(
-    collector,
-    "Game");
-
-diagnostics.Warning(
-    "SpawnFailed",
-    "Не удалось создать игрового персонажа.");
+var collector = new DiagnosticCollector(maxCount: 4096);
+var diagnostics = new DiagnosticReporter(collector, "Game");
+if (diagnostics.IsEnabled(DiagnosticLevel.Debug))
+{
+    diagnostics.Debug("Spawn", $"Entity count: {collector.Count}");
+}
 ~~~
 
-В приёмник поступит код с префиксом источника: \`Game.SpawnFailed\`.
+Предварительная проверка нужна для исключения затрат на вычисление аргументов и интерполяцию у вызывающего кода. Прямой вызов Report произвольного sink не гарантирует фильтрацию: это контракт конкретной реализации.
 
 ### 10.2. Фатальные ошибки
 
-\`FatalError\` предоставляет методы \`Throw(code, message)\` и \`Throw(code, message, innerException)\`.
-
-Метод пытается отправить сообщение уровня \`Critical\`, после чего выбрасывает \`FatalEngineException\`. Ошибка диагностического приёмника не подменяет исходное фатальное исключение: ошибка отправки сохраняется в \`Exception.Data\`.
+`FatalError.Throw(code, message)` и перегрузка с innerException пытаются отправить Critical, затем выбрасывают FatalEngineException. Ошибка отправки сохраняется в Exception.Data["DiagnosticReportingException"] и не подменяет фатальное исключение.
 
 ### 10.3. Логирование
 
-\`ILogger\` — контракт логгера с методами \`Trace\`, \`Debug\`, \`Info\`, \`Warning\`, \`Error\` и \`Critical\`.
+`ILogger` сохраняет шесть методов Trace, Debug, Info, Warning, Error, Critical. Добавлены стандартные методы IsEnabled(level) (true по умолчанию) и Log(level, message, exception = null). Стандартный Log проверяет уровень и сообщение, фильтрует и передаёт сообщение соответствующему методу; исключение добавляется как текст Exception.ToString(). Реализация может переопределить Log для структурированной передачи исключения. Прямые вызовы старых методов фильтруются только самой реализацией.
 
-Engine.Core определяет интерфейс, но не предоставляет здесь конкретную инфраструктуру вывода логов. Конкретный логгер выбирается на уровне приложения или соответствующей подсистемы.
+`DiagnosticLogger` проверяет уровень, делегирует фильтрацию ILogger, формирует сообщение [code] message и передаёт Exception в Log. `NullLogger.Instance` отключает все уровни и игнорирует вызовы.
+
+Core не определяет инфраструктуру вывода, ротации или асинхронной доставки логов.
 
 ### 10.4. Метрики
 
-\`MetricCollector\` поддерживает три типа метрик:
-
 | Тип | Метод | Семантика |
 |---|---|---|
-| Counter | \`Increment(name, value)\` | Увеличение счётчика |
-| Gauge | \`Set(name, value)\` | Установка текущего значения |
-| Timing | \`RecordTime(name, duration)\` | Запись длительности в миллисекундах |
+| Counter | Increment(name, value = 1) | Накопление конечных неотрицательных значений |
+| Gauge | Set(name, value) | Замена конечным значением, включая отрицательное |
+| Timing | RecordTime(name, duration) | Замена неотрицательной длительностью в миллисекундах |
 
-Дополнительно доступны \`TryGet\`, \`Metrics\` и \`Clear\`.
+MetricCollector сравнивает непустые имена ordinal; тип фиксируется первой записью до Clear. Конфликт типа вызывает InvalidOperationException, некорректное значение — ArgumentOutOfRangeException, не конечный результат сложения Counter — OverflowException без изменения прежнего значения. Double ограничивает точность больших счётчиков. Count, TryGet, Metrics и Clear доступны; Metrics — живое read-only представление. Число имён не ограничено, история не хранится.
 
-\`PerformanceTimer.Start()\` запускает измерение длительности, доступной через \`Elapsed\`. Это простой таймер, а не полноценный профилировщик с историей выборок.
+PerformanceTimer.Start() использует Stopwatch.GetTimestamp(), Elapsed — Stopwatch.GetElapsedTime(); default.Elapsed равен TimeSpan.Zero. Таймер неизменяемый, без создания объекта Stopwatch; это измерение длительности, не профилировщик.
+
+### 10.5. Границы ответственности
+
+DiagnosticCollector и MetricCollector требуют внешней синхронизации. Reporter, CompositeDiagnosticSink и DiagnosticLogger не гарантируют потокобезопасность переданных реализаций. Runtime координирует доступ и lifecycle, специализированные системы владеют семантикой метрик, Tooling агрегирует и профилирует, Editor отображает. Снимки GameLoop, EventBus и SystemScheduler сохраняются отдельно. Runtime пока использует неограниченный collector; Profiler должен избегать конфликтов имён метрик и продолжает выделять ProfileScope.
 
 ---
 
@@ -744,8 +733,8 @@ Engine.Core предоставляет фундаментальные механ
 - **Assets and resources:** \`AssetPath\`, \`IAssetSource\`, \`IAsyncAssetSource\`, \`FileAssetSource\`, \`IResourceLoader<TResource>\`, \`ResourceManager<TResource>\`, \`TextResourceLoader\`.
 - **Determinism:** \`DeterministicRandom\`, \`IDeterministicState\`, \`DeterministicStateHasher\`, \`DeterministicStateHash\`, \`DeterministicSimulationVersion\`.
 - **Replay:** \`Replay\`, \`ReplayFrame\`, \`ReplayCommandData\`, \`ReplayCommandRegistry\`, \`ReplayRecorder\`, \`ReplayPlayer\`, \`ReplaySerializer\`.
-- **Diagnostics:** \`Diagnostic\`, \`DiagnosticLevel\`, \`IDiagnosticSink\`, \`DiagnosticReporter\`, \`DiagnosticCollector\`, \`DiagnosticLogger\`, \`CompositeDiagnosticSink\`, \`FatalError\`, \`FatalEngineException\`, \`Metric\`, \`MetricType\`, \`MetricCollector\`, \`PerformanceTimer\`.
-- **Logging:** \`ILogger\`.
+- **Diagnostics:** \`Diagnostic\`, \`DiagnosticLevel\`, \`IDiagnosticSink\`, `NullDiagnosticSink`, \`DiagnosticReporter\`, \`DiagnosticCollector\`, \`DiagnosticLogger\`, \`CompositeDiagnosticSink\`, \`FatalError\`, \`FatalEngineException\`, \`Metric\`, \`MetricType\`, \`MetricCollector\`, \`PerformanceTimer\`.
+- **Logging:** `ILogger`, `NullLogger`.
 - **Collections:** \`SparseSet\`.
 - **Math:** полный состав математического API — в [Engine.Core.Math API](Math.md).
 - **IDs:** \`Engine.Core.IDs.Id\`.

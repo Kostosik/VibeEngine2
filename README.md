@@ -61,25 +61,9 @@ dotnet test .\VibeEngine2.sln --configuration Release
 
 ## Документация
 
-- [Справочник API](docs/API/README.md) — навигация по документации публичного API, разбитой по подсистемам.
-- [Документация редактора](docs/editor/UI-Authoring.md) — внутренняя реализация UI authoring; не часть игрового API.
-- [AI Guide](docs/guides/AI.md) — подключение AI, агенты, Behavior Trees, Utility AI, восприятие и память.
-- [Архитектура движка](docs/ENGINE.md) — устройство Engine, Runtime и границы ответственности.
-- [Индекс проектов и типов](docs/PROJECT_INDEX.md) — где искать проекты, типы и зависимости.
-- [Матрица поддержки и ограничений](docs/SUPPORT_MATRIX.md) — подтверждённые сценарии, ограничения и непроверенные области.
-- [Отчёт о готовности](docs/reports/READINESS_REPORT.md) — отдельная оценка Editor, Game.Sandbox и Engine с указанием имеющихся свидетельств.
-- [План развития движка](docs/strategy/ENGINE_DEVELOPMENT_PLAN.md) — долгосрочная стратегия и последовательность аудита.
-- [Roadmap реализации](docs/roadmaps/README.md) — приоритетные этапы, зависимости и критерии готовности.
-- [Аудиты](docs/audits/) — результаты проверок архитектуры и подсистем.
-- [Аудит Editor](docs/audits/01-EDITOR.md) — документы, Hierarchy, Inspector, Viewport и Undo/Redo.
-- [Аудит Content Pipeline](docs/audits/02-CONTENT-PIPELINE.md) — каталог ресурсов, loaders, кэширование, зависимости и Hot Reload.
-- [Аудит Scene и World](docs/audits/03-SCENE-AND-WORLD.md) — ECS/World, Transform, сериализация сцен, Prefab, chunk streaming и startup scene workflow.
-- [Аудит Runtime](docs/audits/04-RUNTIME.md) — EngineGame, GameLoop, SystemScheduler, commands/events, diagnostics, Host и запуск отдельной игры.
-- [Аудит 2D Engine](docs/audits/05-2D-ENGINE.md) — спрайты и материалы, TileSet/Tilemap, камера, анимация, физика, частицы, UI, аудио и навигация.
-- [Аудит 3D Engine](docs/audits/06-3D-ENGINE.md) — mesh rendering, Camera3D, Transform, Physics 3D, Animation, import, serialization и Editor workflow.
-- [Аудит Developer Tools](docs/audits/07-DEVELOPER-TOOLS.md) — console, diagnostics, profiling, validation, ECS inspection, debug visualization и benchmarks.
-- [Аудит Build и Platforms](docs/audits/08-BUILD-AND-PLATFORMS.md) — создание игровых проектов, Runtime Builder, Play/Stop/Restart, дистрибутив и платформенные ограничения.
-- [Диагностика и восстановление](docs/TROUBLESHOOTING.md) — действия при проблемах создания, сборки и запуска проекта.
+[Единый индекс документации](docs/README.md) — архитектура, API, руководства, ROADMAP, аудиты и отчёты.
+
+Основные точки входа: [API](docs/API/README.md), [архитектура](docs/ENGINE.md), [матрица поддержки](docs/SUPPORT_MATRIX.md), [ROADMAP](docs/roadmaps/README.md).
 
 ## Границы первой версии
 

@@ -1381,7 +1381,14 @@ public sealed class EngineRuntimeTests
             throw new NotSupportedException(
                 "FakeAudioManager does not create audio listeners.");
         }
+        public void PlayOneShot(IAudioBuffer buffer)
+        {
+            throw new NotSupportedException();
+        }
 
+        public void Update()
+        {
+        }
         public IAudioBuffer Load(AssetPath assetPath)
         {
             throw new NotSupportedException(

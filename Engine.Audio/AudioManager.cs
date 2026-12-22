@@ -8,7 +8,7 @@ public sealed class AudioManager :
 {
     private readonly IAudioDevice _device;
     private readonly IAudioResourceManager _resources;
-
+    private readonly List<IAudioSource> _managedSources = [];
     private bool _disposed;
     private bool _shutdownStarted;
     private bool _sourcesReleased;
@@ -51,6 +51,76 @@ public sealed class AudioManager :
 
         return _device.CreateSource(
             buffer);
+    }
+
+    public void Update()
+    {
+        EnsureNotDisposed();
+        _device.ValidateExecutionContext();
+
+        List<Exception>? errors = null;
+
+        for (var i = _managedSources.Count - 1; i >= 0; i--)
+        {
+            var source = _managedSources[i];
+
+            try
+            {
+                if (source.State is not
+                    (AudioPlaybackState.Completed or
+                     AudioPlaybackState.Stopped))
+                {
+                    continue;
+                }
+
+                source.Dispose();
+
+                var lastIndex = _managedSources.Count - 1;
+
+                _managedSources[i] = _managedSources[lastIndex];
+                _managedSources.RemoveAt(lastIndex);
+            }
+            catch (Exception exception)
+            {
+                (errors ??= []).Add(exception);
+            }
+        }
+
+        if (errors is not null)
+        {
+            throw new AggregateException(
+                "Failed to update managed audio sources.",
+                errors);
+        }
+    }
+
+    public void PlayOneShot(IAudioBuffer buffer)
+    {
+        EnsureNotDisposed();
+        _device.ValidateExecutionContext();
+
+        var source = Play(buffer);
+
+        try
+        {
+            _managedSources.Add(source);
+        }
+        catch (Exception registrationException)
+        {
+            try
+            {
+                source.Dispose();
+            }
+            catch (Exception cleanupException)
+            {
+                throw new AggregateException(
+                    "Failed to register and dispose managed audio source.",
+                    registrationException,
+                    cleanupException);
+            }
+
+            throw;
+        }
     }
 
     public IAudioSource Play(IAudioBuffer buffer)
@@ -101,6 +171,8 @@ public sealed class AudioManager :
         if (!_sourcesReleased)
         {
             _device.ReleaseSources();
+
+            _managedSources.Clear();
 
             _sourcesReleased = true;
         }

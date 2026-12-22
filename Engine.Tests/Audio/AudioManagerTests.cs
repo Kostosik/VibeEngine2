@@ -153,12 +153,64 @@ public sealed class AudioManagerTests
 
         var second = Assert.IsType<TestAudioSource>(
             manager.Play(buffer));
+        manager.PlayOneShot(buffer);
 
+        var managed = Assert.IsType<TestAudioSource>(
+            device.LastCreatedSource);
         manager.Dispose();
-
+        Assert.True(managed.Disposed);
         Assert.True(first.Disposed);
         Assert.True(second.Disposed);
         Assert.True(device.Disposed);
+    }
+
+    [Fact]
+    public void Update_ContinuesCleanupAndRetriesFailedSources()
+    {
+        var path = new AssetPath("test.wav");
+        var device = new TestAudioDevice();
+
+        using var manager = new AudioManager(
+            new InMemoryAssetSource(path, CreateTestWav()),
+            device);
+
+        var buffer = manager.Load(path);
+
+        manager.PlayOneShot(buffer);
+
+        var first = Assert.IsType<TestAudioSource>(
+            device.LastCreatedSource);
+
+        manager.PlayOneShot(buffer);
+
+        var second = Assert.IsType<TestAudioSource>(
+            device.LastCreatedSource);
+
+        first.Complete();
+        second.Complete();
+
+        second.ThrowOnDispose = true;
+
+        try
+        {
+            var exception = Assert.Throws<AggregateException>(
+                manager.Update);
+
+            Assert.Single(exception.InnerExceptions);
+
+            Assert.True(first.Disposed);
+            Assert.False(second.Disposed);
+        }
+        finally
+        {
+            second.ThrowOnDispose = false;
+        }
+
+        manager.Update();
+
+        Assert.True(second.Disposed);
+
+        manager.Update();
     }
 
     [Fact]
@@ -195,6 +247,109 @@ public sealed class AudioManagerTests
         Assert.Equal(
             1,
             device.BufferDisposalsBeforeDeviceDispose);
+    }
+
+    [Fact]
+    public void Update_ReleasesMultipleManagedSources()
+    {
+        var path = new AssetPath("test.wav");
+        var device = new TestAudioDevice();
+
+        using var manager = new AudioManager(
+            new InMemoryAssetSource(path, CreateTestWav()),
+            device);
+
+        var buffer = manager.Load(path);
+
+        var sources = new List<TestAudioSource>();
+
+        for (var i = 0; i < 100; i++)
+        {
+            manager.PlayOneShot(buffer);
+
+            sources.Add(
+                Assert.IsType<TestAudioSource>(
+                    device.LastCreatedSource));
+        }
+
+        for (var i = 0; i < sources.Count; i += 2)
+        {
+            sources[i].Complete();
+        }
+
+        manager.Update();
+
+        for (var i = 0; i < sources.Count; i++)
+        {
+            Assert.Equal(i % 2 == 0, sources[i].Disposed);
+        }
+
+        foreach (var source in sources)
+        {
+            if (!source.Disposed)
+            {
+                source.Complete();
+            }
+        }
+
+        manager.Update();
+
+        Assert.All(sources, source =>
+            Assert.True(source.Disposed));
+    }
+
+    [Fact]
+    public void Update_DoesNotDisposeManualSources()
+    {
+        var path = new AssetPath("test.wav");
+        var device = new TestAudioDevice();
+
+        using var manager = new AudioManager(
+            new InMemoryAssetSource(path, CreateTestWav()),
+            device);
+
+        var buffer = manager.Load(path);
+
+        using var source = Assert.IsType<TestAudioSource>(
+            manager.Play(buffer));
+
+        source.Complete();
+
+        manager.Update();
+
+        Assert.False(source.Disposed);
+    }
+
+    [Fact]
+    public void Update_DisposesCompletedManagedSources()
+    {
+        var path = new AssetPath("test.wav");
+        var device = new TestAudioDevice();
+
+        using var manager = new AudioManager(
+            new InMemoryAssetSource(path, CreateTestWav()),
+            device);
+
+        var buffer = manager.Load(path);
+
+        manager.PlayOneShot(buffer);
+
+        var source = Assert.IsType<TestAudioSource>(
+            device.LastCreatedSource);
+
+        Assert.True(source.Played);
+
+        manager.Update();
+
+        Assert.False(source.Disposed);
+
+        source.Complete();
+
+        manager.Update();
+
+        Assert.True(source.Disposed);
+
+        manager.Update();
     }
 
     private static byte[] CreateTestWav()
@@ -415,6 +570,11 @@ public sealed class AudioManagerTests
     private sealed class TestAudioSource :
         IAudioSource
     {
+        public bool ThrowOnDispose { get; set; }
+        public void Complete()
+        {
+            State = AudioPlaybackState.Completed;
+        }
         public AudioPlaybackState State { get; private set; } =
     AudioPlaybackState.Ready;
         public bool Played { get; private set; }
@@ -485,6 +645,17 @@ public sealed class AudioManagerTests
 
         public void Dispose()
         {
+            if (Disposed)
+            {
+                return;
+            }
+
+            if (ThrowOnDispose)
+            {
+                throw new InvalidOperationException(
+                    "Source disposal failed.");
+            }
+
             Disposed = true;
         }
     }

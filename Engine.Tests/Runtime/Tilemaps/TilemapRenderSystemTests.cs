@@ -266,7 +266,14 @@ public sealed class TilemapRenderSystemTests
 
         public IAudioSource Play(IAudioBuffer buffer) =>
             throw new NotSupportedException();
+        public void PlayOneShot(IAudioBuffer buffer)
+        {
+            throw new NotSupportedException();
+        }
 
+        public void Update()
+        {
+        }
         public void Dispose()
         {
         }

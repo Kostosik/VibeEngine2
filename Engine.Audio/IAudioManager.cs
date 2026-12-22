@@ -10,13 +10,17 @@ public interface IAudioManager : IDisposable
 
     IAudioSource Play(IAudioBuffer buffer);
 
-    IAudioListener CreateListener();
+    /// <summary>
+    /// Plays a sound and automatically releases its
+    /// source after playback completes.
+    /// </summary>
+    void PlayOneShot(IAudioBuffer buffer);
 
     /// <summary>
-    /// Validates whether the current execution context
-    /// allows operations on this audio device.
+    /// Updates managed playback and releases
+    /// completed audio sources.
     /// </summary>
-    void ValidateExecutionContext()
-    {
-    }
+    void Update();
+
+    IAudioListener CreateListener();
 }

@@ -877,7 +877,14 @@ public sealed class SpriteRenderSystemTests
         {
             throw new NotSupportedException();
         }
+        public void PlayOneShot(IAudioBuffer buffer)
+        {
+            throw new NotSupportedException();
+        }
 
+        public void Update()
+        {
+        }
         public IAudioBuffer Load(AssetPath assetPath)
         {
             throw new NotSupportedException();

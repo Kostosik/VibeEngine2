@@ -180,7 +180,14 @@ public sealed class AudioEcsSystemTests
 
             return buffer;
         }
+        public void PlayOneShot(IAudioBuffer buffer)
+        {
+            throw new NotSupportedException();
+        }
 
+        public void Update()
+        {
+        }
         public IAudioSource CreateSource(IAudioBuffer buffer)
         {
             var source = new FakeAudioSource();

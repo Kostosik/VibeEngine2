@@ -8,6 +8,33 @@ namespace Engine.Tests.Audio;
 public sealed class AudioSmokeTests
 {
     [Fact]
+    public void Source_ReportsNaturalPlaybackCompletion()
+    {
+        var path = new AssetPath("Sounds/smoke.wav");
+
+        var assets = new InMemoryAssetSource(
+            path,
+            CreateTestWav());
+
+        using var device = new OpenALAudioDevice();
+
+        using var audio = new AudioManager(
+            assets,
+            device);
+
+        var buffer = audio.Load(path);
+
+        using var source = audio.Play(buffer);
+
+        var completed = SpinWait.SpinUntil(
+            () => source.State == AudioPlaybackState.Completed,
+            TimeSpan.FromSeconds(3));
+
+        Assert.True(completed);
+        Assert.Equal(AudioPlaybackState.Completed, source.State);
+    }
+
+    [Fact]
     public void LoadWavAndPlayThroughOpenAL()
     {
         var path =

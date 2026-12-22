@@ -9,4 +9,10 @@ public interface IAudioDevice : IDisposable
     IAudioSource CreateSource(IAudioBuffer buffer);
 
     IAudioListener CreateListener();
+
+    /// <summary>
+    /// Releases all remaining audio sources without
+    /// disposing the device or its buffers.
+    /// </summary>
+    void ReleaseSources();
 }

@@ -11,7 +11,9 @@ public sealed class OpenALAudioDevice : IAudioDevice
     Environment.CurrentManagedThreadId;
     private unsafe Device* _device;
     private unsafe Context* _context;
-
+    private readonly HashSet<OpenALAudioSource> _sources = [];
+    private readonly HashSet<OpenALAudioBuffer> _buffers = [];
+    private readonly HashSet<OpenALAudioListener> _listeners = [];
     private bool _disposed;
 
     public IAudioBuffer CreateBuffer(AudioData data)
@@ -93,44 +95,74 @@ public sealed class OpenALAudioDevice : IAudioDevice
             this);
     }
 
+    private static void DisposeResources<T>(
+    HashSet<T> resources,
+    List<Exception> errors)
+    where T : IDisposable
+    {
+        foreach (var resource in resources.ToArray())
+        {
+            try
+            {
+                resource.Dispose();
+            }
+            catch (Exception exception)
+            {
+                errors.Add(exception);
+            }
+        }
+    }
+    public void ReleaseSources()
+    {
+        ThrowIfDisposed();
+        EnsureOwnerThread();
+
+        var errors = new List<Exception>();
+
+        DisposeResources(_sources, errors);
+
+        if (errors.Count > 0)
+        {
+            throw new AggregateException(
+                "One or more OpenAL sources failed to dispose.",
+                errors);
+        }
+    }
     public void Dispose()
     {
         if (_disposed)
         {
             return;
         }
+
         EnsureOwnerThread();
-        _disposed = true;
 
         var errors = new List<Exception>();
 
+        DisposeResources(_sources, errors);
+        DisposeResources(_listeners, errors);
+        DisposeResources(_buffers, errors);
+
+        _disposed = true;
+
         unsafe
         {
-            try
-            {
-                if (_context != null &&
-                    _alc.GetCurrentContext() == _context)
-                {
-                    if (!_alc.MakeContextCurrent(null))
-                    {
-                        throw new InvalidOperationException(
-                            "Failed to deactivate the OpenAL context.");
-                    }
-                }
-            }
-            catch (Exception exception)
-            {
-                errors.Add(exception);
-            }
-
             if (_context != null)
             {
-                var context = _context;
-                _context = null;
-
                 try
                 {
-                    _alc.DestroyContext(context);
+                    if (_alc.GetCurrentContext() == _context)
+                    {
+                        if (!_alc.MakeContextCurrent(null))
+                        {
+                            throw new InvalidOperationException(
+                                "Failed to deactivate the OpenAL context.");
+                        }
+                    }
+
+                    _alc.DestroyContext(_context);
+
+                    _context = null;
                 }
                 catch (Exception exception)
                 {
@@ -140,12 +172,15 @@ public sealed class OpenALAudioDevice : IAudioDevice
 
             if (_device != null)
             {
-                var device = _device;
-                _device = null;
-
                 try
                 {
-                    _alc.CloseDevice(device);
+                    if (!_alc.CloseDevice(_device))
+                    {
+                        throw new InvalidOperationException(
+                            "Failed to close the OpenAL audio device.");
+                    }
+
+                    _device = null;
                 }
                 catch (Exception exception)
                 {
@@ -153,6 +188,10 @@ public sealed class OpenALAudioDevice : IAudioDevice
                 }
             }
         }
+
+        _sources.Clear();
+        _listeners.Clear();
+        _buffers.Clear();
 
         try
         {
@@ -179,7 +218,50 @@ public sealed class OpenALAudioDevice : IAudioDevice
                 errors);
         }
     }
+    internal void RegisterSource(OpenALAudioSource source)
+    {
+        ThrowIfDisposed();
+        EnsureOwnerThread();
 
+        _sources.Add(source);
+    }
+
+    internal void UnregisterSource(OpenALAudioSource source)
+    {
+        EnsureOwnerThread();
+
+        _sources.Remove(source);
+    }
+
+    internal void RegisterBuffer(OpenALAudioBuffer buffer)
+    {
+        ThrowIfDisposed();
+        EnsureOwnerThread();
+
+        _buffers.Add(buffer);
+    }
+
+    internal void UnregisterBuffer(OpenALAudioBuffer buffer)
+    {
+        EnsureOwnerThread();
+
+        _buffers.Remove(buffer);
+    }
+
+    internal void RegisterListener(OpenALAudioListener listener)
+    {
+        ThrowIfDisposed();
+        EnsureOwnerThread();
+
+        _listeners.Add(listener);
+    }
+
+    internal void UnregisterListener(OpenALAudioListener listener)
+    {
+        EnsureOwnerThread();
+
+        _listeners.Remove(listener);
+    }
     internal unsafe void EnsureContextCurrent()
     {
         ThrowIfDisposed();

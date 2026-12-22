@@ -102,6 +102,8 @@ public sealed class OpenALAudioSource : IAudioSource
             _device.EndOperation("Bind source buffer");
 
             _buffer = openALBuffer;
+
+            _device.RegisterSource(this);
         }
         catch (Exception initializationException)
         {
@@ -424,6 +426,8 @@ public sealed class OpenALAudioSource : IAudioSource
         _disposed = true;
 
         buffer?.ReleaseReference();
+
+        _device.UnregisterSource(this);
     }
 
     private void ThrowIfDisposed()

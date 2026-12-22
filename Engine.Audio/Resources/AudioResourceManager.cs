@@ -117,22 +117,24 @@ public sealed class AudioResourceManager
             return;
         }
 
-        _disposed = true;
         DisposeLoadedBuffers();
+
+        _disposed = true;
     }
 
     private void DisposeLoadedBuffers()
     {
-        var buffers = _loaded.Values.ToArray();
-        _loaded.Clear();
+        var buffers = _loaded.ToArray();
 
         Exception? firstException = null;
 
-        foreach (var buffer in buffers)
+        foreach (var entry in buffers)
         {
             try
             {
-                buffer.Dispose();
+                entry.Value.Dispose();
+
+                _loaded.Remove(entry.Key);
             }
             catch (Exception exception)
             {
@@ -142,7 +144,9 @@ public sealed class AudioResourceManager
 
         if (firstException is not null)
         {
-            ExceptionDispatchInfo.Capture(firstException).Throw();
+            ExceptionDispatchInfo
+                .Capture(firstException)
+                .Throw();
         }
     }
 

@@ -14,6 +14,9 @@ public sealed class OpenALAudioListener : IAudioListener
 
         _device = device;
         _device.ThrowIfDisposed();
+        _device.EnsureOwnerThread();
+
+        _device.RegisterListener(this);
     }
 
     public void SetPosition(Engine.Core.Math.Vector3 position)
@@ -128,9 +131,15 @@ public sealed class OpenALAudioListener : IAudioListener
     public void Dispose()
     {
         if (_disposed)
+        {
             return;
+        }
+
         _device.EnsureOwnerThread();
+
         _disposed = true;
+
+        _device.UnregisterListener(this);
     }
 
     private void ThrowIfDisposed()

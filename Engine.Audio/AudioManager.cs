@@ -99,11 +99,20 @@ public sealed class AudioManager :
 
         try
         {
-            _resources.Dispose();
+            _device.ReleaseSources();
         }
         catch (Exception exception)
         {
             firstException = exception;
+        }
+
+        try
+        {
+            _resources.Dispose();
+        }
+        catch (Exception exception)
+        {
+            firstException ??= exception;
         }
 
         try
@@ -117,7 +126,9 @@ public sealed class AudioManager :
 
         if (firstException is not null)
         {
-            ExceptionDispatchInfo.Capture(firstException).Throw();
+            ExceptionDispatchInfo
+                .Capture(firstException)
+                .Throw();
         }
     }
 

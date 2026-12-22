@@ -96,6 +96,72 @@ public sealed class AudioManagerTests
     }
 
     [Fact]
+    public void UnloadAll_RetainsBuffersWhenDisposalFails()
+    {
+        var firstPath = new AssetPath("first.wav");
+        var secondPath = new AssetPath("second.wav");
+
+        var assets = new InMemoryAssetSource(
+            (firstPath, CreateTestWav()),
+            (secondPath, CreateTestWav()));
+
+        using var device = new TestAudioDevice();
+
+        using var resources =
+            new Engine.Audio.Resources.AudioResourceManager(
+                assets,
+                device);
+
+        var first = resources.Load(firstPath);
+        var second = resources.Load(secondPath);
+
+        device.ThrowOnBufferDispose = true;
+
+        Assert.Throws<InvalidOperationException>(
+            resources.UnloadAll);
+
+        Assert.True(resources.IsLoaded(firstPath));
+        Assert.True(resources.IsLoaded(secondPath));
+
+        Assert.Same(first, resources.Load(firstPath));
+        Assert.Same(second, resources.Load(secondPath));
+
+        device.ThrowOnBufferDispose = false;
+
+        resources.UnloadAll();
+
+        Assert.False(resources.IsLoaded(firstPath));
+        Assert.False(resources.IsLoaded(secondPath));
+    }
+
+    [Fact]
+    public void Dispose_ReleasesRemainingSources()
+    {
+        var path = new AssetPath("test.wav");
+
+        var device = new TestAudioDevice();
+
+        var assets = new InMemoryAssetSource(
+            (path, CreateTestWav()));
+
+        var manager = new AudioManager(assets, device);
+
+        var buffer = manager.Load(path);
+
+        var first = Assert.IsType<TestAudioSource>(
+            manager.CreateSource(buffer));
+
+        var second = Assert.IsType<TestAudioSource>(
+            manager.Play(buffer));
+
+        manager.Dispose();
+
+        Assert.True(first.Disposed);
+        Assert.True(second.Disposed);
+        Assert.True(device.Disposed);
+    }
+
+    [Fact]
     public void Dispose_DisposesLoadedBuffersBeforeDevice()
     {
         var path =
@@ -249,6 +315,7 @@ public sealed class AudioManagerTests
     private sealed class TestAudioDevice :
         IAudioDevice
     {
+        private readonly List<TestAudioSource> _sources = [];
         private readonly List<TestAudioBuffer> _buffers = [];
         public bool ThrowOnBufferDispose { get; set; }
         public int CreatedBufferCount { get; private set; }
@@ -281,9 +348,19 @@ public sealed class AudioManagerTests
 
             LastCreatedSource = new TestAudioSource(ThrowOnPlay);
 
+            _sources.Add(LastCreatedSource);
+
             return LastCreatedSource;
         }
+        public void ReleaseSources()
+        {
+            foreach (var source in _sources)
+            {
+                source.Dispose();
+            }
 
+            _sources.Clear();
+        }
         public IAudioListener CreateListener()
         {
             return new TestAudioListener();
@@ -329,9 +406,9 @@ public sealed class AudioManagerTests
                 return;
             }
 
-            Disposed = true;
-
             _device.OnBufferDisposed();
+
+            Disposed = true;
         }
     }
 
@@ -439,8 +516,8 @@ public sealed class AudioManagerTests
             () => manager.Dispose());
 
         Assert.Equal("Buffer disposal failed.", exception.Message);
-        Assert.True(first.Disposed);
-        Assert.True(second.Disposed);
+        Assert.False(first.Disposed);
+        Assert.False(second.Disposed);
         Assert.True(device.Disposed);
 
         Assert.Equal(
@@ -450,8 +527,6 @@ public sealed class AudioManagerTests
         // Повторный Dispose безопасен и не повторяет очистку.
         manager.Dispose();
     }
-
-    
 
     private sealed class TestAudioListener :
         IAudioListener

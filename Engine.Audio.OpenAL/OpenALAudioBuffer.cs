@@ -53,7 +53,8 @@ public sealed class OpenALAudioBuffer : IAudioBuffer
 
                 fixed (byte* dataPtr = samples)
                 {
-                    var bufferAl = _device.BeginOperation("Upload buffer data");
+                    var bufferAl =
+                        _device.BeginOperation("Upload buffer data");
 
                     bufferAl.BufferData(
                         _handle,
@@ -64,6 +65,8 @@ public sealed class OpenALAudioBuffer : IAudioBuffer
 
                     _device.EndOperation("Upload buffer data");
                 }
+
+                _device.RegisterBuffer(this);
             }
             catch (Exception initializationException)
             {
@@ -123,6 +126,8 @@ public sealed class OpenALAudioBuffer : IAudioBuffer
 
         _handle = 0;
         _disposed = true;
+
+        _device.UnregisterBuffer(this);
     }
 
     private static BufferFormat ConvertFormat(AudioFormat format)

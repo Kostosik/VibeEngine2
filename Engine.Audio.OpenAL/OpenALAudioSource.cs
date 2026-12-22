@@ -27,12 +27,13 @@ public sealed class OpenALAudioSource : IAudioSource
                 out int nativeState);
 
             operation.CheckError();
-       
 
-        _state = (SourceState)nativeState switch
+            _state = (SourceState)nativeState switch
             {
                 SourceState.Initial =>
-                    AudioPlaybackState.Ready,
+                    _state == AudioPlaybackState.Stopped
+                        ? AudioPlaybackState.Stopped
+                        : AudioPlaybackState.Ready,
 
                 SourceState.Playing =>
                     AudioPlaybackState.Playing,
@@ -40,11 +41,18 @@ public sealed class OpenALAudioSource : IAudioSource
                 SourceState.Paused =>
                     AudioPlaybackState.Paused,
 
-                SourceState.Stopped =>
-                    _state == AudioPlaybackState.Playing ||
-                    _state == AudioPlaybackState.Completed
-                        ? AudioPlaybackState.Completed
-                        : AudioPlaybackState.Stopped,
+                SourceState.Stopped => _state switch
+                {
+                    AudioPlaybackState.Playing or
+                    AudioPlaybackState.Paused or
+                    AudioPlaybackState.Completed =>
+                        AudioPlaybackState.Completed,
+
+                    AudioPlaybackState.Ready =>
+                        AudioPlaybackState.Ready,
+
+                    _ => AudioPlaybackState.Stopped
+                },
 
                 _ => throw new InvalidOperationException(
                     $"Unknown OpenAL source state: {nativeState}.")
@@ -164,6 +172,7 @@ public sealed class OpenALAudioSource : IAudioSource
         var previousBuffer = _buffer;
 
         _buffer = newBuffer;
+        _state = AudioPlaybackState.Ready;
 
         previousBuffer?.ReleaseReference();
     }
@@ -225,6 +234,7 @@ public sealed class OpenALAudioSource : IAudioSource
         var previousBuffer = _buffer;
 
         _buffer = null;
+        _state = AudioPlaybackState.Ready;
 
         previousBuffer.ReleaseReference();
     }

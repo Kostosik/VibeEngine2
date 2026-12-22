@@ -512,24 +512,22 @@ public sealed class AudioManagerTests
         var second = Assert.IsType<TestAudioBuffer>(
             manager.Load(secondPath));
 
-        var exception = Assert.Throws<InvalidOperationException>(
-            () => manager.Dispose());
-
-        device.ThrowOnBufferDispose = true;
-
         Assert.Throws<InvalidOperationException>(
             () => manager.Dispose());
 
-        Assert.False(firstBuffer.Disposed);
-        Assert.False(secondBuffer.Disposed);
+        Assert.False(first.Disposed);
+        Assert.False(second.Disposed);
         Assert.False(device.Disposed);
+
+        Assert.Throws<InvalidOperationException>(
+            () => manager.Load(firstPath));
 
         device.ThrowOnBufferDispose = false;
 
         manager.Dispose();
 
-        Assert.True(firstBuffer.Disposed);
-        Assert.True(secondBuffer.Disposed);
+        Assert.True(first.Disposed);
+        Assert.True(second.Disposed);
         Assert.True(device.Disposed);
 
         manager.Dispose();

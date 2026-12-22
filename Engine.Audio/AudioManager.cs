@@ -1,6 +1,5 @@
 ﻿using Engine.Audio.Resources;
 using Engine.Core.Assets;
-using System.Runtime.ExceptionServices;
 
 namespace Engine.Audio;
 
@@ -118,7 +117,7 @@ public sealed class AudioManager :
         _disposed = true;
     }
 
-    private void ThrowIfDisposed()
+    private void EnsureNotDisposed()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
@@ -127,12 +126,5 @@ public sealed class AudioManager :
             throw new InvalidOperationException(
                 "Audio manager shutdown has already started.");
         }
-    }
-
-    private void EnsureNotDisposed()
-    {
-        ObjectDisposedException.ThrowIf(
-            _disposed,
-            this);
     }
 }

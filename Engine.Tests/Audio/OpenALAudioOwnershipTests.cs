@@ -1,9 +1,70 @@
 ﻿using Engine.Audio.OpenAL;
+using Engine.Audio;
 
 namespace Engine.Tests.Audio;
 
 public sealed class OpenALAudioOwnershipTests
 {
+    [Fact]
+    public void Source_PreservesPlaybackStateTransitions()
+    {
+        using var device = new OpenALAudioDevice();
+
+        using var firstBuffer = device.CreateBuffer(
+            new Engine.Audio.Data.AudioData(
+                44100,
+                Engine.Audio.Data.AudioFormat.Mono16,
+                new byte[2]));
+
+        using var secondBuffer = device.CreateBuffer(
+            new Engine.Audio.Data.AudioData(
+                44100,
+                Engine.Audio.Data.AudioFormat.Mono16,
+                new byte[2]));
+
+        using var source = Assert.IsType<OpenALAudioSource>(
+            device.CreateSource(firstBuffer));
+
+        Assert.Equal(AudioPlaybackState.Ready, source.State);
+
+        source.Stop();
+
+        Assert.Equal(AudioPlaybackState.Stopped, source.State);
+
+        source.Rewind();
+
+        Assert.Equal(AudioPlaybackState.Ready, source.State);
+
+        source.SetLooping(true);
+        source.Play();
+
+        Assert.Equal(AudioPlaybackState.Playing, source.State);
+
+        source.Pause();
+
+        Assert.Equal(AudioPlaybackState.Paused, source.State);
+
+        source.Play();
+
+        Assert.Equal(AudioPlaybackState.Playing, source.State);
+
+        source.Stop();
+
+        Assert.Equal(AudioPlaybackState.Stopped, source.State);
+
+        source.SetBuffer(secondBuffer);
+
+        Assert.Equal(AudioPlaybackState.Ready, source.State);
+
+        source.Stop();
+        source.ClearBuffer();
+
+        Assert.Equal(AudioPlaybackState.Ready, source.State);
+
+        Assert.Throws<InvalidOperationException>(
+            source.Play);
+    }
+
     [Fact]
     public void Dispose_ReleasesRemainingResources()
     {

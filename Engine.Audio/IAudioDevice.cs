@@ -15,4 +15,12 @@ public interface IAudioDevice : IDisposable
     /// disposing the device or its buffers.
     /// </summary>
     void ReleaseSources();
+
+    /// <summary>
+    /// Validates whether the current execution context
+    /// allows operations on this audio device.
+    /// </summary>
+    void ValidateExecutionContext()
+    {
+    }
 }

@@ -145,15 +145,15 @@ public sealed class OpenALAudioSource : IAudioSource
 
         try
         {
-            using var operation = _device.EnterOperation();
-            var al = _device.BeginOperation("Replace source buffer");
+            
+            using var operation = _device.BeginOperation("Replace source buffer");
 
-            al.SetSourceProperty(
+            operation.Api.SetSourceProperty(
                 _handle,
                 SourceInteger.Buffer,
                 newBuffer.Handle);
 
-            _device.EndOperation("Replace source buffer");
+            operation.CheckError();
         }
         catch
         {
@@ -212,15 +212,15 @@ public sealed class OpenALAudioSource : IAudioSource
         }
 
         EnsureBufferCanBeChanged();
-        using var operation = _device.EnterOperation();
-        var al = _device.BeginOperation("Clear source buffer");
+        
+        using var operation = _device.BeginOperation("Clear source buffer");
 
-        al.SetSourceProperty(
+        operation.Api.SetSourceProperty(
             _handle,
             SourceInteger.Buffer,
             0);
 
-        _device.EndOperation("Clear source buffer");
+        operation.CheckError();
 
         var previousBuffer = _buffer;
 
@@ -256,12 +256,12 @@ public sealed class OpenALAudioSource : IAudioSource
         {
             return;
         }
-        using var operation = _device.EnterOperation();
-        var al = _device.BeginOperation("Pause source");
+        
+        using var operation = _device.BeginOperation("Pause source");
 
-        al.SourcePause(_handle);
+        operation.Api.SourcePause(_handle);
 
-        _device.EndOperation("Pause source");
+        operation.CheckError();
 
         _ = State;
     }
@@ -269,12 +269,12 @@ public sealed class OpenALAudioSource : IAudioSource
     public void Stop()
     {
         ThrowIfDisposed();
-        using var operation = _device.EnterOperation();
-        var al = _device.BeginOperation("Stop source");
+        
+        using var operation = _device.BeginOperation("Stop source");
 
-        al.SourceStop(_handle);
+        operation.Api.SourceStop(_handle);
 
-        _device.EndOperation("Stop source");
+        operation.CheckError();
 
         _state = AudioPlaybackState.Stopped;
     }
@@ -282,12 +282,12 @@ public sealed class OpenALAudioSource : IAudioSource
     public void Rewind()
     {
         ThrowIfDisposed();
-        using var operation = _device.EnterOperation();
-        var al = _device.BeginOperation("Rewind source");
+        
+        using var operation = _device.BeginOperation("Rewind source");
 
-        al.SourceRewind(_handle);
+        operation.Api.SourceRewind(_handle);
 
-        _device.EndOperation("Rewind source");
+        operation.CheckError();
 
         _state = AudioPlaybackState.Ready;
     }
@@ -302,15 +302,15 @@ public sealed class OpenALAudioSource : IAudioSource
                 nameof(gain),
                 "Gain must be finite and non-negative.");
         }
-        using var operation = _device.EnterOperation();
-        var al = _device.BeginOperation("Set source gain");
+        
+        using var operation = _device.BeginOperation("Set source gain");
 
-        al.SetSourceProperty(
+        operation.Api.SetSourceProperty(
             _handle,
             SourceFloat.Gain,
             gain);
 
-        _device.EndOperation("Set source gain");
+        operation.CheckError();
     }
 
     public void SetPitch(float pitch)
@@ -323,29 +323,29 @@ public sealed class OpenALAudioSource : IAudioSource
                 nameof(pitch),
                 "Pitch must be finite and greater than zero.");
         }
-        using var operation = _device.EnterOperation();
-        var al = _device.BeginOperation("Set source pitch");
+        
+        using var operation = _device.BeginOperation("Set source pitch");
 
-        al.SetSourceProperty(
+        operation.Api.SetSourceProperty(
             _handle,
             SourceFloat.Pitch,
             pitch);
 
-        _device.EndOperation("Set source pitch");
+        operation.CheckError();
     }
 
     public void SetLooping(bool looping)
     {
         ThrowIfDisposed();
-        using var operation = _device.EnterOperation();
-        var al = _device.BeginOperation("Set source looping");
+        
+        using var operation = _device.BeginOperation("Set source looping");
 
-        al.SetSourceProperty(
+        operation.Api.SetSourceProperty(
             _handle,
             SourceBoolean.Looping,
             looping);
 
-        _device.EndOperation("Set source looping");
+        operation.CheckError();
     }
 
     private static void ValidateVector(
@@ -367,17 +367,17 @@ public sealed class OpenALAudioSource : IAudioSource
         ThrowIfDisposed();
 
         ValidateVector(position, nameof(position));
-        using var operation = _device.EnterOperation();
-        var al = _device.BeginOperation("Set source position");
+        
+        using var operation = _device.BeginOperation("Set source position");
 
-        al.SetSourceProperty(
+        operation.Api.SetSourceProperty(
             _handle,
             SourceVector3.Position,
             position.X,
             position.Y,
             position.Z);
 
-        _device.EndOperation("Set source position");
+        operation.CheckError();
     }
 
     public void SetVelocity(Vector3 velocity)
@@ -385,17 +385,17 @@ public sealed class OpenALAudioSource : IAudioSource
         ThrowIfDisposed();
 
         ValidateVector(velocity, nameof(velocity));
-        using var operation = _device.EnterOperation();
-        var al = _device.BeginOperation("Set source velocity");
+        
+        using var operation = _device.BeginOperation("Set source velocity");
 
-        al.SetSourceProperty(
+        operation.Api.SetSourceProperty(
             _handle,
             SourceVector3.Velocity,
             velocity.X,
             velocity.Y,
             velocity.Z);
 
-        _device.EndOperation("Set source velocity");
+        operation.CheckError();
     }
 
     public void Dispose()

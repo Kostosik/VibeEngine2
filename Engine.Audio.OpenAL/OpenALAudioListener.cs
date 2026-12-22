@@ -29,14 +29,14 @@ public sealed class OpenALAudioListener : IAudioListener
             position.X,
             position.Y,
             position.Z);
-        using var operation = _device.EnterOperation();
-        var al = _device.BeginOperation("Set listener position");
 
-        al.SetListenerProperty(
+        using var operation = _device.BeginOperation("Set listener position");
+
+        operation.Api.SetListenerProperty(
             ListenerVector3.Position,
             value);
 
-        _device.EndOperation("Set listener position");
+        operation.CheckError();
     }
 
     public void SetVelocity(Engine.Core.Math.Vector3 velocity)
@@ -49,14 +49,14 @@ public sealed class OpenALAudioListener : IAudioListener
             velocity.X,
             velocity.Y,
             velocity.Z);
-        using var operation = _device.EnterOperation();
-        var al = _device.BeginOperation("Set listener velocity");
 
-        al.SetListenerProperty(
+        using var operation = _device.BeginOperation("Set listener velocity");
+
+        operation.Api.SetListenerProperty(
             ListenerVector3.Velocity,
             value);
 
-        _device.EndOperation("Set listener velocity");
+        operation.CheckError();
     }
 
     public void SetGain(float gain)
@@ -97,21 +97,21 @@ public sealed class OpenALAudioListener : IAudioListener
         up.Y,
         up.Z
         ];
-        using var operation = _device.EnterOperation();
-        var al = _device.BeginOperation(
+
+        using var operation = _device.BeginOperation(
             "Set listener orientation");
 
         unsafe
         {
             fixed (float* orientationPtr = orientation)
             {
-                al.SetListenerProperty(
+                operation.Api.SetListenerProperty(
                     ListenerFloatArray.Orientation,
                     orientationPtr);
             }
         }
 
-        _device.EndOperation("Set listener orientation");
+        operation.CheckError();
     }
 
     private static void ValidateVector(

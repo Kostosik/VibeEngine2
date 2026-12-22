@@ -64,14 +64,15 @@ public sealed class OpenALAudioSource : IAudioSource
     }
 
     public OpenALAudioSource(
-    OpenALAudioDevice device,
-    IAudioBuffer buffer)
+     OpenALAudioDevice device,
+     IAudioBuffer buffer)
     {
         ArgumentNullException.ThrowIfNull(device);
         ArgumentNullException.ThrowIfNull(buffer);
 
         _device = device;
         _device.ThrowIfDisposed();
+        _device.EnsureOwnerThread();
 
         var openALBuffer = ValidateBuffer(buffer);
 
@@ -79,9 +80,11 @@ public sealed class OpenALAudioSource : IAudioSource
 
         try
         {
-            _handle = _device.AL.GenSource();
+            var al = _device.BeginOperation("Create source");
 
-            CheckError("Create source");
+            _handle = al.GenSource();
+
+            _device.EndOperation("Create source");
 
             if (_handle == 0)
             {
@@ -89,12 +92,14 @@ public sealed class OpenALAudioSource : IAudioSource
                     "Failed to create OpenAL audio source.");
             }
 
-            _device.AL.SetSourceProperty(
+            var bindAl = _device.BeginOperation("Bind source buffer");
+
+            bindAl.SetSourceProperty(
                 _handle,
                 SourceInteger.Buffer,
                 openALBuffer.Handle);
 
-            CheckError("Bind source buffer");
+            _device.EndOperation("Bind source buffer");
 
             _buffer = openALBuffer;
         }
@@ -104,14 +109,15 @@ public sealed class OpenALAudioSource : IAudioSource
             {
                 if (_handle != 0)
                 {
-                    _device.AL.DeleteSource(_handle);
-                    CheckError("Delete source");
+                    var al = _device.BeginOperation("Delete source");
+
+                    al.DeleteSource(_handle);
+
+                    _device.EndOperation("Delete source");
                 }
             }
             catch (Exception cleanupException)
             {
-                // Сохраняем ссылку: удаление native source
-                // не подтверждено.
                 throw new AggregateException(
                     initializationException,
                     cleanupException);
@@ -201,10 +207,27 @@ public sealed class OpenALAudioSource : IAudioSource
     {
         ThrowIfDisposed();
 
-        _device.AL.SetSourceProperty(
+        if (_buffer is null)
+        {
+            return;
+        }
+
+        EnsureBufferCanBeChanged();
+
+        var al = _device.BeginOperation("Clear source buffer");
+
+        al.SetSourceProperty(
             _handle,
             SourceInteger.Buffer,
             0);
+
+        _device.EndOperation("Clear source buffer");
+
+        var previousBuffer = _buffer;
+
+        _buffer = null;
+
+        previousBuffer.ReleaseReference();
     }
 
     public void Play()
@@ -382,11 +405,16 @@ public sealed class OpenALAudioSource : IAudioSource
         {
             return;
         }
+
         _device.EnsureOwnerThread();
+
         if (_handle != 0 && !_device.IsDisposed)
         {
-            _device.AL.DeleteSource(_handle);
-            CheckError("Delete source");
+            var al = _device.BeginOperation("Delete source");
+
+            al.DeleteSource(_handle);
+
+            _device.EndOperation("Delete source");
         }
 
         var buffer = _buffer;
@@ -403,5 +431,6 @@ public sealed class OpenALAudioSource : IAudioSource
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         _device.ThrowIfDisposed();
+        _device.EnsureOwnerThread();
     }
 }

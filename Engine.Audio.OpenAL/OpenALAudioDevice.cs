@@ -22,16 +22,6 @@ public sealed class OpenALAudioDevice : IAudioDevice
         return new OpenALAudioBuffer(this, data);
     }
 
-    internal AL AL
-    {
-        get
-        {
-            EnsureContextCurrent();
-
-            return _al;
-        }
-    }
-
     public bool IsDisposed => _disposed;
 
     public OpenALAudioDevice()

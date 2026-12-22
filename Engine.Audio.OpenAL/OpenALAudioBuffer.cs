@@ -99,7 +99,9 @@ public sealed class OpenALAudioBuffer : IAudioBuffer
         {
             return;
         }
+
         _device.EnsureOwnerThread();
+
         if (!_device.IsDisposed)
         {
             if (_referenceCount > 0)
@@ -111,19 +113,11 @@ public sealed class OpenALAudioBuffer : IAudioBuffer
 
             if (_handle != 0)
             {
-                var deleteAl = _device.BeginOperation("Delete buffer");
+                var al = _device.BeginOperation("Delete buffer");
 
-                deleteAl.DeleteBuffer(_handle);
+                al.DeleteBuffer(_handle);
 
                 _device.EndOperation("Delete buffer");
-
-                var error = _device.AL.GetError();
-
-                if ((int)error != 0)
-                {
-                    throw new InvalidOperationException(
-                        $"Failed to delete OpenAL buffer: {error}.");
-                }
             }
         }
 
@@ -149,7 +143,9 @@ public sealed class OpenALAudioBuffer : IAudioBuffer
     internal void AcquireReference()
     {
         ThrowIfDisposed();
+
         _device.ThrowIfDisposed();
+        _device.EnsureOwnerThread();
 
         checked
         {
@@ -159,6 +155,8 @@ public sealed class OpenALAudioBuffer : IAudioBuffer
 
     internal void ReleaseReference()
     {
+        _device.EnsureOwnerThread();
+
         if (_referenceCount <= 0)
         {
             throw new InvalidOperationException(
@@ -178,5 +176,8 @@ public sealed class OpenALAudioBuffer : IAudioBuffer
     private void ThrowIfDisposed()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+
+        _device.ThrowIfDisposed();
+        _device.EnsureOwnerThread();
     }
 }

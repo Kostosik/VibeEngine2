@@ -30,6 +30,15 @@ public static class EditorPalette
     public static readonly UiColor Selected =
     new(49, 74, 105, 255);
 
+    public static readonly UiColor Hovered =
+        new(54, 62, 75, 255);
+
+    public static readonly UiColor SelectedHovered =
+        new(61, 88, 122, 255);
+
+    public static readonly UiColor TreeRow =
+    new(40, 45, 53, 255);
+
     public static readonly UiColor Icon =
     new(213, 219, 229, 255);
 

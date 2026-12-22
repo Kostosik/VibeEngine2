@@ -10,6 +10,7 @@ using Engine.UI.Core;
 using Engine.UI.Input;
 using Engine.UI.Layout;
 using Engine.Core.Math;
+using Engine.Editor.UI.Styling;
 
 namespace Engine.Editor.UI.Workspace;
 
@@ -44,8 +45,8 @@ public sealed class HierarchyPanelView :
 
         RegisterDefaultActions();
 
-        Background = new UiColor(28, 28, 28, 255);
-        Padding = new UiThickness(6.0f);
+        Background = EditorPalette.Panel;
+        Padding = new UiThickness(4.0f);
 
         _toolbar = new UiStackPanel
         {
@@ -58,7 +59,7 @@ public sealed class HierarchyPanelView :
         _items = new UiStackPanel
         {
             Orientation = UiOrientation.Vertical,
-            Spacing = 2.0f,
+            Spacing = 1.0f,
             HorizontalAlignment = UiHorizontalAlignment.Stretch,
             VerticalAlignment = UiVerticalAlignment.Top
         };
@@ -140,12 +141,7 @@ public sealed class HierarchyPanelView :
                 {
                     FontSize = 13.0f,
 
-                    Color =
-                        new UiColor(
-                            150,
-                            150,
-                            150,
-                            255)
+                    Color = EditorPalette.SecondaryText
                 });
 
             return;
@@ -174,7 +170,10 @@ public sealed class HierarchyPanelView :
         var createButton = new UiButton("Create")
         {
             Width = 90.0f,
-            Height = 30.0f
+            Height = 26.0f,
+            FontSize = 13.0f,
+            Padding = new UiThickness(
+                8.0f, 3.0f, 8.0f, 3.0f)
         };
 
         createButton.Clicked += () =>
@@ -324,12 +323,7 @@ public sealed class HierarchyPanelView :
                 {
                     FontSize = 13.0f,
 
-                    Color =
-                        new UiColor(
-                            150,
-                            150,
-                            150,
-                            255)
+                    Color = EditorPalette.SecondaryText
                 });
 
             return;
@@ -707,7 +701,7 @@ public sealed class HierarchyPanelView :
             new UiLabel("Transform Hierarchy")
             {
                 FontSize = 13.0f,
-                Color = new UiColor(170, 170, 170, 255)
+                Color = EditorPalette.SecondaryText
             });
 
         var targetDropdown = new UiDropdown();
@@ -866,27 +860,33 @@ public sealed class HierarchyPanelView :
             document.EntitySelection.Contains(
                 entity);
 
-        var prefix =
-            selected
-                ? "> "
-                : "  ";
+        var button = new UiButton(node.Name)
+        {
+            Height = 24.0f,
+            FontSize = 13.0f,
 
-        var button =
-            new UiButton(
-                prefix + node.Name)
-            {
-                Height = 30.0f,
+            HorizontalAlignment =
+                UiHorizontalAlignment.Stretch,
 
-                HorizontalAlignment =
-                    UiHorizontalAlignment.Stretch,
+            HorizontalTextAlignment =
+                UiTextHorizontalAlignment.Left,
 
-                Margin =
-                    new UiThickness(
-                        depth * 16.0f,
-                        0.0f,
-                        0.0f,
-                        0.0f)
-            };
+            Background = selected
+                ? EditorPalette.Selected
+                : EditorPalette.TreeRow,
+
+            HoveredBackground = selected
+                ? EditorPalette.SelectedHovered
+                : EditorPalette.Hovered,
+
+            PressedBackground = EditorPalette.Selected,
+
+            Padding = new UiThickness(
+                6.0f + depth * 16.0f,
+                2.0f,
+                6.0f,
+                2.0f)
+        };
 
         button.Clicked +=
             () =>

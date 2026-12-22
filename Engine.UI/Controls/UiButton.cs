@@ -54,6 +54,10 @@ public sealed class UiButton : UiWidget
     public float IconSpacing { get; set; } =
         4.0f;
     public UiColor? Background { get; set; }
+
+    public UiColor? HoveredBackground { get; set; }
+    public UiColor? PressedBackground { get; set; }
+
     private bool _rightPressed;
     public float FontSize { get; set; } = 16.0f;
     public bool IconOnly { get; set; }
@@ -121,10 +125,10 @@ public sealed class UiButton : UiWidget
             State switch
             {
                 UiButtonState.Hovered =>
-                    context.Theme.ButtonHovered,
+                    HoveredBackground ?? context.Theme.ButtonHovered,
 
                 UiButtonState.Pressed =>
-                    context.Theme.ButtonPressed,
+                    PressedBackground ?? context.Theme.ButtonPressed,
 
                 UiButtonState.Disabled =>
                     context.Theme.ButtonDisabled,

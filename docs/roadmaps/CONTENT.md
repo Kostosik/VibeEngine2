@@ -47,6 +47,9 @@ CONTENT владеет общими механизмами Content Pipeline. О�
 
 ### Пересечения
 
+- [UI-13](UI.md#ui-13--resources--ownership): безопасная интеграция владения ресурсами UI зависит от CONTENT-01; остальные этапы UI не блокируются.
+
+
 - [AUDIO-03](AUDIO.md#audio-03--audio-resources--content-integration): блокирует подключение ContentAudioDataProvider в Hosting и завершение задачи; автономный Audio не блокируется технически.
 - WEB: сохранить совместимость асинхронной загрузки и не вводить блокирующее ожидание в браузере.
 - Runtime/Hosting: согласовать порядок завершения потребителей и Content; не переносить доменную логику в Hosting.

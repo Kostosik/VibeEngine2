@@ -68,6 +68,7 @@
 | [ROADMAP WEB](WEB.md) | Browser Host, WebGL, платформенные Input/UI/Content/Audio и Browser Build/Publish |
 | [ROADMAP CONTENT](CONTENT.md) | Общий жизненный цикл ContentManager, конкурентная загрузка и владение ресурсами |
 | [ROADMAP AUDIO](AUDIO.md) | Общие Audio lifecycle, backend contracts, resources, mixer, spatial audio, streaming, effects и audio tools |
+| [ROADMAP UI](UI.md) | Внутренние контракты Engine.UI, layout, rendering, input, styles и Assets |
 | [ROADMAP SYSTEMS](SYSTEMS.md) | Общие UI lifecycle, Animation, Input composites, Tilemap/World bridge и межсистемная диагностика |
 | [ROADMAP NAVIGATION](NAVIGATION.md) | Grid/Graph, NavMesh 2D/3D, запросы, карты, агенты и интеграция навигации |
 | [ROADMAP EDITOR DESIGN](EDITOR_DESIGN.md) | Визуальное качество и удобство редактора без изменения доменной архитектуры |

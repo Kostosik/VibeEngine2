@@ -63,6 +63,9 @@
 
 ## 6. Связанные документы
 
+- [ROADMAP UI](UI.md) — общие стили, layout и контракты контролов; Editor остаётся их потребителем.
+
+
 - [Основной Roadmap](README.md)
 - [Engine.UI API Reference](../API/UI.md)
 - [UI Authoring](../editor/UI-Authoring.md)

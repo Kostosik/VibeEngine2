@@ -1,7 +1,7 @@
 # ROADMAP AUDIO — аудиосистема VibeEngine2
 
 **Ветка:** `master`  
-**Статус:** AUDIO-01 и AUDIO-02 завершены; AUDIO-03 в работе, интеграция Hosting заблокирована CONTENT-01; AUDIO-04–11 не начаты.  
+**Статус:** AUDIO-01 и AUDIO-02 завершены; AUDIO-03 в работе, интеграция Hosting разблокирована условно после реализации CONTENT-01; AUDIO-04–11 не начаты.  
 **Связанные планы:** [ROADMAP](README.md), [WEB](WEB.md), [SYSTEMS](SYSTEMS.md), [CORE](CORE.md).  
 **Основание:** статический аудит Audio, OpenAL, Runtime и тестов 2026-12-21; сборка и тесты в рамках подготовки плана не выполнялись.
 
@@ -32,7 +32,7 @@ Engine.Audio сохраняет существующую зависимость 
 |---|---|---|---|
 | AUDIO-01 | Playback Lifecycle & Ownership | P0 | Завершено |
 | AUDIO-02 | Backend Composition & Capabilities | P0 | Завершено |
-| AUDIO-03 | Audio Resources & Content Integration | P1 | В работе, частично заблокировано CONTENT-01 |
+| AUDIO-03 | Audio Resources & Content Integration | P1 | В работе, этап 09 разблокирован условно |
 | AUDIO-04 | Audio Mixer & Buses | P1 | Не начато |
 | AUDIO-05 | Spatial Audio 2D/3D | P1 | Не начато |
 | AUDIO-06 | Streaming & Audio Formats | P1 | Не начато |
@@ -80,7 +80,7 @@ P0 — фундамент; P1 — основные возможности; P2 �
 
 **Проверенная ревизия:** `55b1485c843ee158021b3697b11056495e4bd62f` (статическая сверка 2026-12-22). Этапы реализации 01–08 завершены: расширяемые декодеры, async provider, preload, дедупликация, cancellation, ownership, unload и адаптер Content в Engine.Runtime. Разработчик подтвердил зелёные целевые тесты Audio/Content, включая пять интеграционных тестов; независимый запуск не проводился.
 
-**Блокер:** [CONTENT-01](CONTENT.md#content-01--lifecycle--concurrency-reliability) — общий жизненный цикл ContentManager. Отмена ожидания Audio не гарантирует завершения общей загрузки Content; возможны обращения к Content после Dispose. До устранения блокера не подключать ContentAudioDataProvider в стандартный Hosting. Собственный контракт завершения Audio можно развивать независимо. После CONTENT-01 завершить этап 09 (Runtime/Hosting), итоговые проверки и ревью. Переход к AUDIO-04 отложен до завершения AUDIO-03 по текущему порядку разработки, не как обязательная техническая зависимость Mixer от Content.
+**Зависимость:** [CONTENT-01](CONTENT.md#content-01--lifecycle--concurrency-reliability) реализовано, локальная регрессия подтверждена разработчиком. Этап 09 (Runtime/Hosting) можно продолжить: завершать Audio до ContentManager, ожидать полного shutdown Content перед освобождением источника. Учитывать ограничения синхронного Desktop Hosting и оставшиеся проверки CONTENT-01. AUDIO-03 ещё не завершено; к AUDIO-04 пока не переходить.
 
 - **Objective / Scope:** Async load, preload, cancellation, безопасная выгрузка, совместное использование и дедупликация совместимых запросов; расширяемость декодеров; разделение данных и backend ресурсов.
 - **Current State:** Автономный и Content-поставщики AudioData, синхронная и асинхронная загрузка, отдельный кэш backend-буферов; стандартная композиция Hosting пока автономная.
@@ -209,7 +209,7 @@ AUDIO-01 не требует завершения NET, PHYSICS, WORLD, NAVIGATIO
 
 ## 10. Ближайшее действие
 
-Согласовать контракт завершения Audio и выполнить CONTENT-01 в направлении Content. После устранения блокера продолжить AUDIO-03; к AUDIO-04 пока не переходить.
+Продолжить AUDIO-03, этап 09 Runtime/Hosting, затем выполнить итоговые проверки и ревью. К AUDIO-04 пока не переходить.
 
 ## 11. Вне текущего плана
 

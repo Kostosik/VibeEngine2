@@ -31,6 +31,8 @@ public sealed class ContentManagerTests
         await Assert.ThrowsAsync<ObjectDisposedException>(
             async () => await loadTask);
 
+        await content.DisposeAsync();
+
         Assert.NotNull(loader.CreatedAsset);
         Assert.True(loader.CreatedAsset!.Disposed);
     }
@@ -1088,7 +1090,9 @@ public sealed class ContentManagerTests
         {
             Started.TrySetResult(true);
 
-            await _release.Task.WaitAsync(cancellationToken);
+            // Намеренно игнорируем отмену для проверки
+            // освобождения ресурса после начала shutdown.
+            await _release.Task;
 
             CreatedAsset = new DisposableTestAsset();
             return CreatedAsset;

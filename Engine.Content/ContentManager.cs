@@ -7,12 +7,19 @@ namespace Engine.Content;
 public sealed class ContentManager :
     IContentManager,
     IContentLoadContext,
-    IDisposable
+    IDisposable,
+    IAsyncDisposable
 {
     private readonly IAssetSource _source;
     private readonly IContentCatalog _catalog;
     private readonly IContentLoaderRegistry _loaders;
+    private readonly CancellationTokenSource _shutdownCancellation = new();
 
+    private readonly TaskCompletionSource<bool> _shutdownCompletion =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private bool _shutdownCancellationCompleted;
+    private bool _shutdownFinalizationStarted;
     private readonly Dictionary<
         Type,
         Dictionary<AssetPath, ContentEntry>> _cache =
@@ -33,17 +40,17 @@ public sealed class ContentManager :
     private readonly Dictionary<ContentKey, int> _pendingLoadRequests = new();
 
     private readonly AsyncLocal<ContentLoadFrame?> _currentLoadingFrame = new();
-
+    private readonly List<Exception> _backgroundCleanupErrors = new();
     private enum LifecycleState
     {
         Active,
         ShuttingDown,
         Disposed
     }
-
-    private volatile LifecycleState _state =
-        LifecycleState.Active;
+    private readonly HashSet<ContentKey> _reloadingKeys = new();
+    private volatile LifecycleState _state = LifecycleState.Active;
     private int _activeOperations;
+    private bool _isClearingCache;
     public ContentManager(
         IAssetSource source,
         IContentCatalog catalog,
@@ -120,11 +127,15 @@ public sealed class ContentManager :
     {
         using var operationScope = new OperationScope(this);
 
-        var disposables = new List<IDisposable>();
+        var disposables = new List<ContentEntry>();
 
+        var key = new ContentKey(
+            typeof(T),
+            path);
         lock (_cacheSync)
         {
             EnsureNotDisposed();
+            EnsureNotReloadingLocked(key);
 
             if (!_cache.TryGetValue(
                     typeof(T),
@@ -143,9 +154,6 @@ public sealed class ContentManager :
 
             entry.ExternalReferences--;
 
-            var key = new ContentKey(
-                typeof(T),
-                path);
 
             RemoveEntryLocked(
                 key,
@@ -160,12 +168,41 @@ public sealed class ContentManager :
 
     public void ClearCache()
     {
-        using var operationScope = new OperationScope(this);
+        List<ContentEntry> entries;
 
         lock (_cacheSync)
         {
             EnsureNotDisposed();
-            ClearCacheCore();
+
+            if (_isClearingCache ||
+                _activeOperations != 0 ||
+                _inFlightLoads.Count != 0 ||
+                _pendingLoadRequests.Count != 0 ||
+                _reloadingKeys.Count != 0)
+            {
+                throw new InvalidOperationException(
+                    "Cannot clear the content cache " +
+                    "while content operations are active.");
+            }
+
+            entries = DetachCacheLocked();
+
+            _isClearingCache = true;
+            _activeOperations++;
+        }
+
+        try
+        {
+            DisposeDetachedCache(entries);
+        }
+        finally
+        {
+            lock (_cacheSync)
+            {
+                _isClearingCache = false;
+            }
+
+            EndOperation();
         }
     }
 
@@ -188,28 +225,22 @@ public sealed class ContentManager :
 
     public void Dispose()
     {
-        lock (_cacheSync)
+        RequestShutdown();
+
+        if (_shutdownCompletion.Task.IsCompleted)
         {
-            if (_state != LifecycleState.Active)
-            {
-                return;
-            }
-
-            _state = LifecycleState.ShuttingDown;
-
-            try
-            {
-                ClearCacheCore();
-
-                _loaders.Clear();
-            }
-            finally
-            {
-                _state = LifecycleState.Disposed;
-            }
+            _shutdownCompletion.Task
+                .GetAwaiter()
+                .GetResult();
         }
     }
+    public ValueTask DisposeAsync()
+    {
+        RequestShutdown();
 
+        return new ValueTask(
+            _shutdownCompletion.Task);
+    }
     T IContentLoadContext.Load<T>(
         AssetPath path)
     {
@@ -258,7 +289,7 @@ public sealed class ContentManager :
         lock (_cacheSync)
         {
             EnsureNotDisposed();
-
+            EnsureNotReloadingLocked(key);
             if (_cache.TryGetValue(typeof(T), out var typeCache) &&
                 typeCache.TryGetValue(path, out var cached))
             {
@@ -285,28 +316,35 @@ public sealed class ContentManager :
         {
             if (isNew)
             {
+                IContentLoader<T>? loader;
+
                 try
                 {
                     if (!_loaders.TryGet<T>(
                             contentAsset,
-                            out var loader))
+                            out loader))
                     {
                         throw new InvalidOperationException(
                             $"No content loader is registered for " +
                             $"asset '{path}' as '{typeof(T).Name}'.");
                     }
-
-                    ExecuteLoad(
-                        path,
-                        key,
-                        loader!,
-                        operation);
                 }
                 catch (Exception exception)
                 {
                     operation.Completion.TrySetException(exception);
+
+                    CompleteInFlightOperation(
+                        key,
+                        operation);
+
                     throw;
                 }
+
+                ExecuteLoad(
+                    path,
+                    key,
+                    loader!,
+                    operation);
             }
             else if (!operation.Task.IsCompleted)
             {
@@ -389,7 +427,7 @@ public sealed class ContentManager :
 
     private void ReleaseDependencyLocked(
     ContentKey dependency,
-    List<IDisposable> disposables)
+    List<ContentEntry> disposables)
     {
         if (!_cache.TryGetValue(
                 dependency.Type,
@@ -414,35 +452,38 @@ public sealed class ContentManager :
             disposables);
     }
 
-    private void ReleaseDependency(
-        ContentKey dependency)
-    {
-        var disposables = new List<IDisposable>();
-
-        lock (_cacheSync)
-        {
-            ReleaseDependencyLocked(
-                dependency,
-                disposables);
-        }
-
-        DisposeResources(disposables);
-    }
-    private static void DisposeResources(
-    List<IDisposable> disposables)
+    private void DisposeResources(
+    List<ContentEntry> disposables)
     {
         List<Exception>? errors = null;
 
-        foreach (var disposable in disposables)
+        for (var i = 0; i < disposables.Count; i++)
         {
+            var entry = disposables[i];
+
             try
             {
-                disposable.Dispose();
+                if (entry.Asset is IDisposable disposable)
+                {
+                    disposable.Dispose();
+                }
             }
             catch (Exception exception)
             {
                 errors ??= new List<Exception>();
                 errors.Add(exception);
+            }
+            finally
+            {
+                lock (_cacheSync)
+                {
+                    foreach (var dependency in entry.Dependencies)
+                    {
+                        ReleaseDependencyLocked(
+                            dependency,
+                            disposables);
+                    }
+                }
             }
         }
 
@@ -453,10 +494,11 @@ public sealed class ContentManager :
                 errors);
         }
     }
+
     private void RemoveEntryLocked(
     ContentKey key,
     ContentEntry entry,
-    List<IDisposable> disposables)
+    List<ContentEntry> disposables)
     {
         if (!_cache.TryGetValue(
                 key.Type,
@@ -485,17 +527,7 @@ public sealed class ContentManager :
             _cache.Remove(key.Type);
         }
 
-        if (entry.Asset is IDisposable disposable)
-        {
-            disposables.Add(disposable);
-        }
-
-        foreach (var dependency in entry.Dependencies)
-        {
-            ReleaseDependencyLocked(
-                dependency,
-                disposables);
-        }
+        disposables.Add(entry);
     }
 
     private bool IsLoading(ContentKey key)
@@ -538,11 +570,129 @@ public sealed class ContentManager :
         return true;
     }
 
+    private static void DisposeDetachedCache(
+    List<ContentEntry> entries)
+    {
+        List<Exception>? errors = null;
+
+        foreach (var entry in entries)
+        {
+            try
+            {
+                if (entry.Asset is IDisposable disposable)
+                {
+                    disposable.Dispose();
+                }
+            }
+            catch (Exception exception)
+            {
+                errors ??= new List<Exception>();
+                errors.Add(exception);
+            }
+        }
+
+        if (errors is not null)
+        {
+            throw new AggregateException(
+                "One or more content resources failed to dispose.",
+                errors);
+        }
+    }
+
+    private List<ContentEntry> DetachCacheLocked()
+    {
+        var entries = new Dictionary<ContentKey, ContentEntry>();
+
+        foreach (var (type, typeCache) in _cache)
+        {
+            foreach (var (path, entry) in typeCache)
+            {
+                entries.Add(
+                    new ContentKey(type, path),
+                    entry);
+            }
+        }
+
+        var incomingReferences = new Dictionary<ContentKey, int>();
+
+        foreach (var key in entries.Keys)
+        {
+            incomingReferences.Add(key, 0);
+        }
+
+        foreach (var entry in entries.Values)
+        {
+            foreach (var dependency in entry.Dependencies)
+            {
+                if (incomingReferences.ContainsKey(dependency))
+                {
+                    incomingReferences[dependency]++;
+                }
+            }
+        }
+
+        var pending = new Queue<ContentKey>();
+
+        foreach (var (key, count) in incomingReferences)
+        {
+            if (count == 0)
+            {
+                pending.Enqueue(key);
+            }
+        }
+
+        var ordered = new List<ContentEntry>(entries.Count);
+
+        while (pending.Count > 0)
+        {
+            var key = pending.Dequeue();
+            var entry = entries[key];
+
+            ordered.Add(entry);
+
+            foreach (var dependency in entry.Dependencies)
+            {
+                if (!incomingReferences.TryGetValue(
+                        dependency,
+                        out var count))
+                {
+                    continue;
+                }
+
+                count--;
+
+                incomingReferences[dependency] = count;
+
+                if (count == 0)
+                {
+                    pending.Enqueue(dependency);
+                }
+            }
+        }
+
+        if (ordered.Count != entries.Count)
+        {
+            throw new InvalidOperationException(
+                "The content cache contains cyclic dependencies.");
+        }
+
+        _cache.Clear();
+        _sourceDependents.Clear();
+
+        return ordered;
+    }
+
     private void BeginOperation()
     {
         lock (_cacheSync)
         {
             EnsureNotDisposed();
+
+            if (_isClearingCache)
+            {
+                throw new InvalidOperationException(
+                    "The content cache is currently being cleared.");
+            }
 
             _activeOperations++;
         }
@@ -550,9 +700,20 @@ public sealed class ContentManager :
 
     private void EndOperation()
     {
+        bool tryFinalize;
+
         lock (_cacheSync)
         {
             _activeOperations--;
+
+            tryFinalize =
+                _activeOperations == 0 &&
+                _state == LifecycleState.ShuttingDown;
+        }
+
+        if (tryFinalize)
+        {
+            TryFinalizeShutdown();
         }
     }
 
@@ -598,28 +759,56 @@ public sealed class ContentManager :
                 "The content loader has already completed.");
         }
     }
-    public T Reload<T>(
-    AssetPath path)
+    public T Reload<T>(AssetPath path)
     where T : class
     {
         using var operationScope = new OperationScope(this);
 
-        var key = new ContentKey(
-            typeof(T),
-            path);
+        var key = new ContentKey(typeof(T), path);
+
+        if (IsLoading(key))
+        {
+            throw new InvalidOperationException(
+                $"Content asset '{path}' is already being loaded.");
+        }
 
         ContentEntry? existing;
 
         lock (_cacheSync)
         {
-            if (!_cache.TryGetValue(
-                    typeof(T),
-                    out var typeCache) ||
-                !typeCache.TryGetValue(
-                    path,
-                    out existing))
+            EnsureNotDisposed();
+            EnsureNotReloadingLocked(key);
+
+            if (_inFlightLoads.ContainsKey(key) ||
+                _pendingLoadRequests.ContainsKey(key))
+            {
+                throw new InvalidOperationException(
+                    $"Content asset '{path}' is currently being loaded.");
+            }
+
+            if (!_cache.TryGetValue(typeof(T), out var typeCache) ||
+                !typeCache.TryGetValue(path, out existing))
             {
                 existing = null;
+            }
+
+            if (existing is not null)
+            {
+                if (existing.ExternalReferences != 1)
+                {
+                    throw new InvalidOperationException(
+                        $"Content asset '{path}' cannot be reloaded while " +
+                        $"it has {existing.ExternalReferences} external references.");
+                }
+
+                if (existing.DependencyReferences != 0)
+                {
+                    throw new InvalidOperationException(
+                        $"Content asset '{path}' cannot be reloaded while " +
+                        "other content assets depend on it.");
+                }
+
+                _reloadingKeys.Add(key);
             }
         }
 
@@ -628,99 +817,83 @@ public sealed class ContentManager :
             return Load<T>(path);
         }
 
-        if (IsLoading(key))
-        {
-            throw new InvalidOperationException(
-                $"Content asset '{path}' is already being loaded.");
-        }
-
-        lock (_cacheSync)
-        {
-            if (_inFlightLoads.ContainsKey(key))
-            {
-                throw new InvalidOperationException(
-                    $"Content asset '{path}' is currently being loaded asynchronously.");
-            }
-            if (existing.ExternalReferences != 1)
-            {
-                throw new InvalidOperationException(
-                    $"Content asset '{path}' cannot be reloaded while " +
-                    $"it has {existing.ExternalReferences} external references.");
-            }
-
-            if (existing.DependencyReferences != 0)
-            {
-                throw new InvalidOperationException(
-                    $"Content asset '{path}' cannot be reloaded while " +
-                    "other content assets depend on it.");
-            }
-        }
-
-        if (!_catalog.TryGet(path, out var contentAsset) ||
-            contentAsset is null)
-        {
-            throw new FileNotFoundException(
-                $"Content asset '{path}' is not registered.");
-        }
-
-        if (!_loaders.TryGet<T>(
-                contentAsset,
-                out var loader))
-        {
-            throw new InvalidOperationException(
-                $"No content loader is registered for asset '{path}' as '{typeof(T).Name}'.");
-        }
-
-        // Загружаем замену отдельно, не трогая текущий кеш.
-        var replacement = LoadDetached(
-            path,
-            key,
-            loader!);
-
         try
+        {
+            if (!_catalog.TryGet(path, out var contentAsset) ||
+                contentAsset is null)
+            {
+                throw new FileNotFoundException(
+                    $"Content asset '{path}' is not registered.");
+            }
+
+            if (!_loaders.TryGet<T>(contentAsset, out var loader))
+            {
+                throw new InvalidOperationException(
+                    $"No content loader is registered for " +
+                    $"asset '{path}' as '{typeof(T).Name}'.");
+            }
+
+            var replacement = LoadDetached(
+                path,
+                key,
+                loader!);
+
+            try
+            {
+                lock (_cacheSync)
+                {
+                    EnsureNotDisposed();
+
+                    if (!_cache.TryGetValue(
+                            typeof(T),
+                            out var typeCache) ||
+                        !typeCache.TryGetValue(
+                            path,
+                            out var current) ||
+                        !ReferenceEquals(current, existing))
+                    {
+                        throw new InvalidOperationException(
+                            $"Content asset '{path}' changed while reloading.");
+                    }
+
+                    UnregisterSourceDependenciesLocked(
+                        key,
+                        existing);
+
+                    typeCache[path] = replacement;
+
+                    RegisterSourceDependenciesLocked(
+                        key,
+                        replacement);
+                }
+            }
+            catch (Exception reloadException)
+            {
+                try
+                {
+                    DisposeDetachedEntry(replacement);
+                }
+                catch (Exception cleanupException)
+                {
+                    throw new AggregateException(
+                        reloadException,
+                        cleanupException);
+                }
+
+                throw;
+            }
+
+            DisposeDetachedEntry(existing);
+
+            return (T)replacement.Asset;
+        }
+        finally
         {
             lock (_cacheSync)
             {
-                EnsureNotDisposed();
-
-                if (!_cache.TryGetValue(
-                        typeof(T),
-                        out var typeCache) ||
-                    !typeCache.TryGetValue(
-                        path,
-                        out var current) ||
-                    !ReferenceEquals(current, existing))
-                {
-                    throw new InvalidOperationException(
-                        $"Content asset '{path}' changed while it was being reloaded.");
-                }
-
-                // Пока шла загрузка, другие потребители могли
-                // получить старый ресурс. В таком случае не заменяем его.
-                if (existing.ExternalReferences != 1 ||
-                    existing.DependencyReferences != 0)
-                {
-                    throw new InvalidOperationException(
-                        $"Content asset '{path}' acquired additional references while reloading.");
-                }
-
-                UnregisterSourceDependenciesLocked(key,existing);
-
-                typeCache[path] = replacement;
-
-                RegisterSourceDependenciesLocked(key,replacement);
+                _reloadingKeys.Remove(key);
             }
         }
-        catch
-        {
-            DisposeDetachedEntry(replacement);
-            throw;
-        }
-
-        // Новый ресурс уже находится в кеше — теперь можно освободить старый.
-        DisposeDetachedEntry(existing);
-
-        return (T)replacement.Asset;
     }
 
     private ContentEntry LoadDetached<T>(
@@ -769,65 +942,77 @@ public sealed class ContentManager :
             _currentLoadingFrame.Value = previousFrame;
         }
     }
-
-    private ContentKey[] GetDependencySnapshot(
-        ContentLoadFrame frame)
+    private void EnsureNotReloadingLocked(ContentKey key)
     {
-        lock (_cacheSync)
+        if (_reloadingKeys.Contains(key))
         {
-            frame.IsClosed = true;
-
-            return frame.Dependencies.ToArray();
+            throw new InvalidOperationException(
+                $"Content asset '{key.Path}' is currently being reloaded.");
         }
     }
-
     private void DisposeDetachedEntry(
-        ContentEntry entry)
+    ContentEntry entry)
     {
-        var disposables = new List<IDisposable>();
-
-        if (entry.Asset is IDisposable disposable)
-        {
-            disposables.Add(disposable);
-        }
-
-        lock (_cacheSync)
-        {
-            foreach (var dependency in entry.Dependencies)
+        DisposeResources(
+            new List<ContentEntry>
             {
-                ReleaseDependencyLocked(
-                    dependency,
-                    disposables);
-            }
-        }
-
-        DisposeResources(disposables);
+            entry
+            });
     }
 
     private void CleanupFailedLoad(
     ContentLoadFrame frame,
     object? asset)
     {
-        var disposables = new List<IDisposable>();
-
-        if (asset is IDisposable disposable)
-        {
-            disposables.Add(disposable);
-        }
+        var disposables = new List<ContentEntry>();
+        List<Exception>? errors = null;
 
         lock (_cacheSync)
         {
             frame.IsClosed = true;
+        }
 
-            foreach (var dependency in frame.Dependencies)
+        try
+        {
+            if (asset is IDisposable disposable)
             {
-                ReleaseDependencyLocked(
-                    dependency,
-                    disposables);
+                disposable.Dispose();
+            }
+        }
+        catch (Exception exception)
+        {
+            errors ??= new List<Exception>();
+            errors.Add(exception);
+        }
+        finally
+        {
+            lock (_cacheSync)
+            {
+                foreach (var dependency in frame.Dependencies)
+                {
+                    ReleaseDependencyLocked(
+                        dependency,
+                        disposables);
+                }
             }
         }
 
-        DisposeResources(disposables);
+        try
+        {
+            DisposeResources(disposables);
+        }
+        catch (Exception exception)
+        {
+            errors ??= new List<Exception>();
+            errors.Add(exception);
+        }
+
+        if (errors is not null)
+        {
+            throw new AggregateException(
+                "Failed to clean up content load.",
+                errors);
+        }
     }
 
     public async ValueTask<T> LoadAsync<T>(
@@ -1052,7 +1237,7 @@ public sealed class ContentManager :
         lock (_cacheSync)
         {
             EnsureNotDisposed();
-
+            EnsureNotReloadingLocked(key);
             if (_cache.TryGetValue(typeof(T), out var typeCache) &&
                 typeCache.TryGetValue(path, out var cached))
             {
@@ -1079,28 +1264,35 @@ public sealed class ContentManager :
         {
             if (isNew)
             {
+                IContentLoader<T>? loader;
+
                 try
                 {
                     if (!_loaders.TryGet<T>(
                             contentAsset,
-                            out var loader))
+                            out loader))
                     {
                         throw new InvalidOperationException(
                             $"No content loader is registered for " +
                             $"asset '{path}' as '{typeof(T).Name}'.");
                     }
-
-                    _ = ExecuteLoadAsync(
-                        path,
-                        key,
-                        loader!,
-                        operation);
                 }
                 catch (Exception exception)
                 {
                     operation.Completion.TrySetException(exception);
+
+                    CompleteInFlightOperation(
+                        key,
+                        operation);
+
                     throw;
                 }
+
+                _ = ExecuteLoadAsync(
+                    path,
+                    key,
+                    loader!,
+                    operation);
             }
 
             var entry = await operation.Task.WaitAsync(
@@ -1116,6 +1308,33 @@ public sealed class ContentManager :
         }
     }
 
+    private void CompleteInFlightOperation(
+    ContentKey key,
+    InFlightLoad operation)
+    {
+        try
+        {
+            OnInFlightLoadCompleted(
+                key,
+                operation);
+        }
+        catch (Exception exception)
+        {
+            RecordBackgroundCleanupError(exception);
+        }
+        finally
+        {
+            EndOperation();
+        }
+    }
+    private void RecordBackgroundCleanupError(
+    Exception exception)
+    {
+        lock (_cacheSync)
+        {
+            _backgroundCleanupErrors.Add(exception);
+        }
+    }
     private void RemoveDependencyWaitLocked(
     ContentKey owner,
     ContentKey dependency)
@@ -1235,7 +1454,9 @@ public sealed class ContentManager :
         }
         finally
         {
-            OnInFlightLoadCompleted(key, operation);
+            CompleteInFlightOperation(
+                key,
+                operation);
         }
     }
 
@@ -1266,7 +1487,9 @@ public sealed class ContentManager :
         }
         finally
         {
-            OnInFlightLoadCompleted(key, operation);
+            CompleteInFlightOperation(
+                key,
+                operation);
         }
     }
 
@@ -1295,7 +1518,6 @@ public sealed class ContentManager :
         IContentLoader<T> loader)
         where T : class
     {
-        using var operationScope = new OperationScope(this);
         var previousFrame = _currentLoadingFrame.Value;
 
         var frame = new ContentLoadFrame(
@@ -1371,7 +1593,6 @@ public sealed class ContentManager :
         IContentLoader<T> loader)
         where T : class
     {
-        using var operationScope = new OperationScope(this);
         var previousFrame = _currentLoadingFrame.Value;
 
         var frame = new ContentLoadFrame(
@@ -1382,11 +1603,10 @@ public sealed class ContentManager :
         T? asset = null;
         try
         {
-            asset =
-                await loader.LoadAsync(
-                    path,
-                    this,
-                    CancellationToken.None);
+            asset = await loader.LoadAsync(
+                path,
+                this,
+                _shutdownCancellation.Token);
 
             ArgumentNullException.ThrowIfNull(
                 asset);
@@ -1435,7 +1655,82 @@ public sealed class ContentManager :
             _currentLoadingFrame.Value = previousFrame;
         }
     }
+    private void TryFinalizeShutdown()
+    {
+        lock (_cacheSync)
+        {
+            if (_state != LifecycleState.ShuttingDown ||
+                !_shutdownCancellationCompleted ||
+                _shutdownFinalizationStarted ||
+                _activeOperations != 0)
+            {
+                return;
+            }
 
+            _shutdownFinalizationStarted = true;
+        }
+
+        FinalizeShutdown();
+    }
+
+    private void FinalizeShutdown()
+    {
+        var errors = new List<Exception>();
+
+        try
+        {
+            List<ContentEntry> entries;
+
+            lock (_cacheSync)
+            {
+                entries = DetachCacheLocked();
+            }
+
+            DisposeDetachedCache(entries);
+        }
+        catch (Exception exception)
+        {
+            errors.Add(exception);
+        }
+
+        try
+        {
+            _loaders.Clear();
+        }
+        catch (Exception exception)
+        {
+            errors.Add(exception);
+        }
+
+        try
+        {
+            _shutdownCancellation.Dispose();
+        }
+        catch (Exception exception)
+        {
+            errors.Add(exception);
+        }
+
+        lock (_cacheSync)
+        {
+            errors.AddRange(_backgroundCleanupErrors);
+            _backgroundCleanupErrors.Clear();
+
+            _state = LifecycleState.Disposed;
+        }
+
+        if (errors.Count == 0)
+        {
+            _shutdownCompletion.TrySetResult(true);
+        }
+        else
+        {
+            _shutdownCompletion.TrySetException(
+                new AggregateException(
+                    "Content manager shutdown failed.",
+                    errors));
+        }
+    }
     private InFlightLoad GetOrCreateInFlightLoadLocked(
     ContentKey key,
     out bool isNew)
@@ -1449,6 +1744,8 @@ public sealed class ContentManager :
         var operation = new InFlightLoad();
 
         _inFlightLoads.Add(key, operation);
+
+        _activeOperations++;
 
         isNew = true;
 
@@ -1470,7 +1767,7 @@ public sealed class ContentManager :
     ContentKey key,
     ContentKey? owner)
     {
-        var disposables = new List<IDisposable>();
+        var disposables = new List<ContentEntry>();
 
         lock (_cacheSync)
         {
@@ -1509,7 +1806,7 @@ public sealed class ContentManager :
         ContentKey key,
         InFlightLoad operation)
     {
-        var disposables = new List<IDisposable>();
+        var disposables = new List<ContentEntry>();
 
         lock (_cacheSync)
         {
@@ -1524,7 +1821,7 @@ public sealed class ContentManager :
 
     private void CleanupCompletedInFlightLoadLocked(
         ContentKey key,
-        List<IDisposable> disposables,
+        List<ContentEntry> disposables,
         InFlightLoad? expectedOperation = null)
     {
         if (_pendingLoadRequests.TryGetValue(
@@ -1601,6 +1898,37 @@ public sealed class ContentManager :
         }
 
         return null;
+    }
+
+    private void RequestShutdown()
+    {
+        lock (_cacheSync)
+        {
+            if (_state != LifecycleState.Active)
+            {
+                return;
+            }
+
+            _state = LifecycleState.ShuttingDown;
+        }
+
+        try
+        {
+            _shutdownCancellation.Cancel();
+        }
+        catch (Exception exception)
+        {
+            RecordBackgroundCleanupError(exception);
+        }
+        finally
+        {
+            lock (_cacheSync)
+            {
+                _shutdownCancellationCompleted = true;
+            }
+
+            TryFinalizeShutdown();
+        }
     }
     private ContentLoadFrame? GetCurrentLoadingFrame()
     {

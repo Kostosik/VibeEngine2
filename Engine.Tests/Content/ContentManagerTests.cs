@@ -8,6 +8,45 @@ namespace Engine.Tests.Content;
 public sealed class ContentManagerTests
 {
     [Fact]
+    public async Task DisposeAsync_CancelsActiveLoad()
+    {
+        var path = new AssetPath("test.asset");
+
+        await using var content = new ContentManager(
+            new TestAssetSource(),
+            new TestCatalog(path),
+            new ContentLoaderRegistry());
+
+        var loader = new BlockingAsyncLoader();
+
+        content.Register(loader);
+
+        var loadTask =
+            content.LoadAsync<TestAsset>(path).AsTask();
+
+        await loader.Started.Task;
+
+        try
+        {
+            var shutdownTask =
+                content.DisposeAsync().AsTask();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                async () => await loadTask);
+
+            await shutdownTask.WaitAsync(
+                TimeSpan.FromSeconds(5));
+
+            Assert.Throws<ObjectDisposedException>(
+                () => content.Load<TestAsset>(path));
+        }
+        finally
+        {
+            loader.Release();
+        }
+    }
+
+    [Fact]
     public async Task Dispose_DuringAsyncLoad_DisposesCompletedAsset()
     {
         var path = new AssetPath("test.asset");
@@ -18,6 +57,7 @@ public sealed class ContentManagerTests
             new ContentLoaderRegistry());
 
         var loader = new BlockingDisposableTestLoader();
+
         content.Register(loader);
 
         var loadTask =
@@ -26,15 +66,125 @@ public sealed class ContentManagerTests
         await loader.Started.Task;
 
         content.Dispose();
-        loader.Release();
+
+        var shutdownTask =
+            content.DisposeAsync().AsTask();
+
+        try
+        {
+            Assert.False(shutdownTask.IsCompleted);
+
+            Assert.Same(
+                shutdownTask,
+                content.DisposeAsync().AsTask());
+
+            Assert.Throws<ObjectDisposedException>(
+                () => content.Load<DisposableTestAsset>(path));
+        }
+        finally
+        {
+            loader.Release();
+        }
 
         await Assert.ThrowsAsync<ObjectDisposedException>(
             async () => await loadTask);
 
-        await content.DisposeAsync();
+        await shutdownTask.WaitAsync(
+            TimeSpan.FromSeconds(5));
 
         Assert.NotNull(loader.CreatedAsset);
         Assert.True(loader.CreatedAsset!.Disposed);
+    }
+
+    [Fact]
+    public async Task Reload_RejectsConcurrentAccess()
+    {
+        var path = new AssetPath("test.asset");
+
+        using var content = new ContentManager(
+            new TestAssetSource(),
+            new TestCatalog(path),
+            new ContentLoaderRegistry());
+
+        var loader = new BlockingReloadLoader();
+
+        content.Register(loader);
+
+        var original =
+            content.Load<DisposableTestAsset>(path);
+
+        var reloadTask = Task.Run(
+            () => content.Reload<DisposableTestAsset>(path));
+
+        await loader.Started.Task.WaitAsync(
+            TimeSpan.FromSeconds(5));
+
+        try
+        {
+            Assert.Throws<InvalidOperationException>(
+                () => content.Load<DisposableTestAsset>(path));
+
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                async () => await content.LoadAsync<DisposableTestAsset>(path));
+
+            Assert.Throws<InvalidOperationException>(
+                () => content.Unload<DisposableTestAsset>(path));
+
+            Assert.Throws<InvalidOperationException>(
+                () => content.Reload<DisposableTestAsset>(path));
+
+            Assert.False(original.Disposed);
+        }
+        finally
+        {
+            loader.Release();
+        }
+
+        var replacement = await reloadTask.WaitAsync(
+            TimeSpan.FromSeconds(5));
+
+        Assert.NotSame(original, replacement);
+        Assert.True(original.Disposed);
+        Assert.False(replacement.Disposed);
+    }
+
+    [Fact]
+    public async Task ClearCache_RejectsActiveLoad()
+    {
+        var path = new AssetPath("test.asset");
+
+        await using var content = new ContentManager(
+            new TestAssetSource(),
+            new TestCatalog(path),
+            new ContentLoaderRegistry());
+
+        var loader = new BlockingAsyncLoader();
+
+        content.Register(loader);
+
+        var loadTask =
+            content.LoadAsync<TestAsset>(path).AsTask();
+
+        await loader.Started.Task;
+
+        try
+        {
+            Assert.Throws<InvalidOperationException>(
+                () => content.ClearCache());
+        }
+        finally
+        {
+            loader.Release();
+        }
+
+        var asset = await loadTask;
+
+        Assert.NotNull(asset);
+        Assert.True(content.IsLoaded<TestAsset>(path));
+
+        content.ClearCache();
+
+        Assert.False(content.IsLoaded<TestAsset>(path));
     }
 
     [Fact]
@@ -388,6 +538,38 @@ public sealed class ContentManagerTests
     }
 
     [Fact]
+    public async Task DisposeAsync_ContinuesAfterResourceDisposalFailure()
+    {
+        var pathA = new AssetPath("a.asset");
+        var pathB = new AssetPath("b.asset");
+
+        var content = new ContentManager(
+            new TestAssetSource(),
+            new TestCatalog(pathA, pathB),
+            new ContentLoaderRegistry());
+
+        content.Register(new ThrowingDisposeLoader(pathA));
+
+        var assetA =
+            content.Load<ThrowingDisposeAsset>(pathA);
+
+        var assetB =
+            content.Load<ThrowingDisposeAsset>(pathB);
+
+        await Assert.ThrowsAsync<AggregateException>(
+            async () => await content.DisposeAsync());
+
+        Assert.True(assetA.Disposed);
+        Assert.True(assetB.Disposed);
+
+        Assert.Throws<ObjectDisposedException>(
+            () => content.Load<ThrowingDisposeAsset>(pathA));
+
+        await Assert.ThrowsAsync<AggregateException>(
+            async () => await content.DisposeAsync());
+    }
+
+    [Fact]
     public void Reload_RejectsMultipleExternalReferences()
     {
         var path =
@@ -738,6 +920,49 @@ public sealed class ContentManagerTests
 
         Assert.True(content.Unload<DisposableTestAsset>(path));
         Assert.True(content.Unload<DisposableTestAsset>(path));
+    }
+
+    [Fact]
+    public async Task LoadAsync_RejectsCrossOperationCycle()
+    {
+        var pathA = new AssetPath("a.asset");
+        var pathB = new AssetPath("b.asset");
+
+        await using var content = new ContentManager(
+            new TestAssetSource(),
+            new TestCatalog(pathA, pathB),
+            new ContentLoaderRegistry());
+
+        var loader = new CrossOperationCycleLoader(
+            pathA,
+            pathB);
+
+        content.Register(loader);
+
+        var taskA =
+            content.LoadAsync<TestAsset>(pathA).AsTask();
+
+        var taskB =
+            content.LoadAsync<TestAsset>(pathB).AsTask();
+
+        try
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                async () => await taskA.WaitAsync(
+                    TimeSpan.FromSeconds(5)));
+
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                async () => await taskB.WaitAsync(
+                    TimeSpan.FromSeconds(5)));
+
+            Assert.False(content.IsLoaded<TestAsset>(pathA));
+            Assert.False(content.IsLoaded<TestAsset>(pathB));
+        }
+        finally
+        {
+            await content.DisposeAsync().AsTask()
+                .WaitAsync(TimeSpan.FromSeconds(5));
+        }
     }
 
     [Fact]
@@ -1198,6 +1423,175 @@ public sealed class ContentManagerTests
         }
     }
 
+    private sealed class ThrowingDisposeAsset : IDisposable
+    {
+        private readonly bool _throwOnDispose;
+
+        public bool Disposed { get; private set; }
+
+        public ThrowingDisposeAsset(bool throwOnDispose)
+        {
+            _throwOnDispose = throwOnDispose;
+        }
+
+        public void Dispose()
+        {
+            Disposed = true;
+
+            if (_throwOnDispose)
+            {
+                throw new InvalidOperationException(
+                    "Simulated disposal failure.");
+            }
+        }
+    }
+
+    private sealed class ThrowingDisposeLoader :
+        IContentLoader<ThrowingDisposeAsset>
+    {
+        private readonly AssetPath _throwingPath;
+
+        public ThrowingDisposeLoader(AssetPath throwingPath)
+        {
+            _throwingPath = throwingPath;
+        }
+
+        public Type AssetType =>
+            typeof(ThrowingDisposeAsset);
+
+        public ThrowingDisposeAsset Load(
+            AssetPath path,
+            IContentLoadContext context)
+        {
+            return new ThrowingDisposeAsset(
+                path.Equals(_throwingPath));
+        }
+
+        object IContentLoader.Load(
+            AssetPath path,
+            IContentLoadContext context)
+        {
+            return Load(path, context);
+        }
+
+        public bool CanLoad(ContentAsset asset)
+        {
+            return true;
+        }
+    }
+    private sealed class CrossOperationCycleLoader :
+    IContentLoader<TestAsset>
+    {
+        private readonly AssetPath _pathA;
+        private readonly AssetPath _pathB;
+
+        private int _startedCount;
+
+        private readonly TaskCompletionSource<bool> _bothStarted =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public CrossOperationCycleLoader(
+            AssetPath pathA,
+            AssetPath pathB)
+        {
+            _pathA = pathA;
+            _pathB = pathB;
+        }
+
+        public Type AssetType => typeof(TestAsset);
+
+        public TestAsset Load(
+            AssetPath path,
+            IContentLoadContext context)
+        {
+            throw new NotSupportedException();
+        }
+
+        public async ValueTask<TestAsset> LoadAsync(
+            AssetPath path,
+            IContentLoadContext context,
+            CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Increment(ref _startedCount) == 2)
+            {
+                _bothStarted.TrySetResult(true);
+            }
+
+            await _bothStarted.Task.WaitAsync(
+                cancellationToken);
+
+            var dependency = path.Equals(_pathA)
+                ? _pathB
+                : _pathA;
+
+            await context.LoadAsync<TestAsset>(
+                dependency,
+                cancellationToken);
+
+            return new TestAsset();
+        }
+
+        object IContentLoader.Load(
+            AssetPath path,
+            IContentLoadContext context)
+        {
+            return Load(path, context);
+        }
+
+        public bool CanLoad(ContentAsset asset)
+        {
+            return true;
+        }
+    }
+
+    private sealed class BlockingReloadLoader :
+    IContentLoader<DisposableTestAsset>
+    {
+        private int _loadCount;
+
+        private readonly TaskCompletionSource<bool> _release =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource<bool> Started { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Type AssetType =>
+            typeof(DisposableTestAsset);
+
+        public DisposableTestAsset Load(
+            AssetPath path,
+            IContentLoadContext context)
+        {
+            if (Interlocked.Increment(ref _loadCount) > 1)
+            {
+                Started.TrySetResult(true);
+
+                _release.Task
+                    .WaitAsync(TimeSpan.FromSeconds(10))
+                    .GetAwaiter()
+                    .GetResult();
+            }
+
+            return new DisposableTestAsset();
+        }
+
+        public void Release()
+        {
+            _release.TrySetResult(true);
+        }
+
+        object IContentLoader.Load(
+            AssetPath path,
+            IContentLoadContext context)
+        {
+            return Load(path, context);
+        }
+
+        public bool CanLoad(ContentAsset asset)
+        {
+            return true;
+        }
+    }
     private sealed class FailOnSecondLoadDisposableTestLoader :
     IContentLoader<DisposableTestAsset>
     {

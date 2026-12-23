@@ -206,23 +206,6 @@ public sealed class ContentManager :
         }
     }
 
-    private void ClearCacheCore()
-    {
-        foreach (var typeCache in _cache.Values)
-        {
-            foreach (var entry in typeCache.Values)
-            {
-                if (entry.Asset is IDisposable disposable)
-                {
-                    disposable.Dispose();
-                }
-            }
-        }
-
-        _cache.Clear();
-        _sourceDependents.Clear();
-    }
-
     public void Dispose()
     {
         RequestShutdown();

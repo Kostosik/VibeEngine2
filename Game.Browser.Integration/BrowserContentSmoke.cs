@@ -23,7 +23,7 @@ public static partial class BrowserContentSmoke
 
         await source.PreloadAsync([startup]);
 
-        using var content = new ContentManager(
+        await using var content = new ContentManager(
             source, source.Catalog, new ContentLoaderRegistry());
         content.Register(new ContentPipeline<ProbeAsset, ProbeAsset>(
             new ProbeImporter(), new ProbeProcessor()));

@@ -87,10 +87,13 @@ public static class DesktopGameHost
         options.ConfigureContentLoaders?.Invoke(
             contentLoaders);
 
-        using var content = new ContentManager(
+        var content = new ContentManager(
             assetSource,
             contentCatalog,
             contentLoaders);
+
+        using var contentLifetime =
+            new ContentLifetime(content);
 
         using var audio = DesktopAudioComposition.Create(
             assetSource,
@@ -312,6 +315,24 @@ public static class DesktopGameHost
             {
                 disposable.Dispose();
             }
+        }
+    }
+
+    private sealed class ContentLifetime : IDisposable
+    {
+        private readonly ContentManager _content;
+
+        public ContentLifetime(ContentManager content)
+        {
+            _content = content;
+        }
+
+        public void Dispose()
+        {
+            _content.DisposeAsync()
+                .AsTask()
+                .GetAwaiter()
+                .GetResult();
         }
     }
 }

@@ -5,18 +5,33 @@ namespace Engine.Content.Loading;
 public sealed class ContentLoaderRegistry :
     IContentLoaderRegistry
 {
-    private readonly List<IContentLoader> _loaders =
-        new();
+    private readonly object _sync = new();
+
+    private volatile IContentLoader[] _loaders =
+        Array.Empty<IContentLoader>();
 
     public void Register<T>(
         IContentLoader<T> loader)
         where T : class
     {
-        ArgumentNullException.ThrowIfNull(
-            loader);
+        ArgumentNullException.ThrowIfNull(loader);
 
-        _loaders.Add(
-            loader);
+        lock (_sync)
+        {
+            var current = _loaders;
+
+            var updated =
+                new IContentLoader[current.Length + 1];
+
+            Array.Copy(
+                current,
+                updated,
+                current.Length);
+
+            updated[current.Length] = loader;
+
+            _loaders = updated;
+        }
     }
 
     public bool TryGet<T>(
@@ -24,22 +39,20 @@ public sealed class ContentLoaderRegistry :
         out IContentLoader<T>? loader)
         where T : class
     {
-        ArgumentNullException.ThrowIfNull(
-            asset);
+        ArgumentNullException.ThrowIfNull(asset);
 
-        IContentLoader<T>? match =
-            null;
+        var snapshot = _loaders;
 
-        foreach (var candidate in _loaders)
+        IContentLoader<T>? match = null;
+
+        foreach (var candidate in snapshot)
         {
-            if (candidate.AssetType !=
-                typeof(T))
+            if (candidate.AssetType != typeof(T))
             {
                 continue;
             }
 
-            if (!candidate.CanLoad(
-                    asset))
+            if (!candidate.CanLoad(asset))
             {
                 continue;
             }
@@ -47,15 +60,14 @@ public sealed class ContentLoaderRegistry :
             if (match is not null)
             {
                 throw new InvalidOperationException(
-                    $"Multiple content loaders can load '{asset.Path}' as '{typeof(T).Name}'.");
+                    $"Multiple content loaders can load " +
+                    $"'{asset.Path}' as '{typeof(T).Name}'.");
             }
 
-            match =
-                (IContentLoader<T>)candidate;
+            match = (IContentLoader<T>)candidate;
         }
 
-        loader =
-            match;
+        loader = match;
 
         return match is not null;
     }
@@ -63,18 +75,20 @@ public sealed class ContentLoaderRegistry :
     public IReadOnlyList<IContentLoader> FindLoaders(
         ContentAsset asset)
     {
-        ArgumentNullException.ThrowIfNull(
-            asset);
+        ArgumentNullException.ThrowIfNull(asset);
 
-        return _loaders
-            .Where(
-                loader => loader.CanLoad(
-                    asset))
+        var snapshot = _loaders;
+
+        return snapshot
+            .Where(loader => loader.CanLoad(asset))
             .ToArray();
     }
 
     public void Clear()
     {
-        _loaders.Clear();
+        lock (_sync)
+        {
+            _loaders = Array.Empty<IContentLoader>();
+        }
     }
 }

@@ -63,7 +63,7 @@
 
 ### Отчёты и исследования
 
-- [Readiness Report](reports/READINESS_REPORT.md) — датированные оценки готовности первой версии и Editor Session.
+- [Readiness Report](reports/READINESS_REPORT.md) — исторические сведения о CI, интеграционном сценарии и Editor Session.
 - [Support Matrix History](reports/SUPPORT_MATRIX_HISTORY.md) — исторические таблицы аудитов и платформенных проверок.
 - [Graphics Verification History](reports/GRAPHICS_VERIFICATION_HISTORY.md) — исторические результаты проверок Render Graph и sRGB.
 - [Network Transport Evaluation](architecture/NETWORK_TRANSPORT_EVALUATION.md) — исследование транспортных вариантов и контекст решений от 17.12.2026.

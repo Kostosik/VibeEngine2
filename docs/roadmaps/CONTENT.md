@@ -10,7 +10,7 @@ CONTENT владеет общими механизмами Content Pipeline. О�
 
 ## CONTENT-01 — Lifecycle & Concurrency Reliability
 
-**Приоритет:** P0. **Статус:** реализовано, условно готово; этап 09 AUDIO-03 разрешено продолжить.
+**Приоритет:** P0. **Статус:** реализовано, условно готово; Desktop-интеграция AUDIO-03 завершена.
 
 ### Результаты реализации (2026-12-23)
 
@@ -58,7 +58,7 @@ CONTENT владеет общими механизмами Content Pipeline. О�
 - [UI-13](UI.md#ui-13--resources--ownership): основной архитектурный блокер устранён; учитывать оставшиеся ограничения CONTENT-01.
 
 
-- [AUDIO-03](AUDIO.md#audio-03--audio-resources--content-integration): этап 09 Hosting можно продолжить с учётом ограничений shutdown; итоговое ревью Audio остаётся обязательным.
+- [AUDIO-03](AUDIO.md#audio-03--audio-resources--content-integration): Desktop Hosting интегрирован и прошёл итоговое статическое ревью AUDIO-03; Audio завершает подготовку до shutdown Content. Оставшиеся проверки CONTENT-01 сохраняются.
 - WEB: сохранить совместимость асинхронной загрузки и не вводить блокирующее ожидание в браузере.
 - Runtime/Hosting: согласовать порядок завершения потребителей и Content; не переносить доменную логику в Hosting.
 - CORE и общий ROADMAP: согласовать identity/ownership и Hot Reload без дублирования задач.

@@ -20,13 +20,13 @@
 
 - `Engine.Audio` — `IAudioManager`, `IAudioDevice`, `IAudioBuffer`, `IAudioSource`, `IAudioListener`, `AudioManager`;
 - `Engine.Audio.Data` — `AudioData`, `AudioFormat`;
-- `Engine.Audio.Loading` — `AudioLoader`;
+- `Engine.Audio.Loading` — `AudioLoader`, `IAudioDecoder`, `IAudioDataProvider`, `AssetAudioDataProvider`;
 - `Engine.Audio.Resources` — `AudioResourceManager`, `IAudioResourceManager`;
 - `Engine.Audio.Components` — `AudioSourceComponent`, `AudioListenerComponent`;
 - `Engine.Audio.OpenAL` — OpenAL device, buffers, sources и listener;
 - `Engine.Audio.Null` — `NullAudioDevice`;
-- `Engine.Hosting.Desktop` — `DesktopAudioOptions`, `AudioAvailabilityMode`;
-- `Engine.Runtime` — `AudioEcsSystem`.
+- `Engine.Hosting.Desktop` — `DesktopAudioOptions`, `AudioAvailabilityMode`, `DesktopAudioDataMode`;
+- `Engine.Runtime` — `AudioEcsSystem`; `Engine.Runtime.Audio.Content` — `AudioDataContentLoader`, `ContentAudioDataProvider`, `RegisterAudioLoaders()`.
 
 ## 2. Доступ через DesktopGameHost
 
@@ -43,7 +43,7 @@ var sound = context.Audio.Load(
 
 Свойство имеет тип `IAudioManager`. Оно предоставляет загрузку буферов, создание источников, ручное и управляемое воспроизведение, обновление управляемых источников и создание слушателя.
 
-Host использует общий `IAssetSource` для звуковых и других файлов. При этом аудио-загрузка не проходит через типизированные loaders проекта `Engine.Content`: `AudioManager` использует собственный `AudioLoader` и кэш аудиобуферов.
+Host использует общий `IAssetSource`. `DesktopAudioOptions.DataMode` выбирает `Standalone` (по умолчанию) или `ContentPipeline`. Во втором режиме host регистрирует AudioData loader, а адаптер Runtime получает AudioData через ContentManager и освобождает свою ссылку после получения данных. Backend-буферы остаются в отдельном кеше Audio. SilkNet сохраняет выбранный DataMode. Disabled не требует аудиозагрузчика или устройства.
 
 ## 3. Загрузка аудио
 
@@ -74,13 +74,19 @@ var second = context.Audio.Load(
 bool sameBuffer = ReferenceEquals(first, second);
 ~~~
 
-Кэш принадлежит `AudioManager`. В контракте `IAudioManager` нет метода выгрузки отдельного буфера. В стандартной композиции Desktop Host буферы освобождаются при освобождении менеджера.
+Кэш принадлежит `AudioManager`. `IsLoaded(path)` и `TryGet(path, out buffer)` не инициируют загрузку; ожидающая загрузка не считается загруженной. `Unload(path)` отменяет ожидающую загрузку и освобождает буфер, `UnloadAll()` обрабатывает весь кеш. Буферы с активными ссылками источников не освобождаются; неудачные записи остаются для повторной попытки. Внешние ссылки игрового кода не учитываются.
 
 Не вызывай `Dispose()` у буфера, полученного через `context.Audio.Load()`, пока он остаётся в кэше менеджера: следующая загрузка этого пути вернёт тот же объект.
 
+### Асинхронная загрузка
+
+`LoadAsync(path, cancellationToken)` и `PreloadAsync(path, cancellationToken)` разделяют совместимые ожидающие запросы по AssetPath. Отмена отдельного ожидания не отменяет остальных; оставшаяся без потребителей подготовка отменяется при Update или следующем запросе. Создание backend-буфера выполняется в контексте устройства при Update. Не блокируй этот поток ожиданием незакешированной загрузки. Синхронный Load может использовать готовые данные или выполнить собственное декодирование, не ожидая фоновой подготовки. Кеш backend-буферов остаётся единым.
+
+`IAudioDataProvider` отделяет получение AudioData от устройства. Автономный provider использует AudioLoader и IAssetSource; асинхронное чтение требует IAsyncAssetSource. Пользовательские декодеры реализуют IAudioDecoder; AudioLoader выбирает подходящий декодер и отклоняет неоднозначный выбор. Декодирование не гарантирует перенос CPU-работы в отдельный поток.
+
 ### Форматы файлов
 
-Текущий `AudioLoader` поддерживает только файлы с расширением `.wav`. Декодер принимает RIFF/WAVE с несжатым PCM:
+Встроенный декодер `AudioLoader` поддерживает файлы с расширением `.wav`. Декодер принимает RIFF/WAVE с несжатым PCM:
 
 | Параметр | Поддерживаемые значения |
 |---|---|
@@ -89,7 +95,7 @@ bool sameBuffer = ReferenceEquals(first, second);
 | Разрядность | 8 или 16 бит на сэмпл |
 | Частота дискретизации | Положительное значение |
 
-Декодер проверяет структуру RIFF, наличие чанков `fmt ` и `data`, размер чанков, block alignment и byte rate. Пустые файлы, повреждённые структуры, другие WAV-кодеки, иное число каналов или разрядность отклоняются. Расширения, отличные от `.wav`, не поддерживаются.
+Декодер проверяет структуру RIFF, наличие чанков `fmt ` и `data`, размер чанков, block alignment и byte rate. Пустые файлы, повреждённые структуры, другие WAV-кодеки, иное число каналов или разрядность отклоняются. Другие расширения требуют пользовательского декодера.
 
 Загрузка выполняется целиком в память: текущий API не предоставляет потокового чтения аудиофайлов.
 
@@ -329,14 +335,16 @@ OpenAL и Null проверяют, что буфер, переданный пр�
 
 `Engine.Audio.Resources.AudioResourceManager` — отдельный публичный низкоуровневый менеджер буферов с интерфейсом `IAudioResourceManager`. Он предоставляет:
 
-- `Load(path)`;
+- `Load(path)`, `LoadAsync(path, cancellationToken)`, `PreloadAsync(path, cancellationToken)`;
+- `PrepareAsync(path, cancellationToken)` — подготовка AudioData без создания буфера;
+- `LoadPrepared(path, data)` — создание или получение кешированного буфера в контексте устройства;
 - `IsLoaded(path)`;
 - `TryGet(path, out buffer)`;
 - `Unload(path)`;
 - `UnloadAll()`;
-- `Dispose()`.
+- `Dispose()` и `ShutdownAsync()`.
 
-В отличие от `IAudioManager`, этот контракт содержит явную выгрузку ресурсов. Однако `AudioManager` держит свой экземпляр ресурсного менеджера приватно и не предоставляет его через `IAudioManager` или `DesktopGameHostContext`.
+ `AudioManager` держит свой экземпляр ресурсного менеджера приватно и не предоставляет его через `IAudioManager` или `DesktopGameHostContext`.
 
 У `AudioResourceManager` нет счётчика внешних ссылок игрового кода. OpenAL отклоняет освобождение буфера, пока к нему привязан источник. При неудачном освобождении запись сохраняется в кеше для повторной попытки. Вызывающий код по-прежнему отвечает за использование полученных ссылок.
 
@@ -385,6 +393,8 @@ OpenAL требует выполнения операций в потоке вл
 
 Runtime не владеет переданным AudioManager: сначала освобождаются ECS-источники и listener, затем host освобождает менеджер и устройство. При отсутствии сервиса (`HasAudio == false`) Runtime пропускает аудио-обновление; прямой доступ к Audio выбрасывает InvalidOperationException. Null Audio, напротив, является полноценным логическим сервисом (`HasAudio == true`).
 
+`ShutdownAsync()` у IAudioManager и IAudioResourceManager инициируется в контексте устройства: отменяет операции, синхронно освобождает backend-ресурсы и ожидает завершения подготовки. AudioResourceManager не владеет внешними устройством и provider. Синхронный Dispose не ожидает фоновые операции; при необходимости дождаться их используй ShutdownAsync. Desktop Host завершает Audio перед ContentManager. Поставщик, игнорирующий отмену, может задержать shutdown неопределённо долго; при синхронном завершении host подготовка не должна зависеть от заблокированного потока владельца. Ошибки backend не отменяют ожидание уже отслеживаемой подготовки; повторная попытка освобождения возможна в контексте устройства.
+
 После Dispose можно создать новый экземпляр устройства и менеджера. Старые ресурсы не переносятся. Автоматическое восстановление потерянного устройства и горячая замена backend не реализованы. При ручной композиции можно передать собственный IAudioDevice в AudioManager или IAudioManager в EngineRuntimeServices.
 
 ## 10. Практические правила и текущие ограничения
@@ -402,7 +412,7 @@ Runtime не владеет переданным AudioManager: сначала о
 ## 11. Связанные документы
 
 - [Core API](Core.md) — игровой цикл, ресурсы и `AssetPath`.
-- [Content API](Content.md) — общий источник ассетов и типизированная загрузка ресурсов; аудио в текущей реализации использует отдельный загрузчик.
+- [Content API](Content.md) — общий источник ассетов и типизированная загрузка ресурсов; опциональная интеграция аудиоданных через ContentPipeline.
 - [ECS API](ECS/README.md) — сущности, компоненты и запросы.
 - [Индекс проектов](../PROJECT_INDEX.md) — проекты `Engine.Audio`, `Engine.Audio.OpenAL`, `Engine.Audio.Null`, `Engine.Runtime` и `Engine.Hosting.Desktop`.
 - [Матрица поддержки](../SUPPORT_MATRIX.md) — подтверждённые ограничения форматов, времени жизни и стандартной desktop-композиции.

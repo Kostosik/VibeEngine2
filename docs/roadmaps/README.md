@@ -511,7 +511,7 @@ Core владеет общими контрактами и оптимизаци�
 | SYSTEMS и WEB | Общий UI lifecycle принадлежит SYSTEMS, платформенная адаптация — WEB; сквозной UI workflow требует согласования обоих направлений |
 | NAVIGATION, CORE, WORLD, PHYSICS и SYSTEMS | Проверять пересечения каждого NAV-этапа; Navigation владеет навигационными данными и маршрутами, не дублирует Jobs, streaming и collision; внешние зависимости определяются по сценарию |
 | AUDIO и WEB | Общие Audio-контракты принадлежат AUDIO, Browser backend и hosting — WEB; согласовать lifecycle и capabilities без дублирования |
-| Content и AUDIO | CONTENT-01 блокирует завершение AUDIO-03 в Hosting; автономный Audio сохраняется |
+| Content и AUDIO | Desktop-интеграция AUDIO-03 завершена после CONTENT-01; автономный Audio сохраняется |
 | Content и WEB | Общие контракты Content и платформенный Browser asset workflow согласуются без дублирования механизмов |
 | PHYSICS и общий 3D workflow | PHYS-07/08 развиваются самостоятельно; PHYS-09 согласуется с задачами 3.8–3.9 и решением о поздней стандартной 3D Runtime-интеграции |
 | Editor workflow и EDITOR_DESIGN | Функциональные критерии и визуальное развитие разделены; общие точки изменения согласуются |
@@ -567,8 +567,8 @@ Core владеет общими контрактами и оптимизаци�
 | [NET](NET.md) | NET-01–02 интегрированы | NET-03 (Server Composition); production security остаётся открытой |
 | [PHYSICS](PHYSICS.md) | PHYS-01–02 интегрированы и проверены | PHYS-03; последующие задачи требуют согласования |
 | [WORLD](WORLD.md) | WORLD-01 интегрирована | WORLD-02 не начата |
-| [AUDIO](AUDIO.md) | AUDIO-01 и AUDIO-02 завершены: lifecycle, ownership, managed playback, backend composition, capabilities, Null Audio и повторная инициализация; Release, регрессии и Desktop Runtime подтверждены разработчиком | AUDIO-03 — в работе, этапы 01–08 реализованы; Hosting заблокирован CONTENT-01 |
-| [CONTENT](CONTENT.md) | Целевой статический аудит жизненного цикла выполнен | CONTENT-01 — не начато, блокирует интеграцию AUDIO-03 |
+| [AUDIO](AUDIO.md) | AUDIO-01–03 завершены: lifecycle, backend composition, async resources, Content Integration и shutdown; локальные проверки подтверждены разработчиком | AUDIO-04 — не начато |
+| [CONTENT](CONTENT.md) | CONTENT-01 реализовано; локальные регрессии подтверждены разработчиком, Desktop-интеграция AUDIO-03 завершена | CONTENT-01 — условно готово, оставшиеся проверки в профильном ROADMAP |
 | [WEB](WEB.md) | WEB-UI-01 и WEB-CONTENT-01 интегрированы; исследование растеризации TTF в WEB-UI-02 интегрировано | WebGL Font Manager отложен; полный UI/Content workflow и платформенное расширение остаются открытыми |
 | [SYSTEMS](SYSTEMS.md) | Границы ответственности согласованы в DOC-01; собственные задачи не начаты, если явно не отмечено иное | Общий UI lifecycle и другие задачи по согласованному порядку |
 | [NAVIGATION](NAVIGATION.md) | План NAV-01–10 согласован; реализация не начата | Отдельный аудит и согласование NAV-01 |

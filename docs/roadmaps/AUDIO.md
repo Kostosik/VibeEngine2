@@ -1,7 +1,7 @@
 # ROADMAP AUDIO — аудиосистема VibeEngine2
 
 **Ветка:** `master`  
-**Статус:** AUDIO-01 и AUDIO-02 завершены; AUDIO-03 в работе, интеграция Hosting разблокирована условно после реализации CONTENT-01; AUDIO-04–11 не начаты.  
+**Статус:** AUDIO-01–03 завершены; AUDIO-04–11 не начаты.  
 **Связанные планы:** [ROADMAP](README.md), [WEB](WEB.md), [SYSTEMS](SYSTEMS.md), [CORE](CORE.md).  
 **Основание:** статический аудит Audio, OpenAL, Runtime и тестов 2026-12-21; сборка и тесты в рамках подготовки плана не выполнялись.
 
@@ -32,7 +32,7 @@ Engine.Audio сохраняет существующую зависимость 
 |---|---|---|---|
 | AUDIO-01 | Playback Lifecycle & Ownership | P0 | Завершено |
 | AUDIO-02 | Backend Composition & Capabilities | P0 | Завершено |
-| AUDIO-03 | Audio Resources & Content Integration | P1 | В работе, этап 09 разблокирован условно |
+| AUDIO-03 | Audio Resources & Content Integration | P1 | Завершено |
 | AUDIO-04 | Audio Mixer & Buses | P1 | Не начато |
 | AUDIO-05 | Spatial Audio 2D/3D | P1 | Не начато |
 | AUDIO-06 | Streaming & Audio Formats | P1 | Не начато |
@@ -76,20 +76,13 @@ P0 — фундамент; P1 — основные возможности; P2 �
 
 ### AUDIO-03 — Audio Resources & Content Integration
 
-**Приоритет:** P1. **Статус:** в работе, частично заблокировано.
+**Приоритет:** P1. **Статус:** завершено 2026-12-23. Проверенный код: `87262cb99f68fc6d9cfbdb18afc7535d1c9e6d26`.
 
-**Проверенная ревизия:** `55b1485c843ee158021b3697b11056495e4bd62f` (статическая сверка 2026-12-22). Этапы реализации 01–08 завершены: расширяемые декодеры, async provider, preload, дедупликация, cancellation, ownership, unload и адаптер Content в Engine.Runtime. Разработчик подтвердил зелёные целевые тесты Audio/Content, включая пять интеграционных тестов; независимый запуск не проводился.
-
-**Зависимость:** [CONTENT-01](CONTENT.md#content-01--lifecycle--concurrency-reliability) реализовано, локальная регрессия подтверждена разработчиком. Этап 09 (Runtime/Hosting) можно продолжить: завершать Audio до ContentManager, ожидать полного shutdown Content перед освобождением источника. Учитывать ограничения синхронного Desktop Hosting и оставшиеся проверки CONTENT-01. AUDIO-03 ещё не завершено; к AUDIO-04 пока не переходить.
-
-- **Objective / Scope:** Async load, preload, cancellation, безопасная выгрузка, совместное использование и дедупликация совместимых запросов; расширяемость декодеров; разделение данных и backend ресурсов.
-- **Current State:** Автономный и Content-поставщики AudioData, синхронная и асинхронная загрузка, отдельный кэш backend-буферов; стандартная композиция Hosting пока автономная.
-- **Dependencies:** Ownership AUDIO-01, execution model AUDIO-02.
-- **Integration Scenarios:** Content, Editor, WEB, World — опциональные потребители/поставщики.
-- **Implementation Prerequisites:** Согласовать кэширование, идентичность и отмену; проверить существующие asset contracts.
-- **Acceptance Criteria:** Загрузка и выгрузка работают без Engine.Content; нет преждевременного освобождения или дублирования ресурсов при совместимых запросах.
-- **Validation:** Целевые проверки cache, concurrent load, cancellation, unload и failure cleanup.
-- **Out of Scope:** Обязательная зависимость Content, streaming codecs.
+- **Result:** Расширяемые декодеры, автономный и Content-поставщики AudioData, async load/preload, дедупликация, отмена отдельных ожиданий, запросы кеша и выгрузка, PrepareAsync/LoadPrepared, ShutdownAsync менеджеров. DesktopAudioDataMode выбирает Standalone или ContentPipeline; SilkNet передаёт настройку. Audio завершается перед Content. Новые проекты и обязательная зависимость Engine.Audio от Content не введены.
+- **Dependencies:** AUDIO-01/02; CONTENT-01 для опциональной Hosting-интеграции.
+- **Validation:** Разработчик подтвердил Release-сборку, регрессии Audio/Content/Runtime/GameLoop/EngineRuntimeBuilder/ProjectCreationService, пять последовательных запусков Audio Tests, сборку и проверку Desktop Runtime, а после исправлений ревью — целевые Audio Tests. Статическое финальное ревью указанного SHA подтвердило исправления R-01–R-04: очистка завершённых подготовок, передача DataMode, публичный shutdown ресурсного менеджера, тесты прямого и аварийного завершения. Независимый запуск и количественные замеры не проводились.
+- **Remaining limitations:** Standalone по умолчанию; незакешированная async-загрузка буферов требует Update; Dispose не ожидает подготовку; ShutdownAsync может ждать неопределённо долго при игнорировании отмены. Синхронный Desktop Host требует независимости подготовки от заблокированного потока владельца. Внешние ссылки на буферы не учитываются; отмена последнего ожидания обрабатывается при Update или новом запросе. Ошибки подготовки отменённых запросов наблюдаются, но не передаются как ошибки shutdown. Browser-проверки CONTENT-01 остаются отдельной задачей.
+- **Out of Scope:** Streaming и дополнительные встроенные форматы (AUDIO-06), mixer (AUDIO-04), Browser Audio (WEB).
 
 ### AUDIO-04 — Audio Mixer & Buses
 
@@ -209,7 +202,7 @@ AUDIO-01 не требует завершения NET, PHYSICS, WORLD, NAVIGATIO
 
 ## 10. Ближайшее действие
 
-Продолжить AUDIO-03, этап 09 Runtime/Hosting, затем выполнить итоговые проверки и ревью. К AUDIO-04 пока не переходить.
+AUDIO-03 закрыто. Следующий кандидат — AUDIO-04 (Mixer & Buses); проектирование и реализация требуют отдельного согласования.
 
 ## 11. Вне текущего плана
 

@@ -11,6 +11,48 @@ public sealed class DesktopAudioCompositionTests
     private readonly IAssetSource _assets =
         new TestAssetSource();
 
+    [Fact]
+    public void Create_RejectsUnsupportedDataMode()
+    {
+        var factoryCalls = 0;
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => DesktopAudioComposition.Create(
+                _assets,
+                new DesktopAudioOptions
+                {
+                    DataMode = (DesktopAudioDataMode)999,
+                    DeviceFactory = () =>
+                    {
+                        factoryCalls++;
+                        return new NullAudioDevice();
+                    }
+                }));
+
+        Assert.Equal(0, factoryCalls);
+    }
+
+    [Fact]
+    public void Create_ContentPipeline_RequiresContentManager()
+    {
+        var factoryCalls = 0;
+
+        Assert.Throws<InvalidOperationException>(
+            () => DesktopAudioComposition.Create(
+                _assets,
+                new DesktopAudioOptions
+                {
+                    DataMode = DesktopAudioDataMode.ContentPipeline,
+                    DeviceFactory = () =>
+                    {
+                        factoryCalls++;
+                        return new NullAudioDevice();
+                    }
+                }));
+
+        Assert.Equal(0, factoryCalls);
+    }
+
     [Theory]
     [InlineData(AudioAvailabilityMode.Required)]
     [InlineData(AudioAvailabilityMode.Optional)]
@@ -148,7 +190,8 @@ public sealed class DesktopAudioCompositionTests
             _assets,
             new DesktopAudioOptions
             {
-                Mode = AudioAvailabilityMode.Disabled
+                Mode = AudioAvailabilityMode.Disabled,
+                DataMode = DesktopAudioDataMode.ContentPipeline
             });
 
         Assert.Null(audio);

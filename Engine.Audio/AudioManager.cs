@@ -1,6 +1,7 @@
 ﻿using Engine.Audio.Resources;
 using Engine.Core.Assets;
 using Engine.Audio.Loading;
+using System.Runtime.ExceptionServices;
 
 namespace Engine.Audio;
 
@@ -221,6 +222,57 @@ public sealed class AudioManager :
         EnsureNotDisposed();
 
         return _device.CreateListener();
+    }
+    public ValueTask ShutdownAsync()
+    {
+        Exception? disposalException = null;
+
+        try
+        {
+            Dispose();
+        }
+        catch (Exception exception)
+        {
+            if (!_shutdownStarted)
+            {
+                throw;
+            }
+
+            disposalException = exception;
+        }
+
+        return CompleteShutdownAsync(
+            _resources.ShutdownCompletion,
+            disposalException);
+    }
+
+    private static async ValueTask CompleteShutdownAsync(
+    Task completion,
+    Exception? disposalException)
+    {
+        try
+        {
+            await completion.ConfigureAwait(false);
+        }
+        catch (Exception preparationException)
+        {
+            if (disposalException is not null)
+            {
+                throw new AggregateException(
+                    "Failed to complete audio shutdown.",
+                    disposalException,
+                    preparationException);
+            }
+
+            throw;
+        }
+
+        if (disposalException is not null)
+        {
+            ExceptionDispatchInfo
+                .Capture(disposalException)
+                .Throw();
+        }
     }
 
     public void Dispose()

@@ -10,6 +10,7 @@ using Engine.Platform;
 using Engine.Runtime;
 using Engine.Serialization.Content;
 using System.Runtime.ExceptionServices;
+using Engine.Runtime.Audio.Content;
 
 namespace Engine.Hosting.Desktop;
 
@@ -80,9 +81,14 @@ public static class DesktopGameHost
 
         contentLoaders.RegisterBuiltInLoaders();
 
-        // Только Desktop: загрузка графических ресурсов.
         contentLoaders.Register(
             new ImageTextureContentLoader());
+
+        if (options.Audio.Mode != AudioAvailabilityMode.Disabled &&
+            options.Audio.DataMode == DesktopAudioDataMode.ContentPipeline)
+        {
+            contentLoaders.RegisterAudioLoaders();
+        }
 
         options.ConfigureContentLoaders?.Invoke(
             contentLoaders);
@@ -95,9 +101,13 @@ public static class DesktopGameHost
         using var contentLifetime =
             new ContentLifetime(content);
 
-        using var audio = DesktopAudioComposition.Create(
+        var audio = DesktopAudioComposition.Create(
             assetSource,
-            options.Audio);
+            options.Audio,
+            content);
+
+        using var audioLifetime =
+            new AudioLifetime(audio);
 
         var inputActions =
             options.InputActions ?? new InputActionMap();
@@ -330,6 +340,29 @@ public static class DesktopGameHost
         public void Dispose()
         {
             _content.DisposeAsync()
+                .AsTask()
+                .GetAwaiter()
+                .GetResult();
+        }
+    }
+
+    private sealed class AudioLifetime : IDisposable
+    {
+        private readonly IAudioManager? _audio;
+
+        public AudioLifetime(IAudioManager? audio)
+        {
+            _audio = audio;
+        }
+
+        public void Dispose()
+        {
+            if (_audio is null)
+            {
+                return;
+            }
+
+            _audio.ShutdownAsync()
                 .AsTask()
                 .GetAwaiter()
                 .GetResult();

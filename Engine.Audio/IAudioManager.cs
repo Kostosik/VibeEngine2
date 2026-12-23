@@ -87,4 +87,16 @@ public interface IAudioManager : IDisposable
     void Update();
 
     IAudioListener CreateListener();
+
+    /// <summary>
+    /// Releases audio resources and waits for outstanding
+    /// asynchronous data preparation to complete.
+    /// Must be initiated from the audio execution context.
+    /// </summary>
+    ValueTask ShutdownAsync()
+    {
+        Dispose();
+
+        return ValueTask.CompletedTask;
+    }
 }

@@ -7,6 +7,8 @@ using Engine.Content.Assets;
 using Engine.Content.Loading;
 using Engine.Core.Assets;
 using Engine.Runtime.Audio.Content;
+using Engine.Hosting.Desktop;
+using System.Diagnostics;
 
 namespace Engine.Tests.Audio;
 
@@ -151,11 +153,108 @@ public sealed class AudioContentIntegrationTests
         Assert.NotSame(first, reloaded);
     }
 
+    [Fact]
+    public void DesktopComposition_ShutdownDoesNotDisposeContent()
+    {
+        using var audio = DesktopAudioComposition.Create(
+            new FileAssetSource(_root),
+            new DesktopAudioOptions
+            {
+                DataMode = DesktopAudioDataMode.ContentPipeline,
+                DeviceFactory = () => new NullAudioDevice()
+            },
+            _content);
+
+        Assert.NotNull(audio);
+
+        audio.Load(s_path);
+
+        audio.ShutdownAsync()
+            .AsTask()
+            .WaitAsync(TimeSpan.FromSeconds(5))
+            .GetAwaiter()
+            .GetResult();
+
+        var data = _content.Load<AudioData>(s_path);
+
+        Assert.Equal(4, data.FrameCount);
+
+        Assert.True(
+            _content.Unload<AudioData>(s_path));
+    }
+
+    [Fact]
+    public void DesktopComposition_LoadsAsyncThroughContentPipeline()
+    {
+        using var audio = DesktopAudioComposition.Create(
+            new FileAssetSource(_root),
+            new DesktopAudioOptions
+            {
+                DataMode = DesktopAudioDataMode.ContentPipeline,
+                DeviceFactory = () => new NullAudioDevice()
+            },
+            _content);
+
+        Assert.NotNull(audio);
+
+        var request = audio.LoadAsync(s_path).AsTask();
+
+        var stopwatch = Stopwatch.StartNew();
+
+        while (!request.IsCompleted)
+        {
+            if (stopwatch.Elapsed >= TimeSpan.FromSeconds(5))
+            {
+                throw new TimeoutException(
+                    "Audio content loading did not complete.");
+            }
+
+            audio.Update();
+
+            Thread.Sleep(1);
+        }
+
+        var buffer = request.GetAwaiter().GetResult();
+
+        Assert.Same(buffer, audio.Load(s_path));
+
+        Assert.False(
+            _content.IsLoaded<AudioData>(s_path));
+    }
+
+    [Fact]
+    public void DesktopComposition_LoadsThroughContentPipeline()
+    {
+        using var audio = DesktopAudioComposition.Create(
+            new FileAssetSource(_root),
+            new DesktopAudioOptions
+            {
+                DataMode = DesktopAudioDataMode.ContentPipeline,
+                DeviceFactory = () => new NullAudioDevice()
+            },
+            _content);
+
+        Assert.NotNull(audio);
+
+        var first = audio.Load(s_path);
+        var second = audio.Load(s_path);
+
+        Assert.Same(first, second);
+
+        Assert.True(audio.IsLoaded(s_path));
+
+        Assert.False(
+            _content.IsLoaded<AudioData>(s_path));
+    }
+
     public void Dispose()
     {
         try
         {
-            _content.Dispose();
+            _content.DisposeAsync()
+                .AsTask()
+                .GetAwaiter()
+                .GetResult();
         }
         finally
         {

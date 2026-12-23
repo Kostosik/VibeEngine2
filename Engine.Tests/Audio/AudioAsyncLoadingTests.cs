@@ -13,6 +13,124 @@ public sealed class AudioAsyncLoadingTests
         new("test.wav");
 
     [Fact]
+    public void ShutdownAsync_RejectsNewLoads()
+    {
+        var provider = new TestDataProvider();
+
+        using var audio = new AudioManager(
+            provider, new NullAudioDevice());
+
+        var request = audio.LoadAsync(s_path).AsTask();
+
+        var shutdown = audio.ShutdownAsync().AsTask();
+
+        Assert.Throws<ObjectDisposedException>(
+            () => audio.Load(s_path));
+
+        Assert.Throws<ObjectDisposedException>(
+            () =>
+            {
+                _ = audio.LoadAsync(s_path);
+            });
+
+        Assert.Equal(1, provider.AsyncLoadCount);
+        Assert.Equal(0, provider.SyncLoadCount);
+
+        AssertCancelled(request);
+
+        provider.Complete();
+
+        shutdown.WaitAsync(TimeSpan.FromSeconds(5))
+            .GetAwaiter()
+            .GetResult();
+    }
+
+    [Fact]
+    public void ShutdownAsync_CanCompleteAfterDispose()
+    {
+        var provider = new TestDataProvider();
+
+        using var audio = new AudioManager(
+            provider, new NullAudioDevice());
+
+        var request = audio.LoadAsync(s_path).AsTask();
+
+        audio.Dispose();
+
+        AssertCancelled(request);
+
+        var shutdown = audio.ShutdownAsync().AsTask();
+
+        Assert.False(shutdown.IsCompleted);
+
+        provider.Complete();
+
+        shutdown.WaitAsync(TimeSpan.FromSeconds(5))
+            .GetAwaiter()
+            .GetResult();
+
+        Assert.True(shutdown.IsCompletedSuccessfully);
+
+        Assert.True(
+            audio.ShutdownAsync().IsCompletedSuccessfully);
+    }
+
+    [Fact]
+    public void ShutdownAsync_WaitsForUnloadedPreparation()
+    {
+        var provider = new TestDataProvider();
+
+        using var audio = new AudioManager(
+            provider, new NullAudioDevice());
+
+        var request = audio.LoadAsync(s_path).AsTask();
+
+        Assert.True(audio.Unload(s_path));
+
+        AssertCancelled(request);
+
+        var shutdown = audio.ShutdownAsync().AsTask();
+
+        Assert.False(shutdown.IsCompleted);
+
+        provider.Complete();
+
+        shutdown.WaitAsync(TimeSpan.FromSeconds(5))
+            .GetAwaiter()
+            .GetResult();
+
+        Assert.True(shutdown.IsCompletedSuccessfully);
+    }
+
+    [Fact]
+    public void ShutdownAsync_WaitsForPendingPreparation()
+    {
+        var provider = new TestDataProvider();
+
+        using var audio = new AudioManager(
+            provider, new NullAudioDevice());
+
+        var request = audio.LoadAsync(s_path).AsTask();
+
+        var shutdown = audio.ShutdownAsync().AsTask();
+
+        AssertCancelled(request);
+
+        Assert.False(shutdown.IsCompleted);
+
+        provider.Complete();
+
+        shutdown.WaitAsync(TimeSpan.FromSeconds(5))
+            .GetAwaiter()
+            .GetResult();
+
+        Assert.True(
+            provider.LastToken.IsCancellationRequested);
+
+        Assert.True(shutdown.IsCompletedSuccessfully);
+    }
+
+    [Fact]
     public void UnloadAll_ReleasesLoadedAndPendingResources()
     {
         var provider = new TestDataProvider();

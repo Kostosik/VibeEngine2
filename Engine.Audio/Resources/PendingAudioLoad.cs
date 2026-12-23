@@ -5,7 +5,7 @@ namespace Engine.Audio.Resources;
 internal sealed class PendingAudioLoad : IDisposable
 {
     private readonly CancellationTokenSource _cancellation = new();
-    private int _releaseStarted;
+    private Task? _releaseTask;
     private readonly List<Task<IAudioBuffer>> _waiters = [];
 
     public bool HasWaiters
@@ -43,46 +43,42 @@ internal sealed class PendingAudioLoad : IDisposable
         }
     }
 
-    public void CancelAndRelease()
+    public Task CancelAndRelease()
     {
         Completion.TrySetCanceled();
 
-        CancelPreparationAndRelease();
+        return CancelPreparationAndRelease();
     }
 
-    public void CancelPreparationAndRelease()
+    public Task CancelPreparationAndRelease()
     {
-        if (Interlocked.Exchange(
-                ref _releaseStarted, 1) != 0)
-        {
-            return;
-        }
-
-        _ = CancelPreparationCoreAsync();
+        return _releaseTask ??=
+            CancelPreparationCoreAsync();
     }
 
     private async Task CancelPreparationCoreAsync()
     {
         try
         {
-            await _cancellation.CancelAsync()
-                .ConfigureAwait(false);
-        }
-        catch (Exception exception)
-        {
-            System.Diagnostics.Trace.TraceError(
-                "Audio preparation cancellation failed: {0}",
-                exception);
-        }
-
-        try
-        {
-            await Preparation.ConfigureAwait(false);
-        }
-        catch
-        {
-            // Результат подготовки больше не используется.
-            // Исключение задачи наблюдается.
+            try
+            {
+                await _cancellation.CancelAsync()
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                try
+                {
+                    await Preparation
+                        .ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Результат отменённой подготовки
+                    // больше не используется.
+                    // Исключение задачи наблюдается.
+                }
+            }
         }
         finally
         {

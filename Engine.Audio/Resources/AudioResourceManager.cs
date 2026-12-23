@@ -10,11 +10,21 @@ public sealed class AudioResourceManager
 {
     private readonly IAudioDataProvider _dataProvider;
     private readonly IAudioDevice _audio;
-
+    private readonly CancellationTokenSource _shutdownCancellation = new();
+    private Task? _shutdownCompletion;
     private readonly Dictionary<AssetPath, IAudioBuffer> _loaded = new();
     private readonly Dictionary<AssetPath, PendingAudioLoad> _pending = new();
+    private readonly List<Task> _preparations = [];
+    private readonly List<Task> _pendingReleases = [];
+    private readonly List<Exception> _releaseErrors = [];
     private bool _disposed;
     private bool _shutdownStarted;
+
+    internal Task ShutdownCompletion =>
+    _shutdownCompletion ??
+    throw new InvalidOperationException(
+        "Audio resource manager shutdown has not started.");
+
     public AudioResourceManager(
         IAssetSource assets,
         IAudioDevice audio)
@@ -69,7 +79,7 @@ public sealed class AudioResourceManager
 
             pending.Completion.TrySetResult(buffer);
 
-            pending.CancelPreparationAndRelease();
+            TrackRelease(pending.CancelPreparationAndRelease());
         }
 
         return buffer;
@@ -104,15 +114,43 @@ public sealed class AudioResourceManager
             .ConfigureAwait(false);
     }
 
-    public async ValueTask<AudioData> PrepareAsync(
-        AssetPath path,
-        CancellationToken cancellationToken = default)
+    public ValueTask<AudioData> PrepareAsync(
+    AssetPath path,
+    CancellationToken cancellationToken = default)
     {
         EnsureNotDisposed();
         EnsurePathValid(path);
 
         _audio.ValidateExecutionContext();
 
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var preparation = PrepareLinkedAsync(
+            path,
+            cancellationToken);
+
+        return TrackPreparation(preparation);
+    }
+
+    private async Task<AudioData> PrepareLinkedAsync(
+        AssetPath path,
+        CancellationToken cancellationToken)
+    {
+        using var linkedCancellation =
+            CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken,
+                _shutdownCancellation.Token);
+
+        return await PrepareCoreAsync(
+            path,
+            linkedCancellation.Token)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<AudioData> PrepareCoreAsync(
+        AssetPath path,
+        CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
 
         var data = await _dataProvider
@@ -122,6 +160,17 @@ public sealed class AudioResourceManager
         cancellationToken.ThrowIfCancellationRequested();
 
         return data;
+    }
+
+    private ValueTask<AudioData> TrackPreparation(
+        Task<AudioData> preparation)
+    {
+        if (!preparation.IsCompleted)
+        {
+            _preparations.Add(preparation);
+        }
+
+        return new ValueTask<AudioData>(preparation);
     }
 
     public IAudioBuffer LoadPrepared(
@@ -232,6 +281,83 @@ public sealed class AudioResourceManager
         _shutdownStarted = true;
 
         CancelPendingLoads();
+
+        TrackRelease(
+            _shutdownCancellation.CancelAsync());
+
+        _shutdownCompletion = CompleteShutdownAsync(
+            WaitForShutdownAsync(),
+            _shutdownCancellation);
+    }
+    private static async Task CompleteShutdownAsync(
+    Task completion,
+    CancellationTokenSource cancellation)
+    {
+        try
+        {
+            await completion.ConfigureAwait(false);
+        }
+        finally
+        {
+            cancellation.Dispose();
+        }
+    }
+    internal Task WaitForShutdownAsync()
+    {
+        if (!_shutdownStarted)
+        {
+            throw new InvalidOperationException(
+                "Audio resource manager shutdown has not started.");
+        }
+
+        CollectCompletedOperations();
+
+        return WaitForShutdownCoreAsync(
+            _preparations.ToArray(),
+            _pendingReleases.ToArray(),
+            _releaseErrors.ToArray());
+    }
+
+    private static async Task WaitForShutdownCoreAsync(
+        Task[] preparations,
+        Task[] releases,
+        Exception[] previousErrors)
+    {
+        var errors = new List<Exception>(previousErrors);
+
+        try
+        {
+            await Task.WhenAll(preparations)
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            // Ошибки подготовки принадлежат запросам загрузки.
+            // Здесь необходимо дождаться их завершения.
+        }
+
+        var releaseCompletion = Task.WhenAll(releases);
+
+        try
+        {
+            await releaseCompletion
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            if (releaseCompletion.Exception is { } exception)
+            {
+                errors.AddRange(
+                    exception.Flatten().InnerExceptions);
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            throw new AggregateException(
+                "Failed to complete audio resource shutdown.",
+                errors);
+        }
     }
 
     public void Dispose()
@@ -262,14 +388,14 @@ public sealed class AudioResourceManager
 
             _pending.Remove(path);
 
-            existing.CancelAndRelease();
+            TrackRelease(existing.CancelAndRelease());
         }
 
         var pending = new PendingAudioLoad(
             cancellationToken =>
-                PrepareAsync(
+                PrepareCoreAsync(
                     path,
-                    cancellationToken).AsTask());
+                    cancellationToken));
 
         _pending.Add(path, pending);
 
@@ -281,7 +407,7 @@ public sealed class AudioResourceManager
         EnsureNotDisposed();
 
         _audio.ValidateExecutionContext();
-
+        CollectCompletedOperations();
         if (_pending.Count == 0)
             return;
 
@@ -309,7 +435,7 @@ public sealed class AudioResourceManager
 
             if (!pending.HasWaiters)
             {
-                pending.CancelAndRelease();
+                TrackRelease(pending.CancelAndRelease());
 
                 continue;
             }
@@ -353,7 +479,36 @@ public sealed class AudioResourceManager
             pending.Dispose();
         }
     }
+    private void TrackRelease(Task release)
+    {
+        _pendingReleases.Add(release);
 
+        CollectCompletedOperations();
+    }
+
+    private void CollectCompletedOperations()
+    {
+        _preparations.RemoveAll(
+            static task => task.IsCompleted);
+
+        for (var i = _pendingReleases.Count - 1; i >= 0; i--)
+        {
+            var release = _pendingReleases[i];
+
+            if (!release.IsCompleted)
+            {
+                continue;
+            }
+
+            if (release.Exception is { } exception)
+            {
+                _releaseErrors.AddRange(
+                    exception.Flatten().InnerExceptions);
+            }
+
+            _pendingReleases.RemoveAt(i);
+        }
+    }
     private bool CancelPendingLoad(AssetPath path)
     {
         if (!_pending.Remove(path, out var pending))
@@ -361,7 +516,7 @@ public sealed class AudioResourceManager
             return false;
         }
 
-        pending.CancelAndRelease();
+        TrackRelease(pending.CancelAndRelease());
 
         return true;
     }
@@ -377,7 +532,7 @@ public sealed class AudioResourceManager
 
         foreach (var pending in pendingLoads)
         {
-            pending.CancelAndRelease();
+            TrackRelease(pending.CancelAndRelease());
         }
     }
 

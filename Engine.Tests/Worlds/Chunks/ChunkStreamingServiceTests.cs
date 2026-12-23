@@ -8,6 +8,7 @@ namespace Engine.Tests.Worlds.Chunks;
 
 public sealed class ChunkStreamingServiceTests
 {
+
     [Fact]
     public void FlushLoads_WhenWorldIsDisposedDuringLoad_DiscardsCompletedLoad()
     {

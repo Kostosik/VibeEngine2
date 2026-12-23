@@ -40,56 +40,166 @@ public sealed class ChunkStreamingPolicy
     public int PresentationRadius { get; }
 
     public ChunkStreamingRequest Evaluate(
-        ChunkStreamingInterest interest)
+    ChunkStreamingInterest interest)
     {
-        var preload =
-            BuildRegion(
-                interest.Center,
-                PreloadRadius);
-
-        var presentation =
-            BuildRegion(
-                interest.Center,
-                PresentationRadius);
-
-        return new ChunkStreamingRequest(
-            preload,
-            presentation);
+        return Evaluate(new[] { interest });
     }
 
-    private static ChunkPosition[] BuildRegion(
-        ChunkPosition center,
-        int radius)
+    public ChunkStreamingRequest Evaluate(
+    IEnumerable<ChunkStreamingInterest> interests)
     {
-        var size =
-            checked(
-                radius * 2 + 1);
+        return Evaluate(
+            interests,
+            Array.Empty<ChunkPosition>());
+    }
 
-        var count =
-            checked(
-                size * size);
+    public ChunkStreamingRequest Evaluate(
+    IEnumerable<ChunkStreamingInterest> interests,
+    IEnumerable<ChunkPosition> pinnedChunks)
+    {
+        return Evaluate(
+            interests,
+            pinnedChunks,
+            previousRequest: null);
+    }
 
-        var result =
-            new ChunkPosition[count];
+    public ChunkStreamingRequest Evaluate(
+        IEnumerable<ChunkStreamingInterest> interests,
+        IEnumerable<ChunkPosition> pinnedChunks,
+        ChunkStreamingRequest? previousRequest)
+    {
+        ArgumentNullException.ThrowIfNull(interests);
+        ArgumentNullException.ThrowIfNull(pinnedChunks);
 
-        var index =
-            0;
+        var resident = new HashSet<ChunkPosition>();
+        var simulation = new HashSet<ChunkPosition>();
+        var presentation = new HashSet<ChunkPosition>();
 
-        for (var y = -radius;
-             y <= radius;
-             y++)
+        foreach (var interest in interests)
         {
-            for (var x = -radius;
-                 x <= radius;
-                 x++)
+            var policy = interest.Policy ?? GetDefaultPolicy();
+
+            AddRegion(
+                resident,
+                interest.Center,
+                policy.Residency);
+
+            AddRegion(
+                simulation,
+                interest.Center,
+                policy.Simulation);
+
+            AddRegion(
+                presentation,
+                interest.Center,
+                policy.Presentation);
+
+            if (previousRequest is null)
             {
-                result[index++] =
-                    new ChunkPosition(
-                        checked(center.X + x),
-                        checked(center.Y + y));
+                continue;
             }
+
+            RetainRegion(
+                resident,
+                previousRequest.ResidentChunks,
+                interest.Center,
+                policy.Residency);
+
+            RetainRegion(
+                simulation,
+                previousRequest.SimulationChunks,
+                interest.Center,
+                policy.Simulation);
+
+            RetainRegion(
+                presentation,
+                previousRequest.PresentationChunks,
+                interest.Center,
+                policy.Presentation);
         }
 
-        return result;
+        resident.UnionWith(pinnedChunks);
+
+        return new ChunkStreamingRequest(
+            ToOrderedArray(resident),
+            ToOrderedArray(simulation),
+            ToOrderedArray(presentation));
+    }
+
+    private ChunkInterestPolicy GetDefaultPolicy()
+    {
+        return new ChunkInterestPolicy(
+            residency: new ChunkInterestRange(PreloadRadius),
+            simulation: new ChunkInterestRange(PreloadRadius),
+            presentation: new ChunkInterestRange(PresentationRadius));
+    }
+
+    private static void RetainRegion(
+    HashSet<ChunkPosition> destination,
+    IReadOnlyList<ChunkPosition> previous,
+    ChunkPosition center,
+    ChunkInterestRange range)
+    {
+        if (!range.IsEnabled ||
+            range.RetainRadius == range.EnterRadius)
+        {
+            return;
+        }
+
+        foreach (var position in previous)
+        {
+            var distanceX = Math.Abs(
+                (long)position.X - center.X);
+
+            var distanceY = Math.Abs(
+                (long)position.Y - center.Y);
+
+            if (distanceX <= range.RetainRadius &&
+                distanceY <= range.RetainRadius)
+            {
+                destination.Add(position);
+            }
+        }
+    }
+
+    private static void AddRegion(
+        HashSet<ChunkPosition> destination,
+        ChunkPosition center,
+        ChunkInterestRange range)
+    {
+        if (!range.IsEnabled)
+        {
+            return;
+        }
+
+        var radius = range.EnterRadius;
+
+        var size = checked(radius * 2 + 1);
+
+        _ = checked(size * size);
+
+        var minX = checked(center.X - radius);
+        var maxX = checked(center.X + radius);
+
+        var minY = checked(center.Y - radius);
+        var maxY = checked(center.Y + radius);
+
+        for (long y = minY; y <= maxY; y++)
+        {
+            for (long x = minX; x <= maxX; x++)
+            {
+                destination.Add(
+                    new ChunkPosition((int)x, (int)y));
+            }
+        }
+    }
+
+    private static ChunkPosition[] ToOrderedArray(
+        HashSet<ChunkPosition> positions)
+    {
+        return positions
+            .OrderBy(position => position.Y)
+            .ThenBy(position => position.X)
+            .ToArray();
     }
 }

@@ -5,17 +5,20 @@ namespace Engine.Worlds.Chunks;
 public sealed class ChunkStreamingRequest
 {
     internal ChunkStreamingRequest(
-        IReadOnlyList<ChunkPosition> residentChunks,
-        IReadOnlyList<ChunkPosition> presentationChunks)
+        ChunkPosition[] residentChunks,
+        ChunkPosition[] simulationChunks,
+        ChunkPosition[] presentationChunks)
     {
-        ResidentChunks =
-            residentChunks;
+        ResidentChunks = Array.AsReadOnly(residentChunks);
 
-        PresentationChunks =
-            presentationChunks;
+        SimulationChunks = Array.AsReadOnly(simulationChunks);
+
+        PresentationChunks = Array.AsReadOnly(presentationChunks);
     }
 
     public IReadOnlyList<ChunkPosition> ResidentChunks { get; }
+
+    public IReadOnlyList<ChunkPosition> SimulationChunks { get; }
 
     public IReadOnlyList<ChunkPosition> PresentationChunks { get; }
 }

@@ -13,7 +13,9 @@ public sealed class ChunkStreamingService
     private readonly IChunkLoader _loader;
 
     private readonly JobScheduler _scheduler;
+    private ChunkStreamingRequest? _currentRequest;
 
+    private bool _applySimulationPolicy;
     private readonly Dictionary<
         ChunkPosition,
         PendingLoad> _pendingLoads =
@@ -54,25 +56,55 @@ public sealed class ChunkStreamingService
         _pendingLoads.Count;
 
     public ChunkStreamingRequest Update(
-        ChunkStreamingInterest interest)
+    ChunkStreamingInterest interest)
     {
+        return UpdateCore(
+            new[] { interest },
+            Array.Empty<ChunkPosition>(),
+            applySimulationPolicy: interest.Policy.HasValue);
+    }
+
+    public ChunkStreamingRequest Update(
+        IEnumerable<ChunkStreamingInterest> interests)
+    {
+        return Update(
+            interests,
+            Array.Empty<ChunkPosition>());
+    }
+
+    public ChunkStreamingRequest Update(
+        IEnumerable<ChunkStreamingInterest> interests,
+        IEnumerable<ChunkPosition> pinnedChunks)
+    {
+        return UpdateCore(
+            interests,
+            pinnedChunks,
+            applySimulationPolicy: true);
+    }
+
+    private ChunkStreamingRequest UpdateCore(
+        IEnumerable<ChunkStreamingInterest> interests,
+        IEnumerable<ChunkPosition> pinnedChunks,
+        bool applySimulationPolicy)
+    {
+        var request = _policy.Evaluate(
+            interests,
+            pinnedChunks,
+            _currentRequest);
+
+        _currentRequest = request;
+        _applySimulationPolicy = applySimulationPolicy;
+
         CompleteFinishedLoads();
 
-        var request =
-            _policy.Evaluate(
-                interest);
-
-        foreach (var position
-                 in request.ResidentChunks)
+        foreach (var position in request.ResidentChunks)
         {
-            EnsureLoading(
-                position);
+            EnsureLoading(position);
         }
 
-        ApplyPresentation(
-            request);
-        UnloadNonResident(
-    request);
+        ApplyInterest(request);
+
+        UnloadNonResident(request);
 
         return request;
     }
@@ -138,7 +170,19 @@ public sealed class ChunkStreamingService
         {
             failure ??= exception;
         }
+        if (_currentRequest is not null)
+        {
+            try
+            {
+                ApplyInterest(_currentRequest);
 
+                UnloadNonResident(_currentRequest);
+            }
+            catch (Exception exception)
+            {
+                failure ??= exception;
+            }
+        }
         if (failure is not null)
         {
             System.Runtime.ExceptionServices.ExceptionDispatchInfo
@@ -263,14 +307,14 @@ new ChunkLoadJob(
 
                 pending.Record.Attach(chunk);
 
+                // Владение данными теперь принадлежит чанку.
+                pending.Result.Data = null;
+
                 pending.Record.Lifecycle.SetSimulation(
                     pending.Result.Simulation);
 
                 pending.Record.Lifecycle.SetPresentation(
                     pending.Result.Presentation);
-
-                // Владение данными теперь принадлежит чанку.
-                pending.Result.Data = null;
             }
             catch (Exception exception)
             {
@@ -312,29 +356,38 @@ new ChunkLoadJob(
         }
     }
 
-    private void ApplyPresentation(
-        ChunkStreamingRequest request)
+    private void ApplyInterest(
+    ChunkStreamingRequest request)
     {
-        var presentation =
-            new HashSet<ChunkPosition>(
-                request.PresentationChunks);
+        var presentation = new HashSet<ChunkPosition>(
+            request.PresentationChunks);
 
-        foreach (var record
-                 in _world.Chunks.Records)
+        var simulation = _applySimulationPolicy
+            ? new HashSet<ChunkPosition>(
+                request.SimulationChunks)
+            : null;
+
+        foreach (var record in _world.Chunks.Records)
         {
-            var chunk =
-                record.Chunk;
-
-            if (chunk is null ||
+            if (record.Chunk is null ||
                 record.Lifecycle.Residency !=
                     ChunkResidencyState.Loaded)
             {
                 continue;
             }
 
+            var position = record.Lifecycle.Position;
+
+            if (simulation is not null)
+            {
+                record.Lifecycle.SetSimulation(
+                    simulation.Contains(position)
+                        ? ChunkSimulationState.Simulating
+                        : ChunkSimulationState.Suspended);
+            }
+
             record.Lifecycle.SetPresentation(
-                presentation.Contains(
-                    chunk.Position)
+                presentation.Contains(position)
                     ? ChunkPresentationState.Relevant
                     : ChunkPresentationState.Irrelevant);
         }

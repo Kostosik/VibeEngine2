@@ -559,17 +559,32 @@ public sealed class WorldSaveLoadServiceTests
                         2 + 1 * 4]
                     .Value);
 
-            var service =
-                new ChunkStreamingService(
-                    restoredWorld,
-                    new ChunkStreamingPolicy(
-                        preloadRadius: 0,
-                        presentationRadius: 0),
-                    new TestChunkLoader(),
-                    new JobScheduler(
-                        workerCount: 2));
+            using var scheduler = new JobScheduler(
+    workerCount: 2);
 
-            // ...
+            var service = new ChunkStreamingService(
+                restoredWorld,
+                new ChunkStreamingPolicy(
+                    preloadRadius: 0,
+                    presentationRadius: 0),
+                new EmptyChunkLoader(),
+                scheduler);
+
+            service.Update(
+                new ChunkStreamingInterest(position));
+
+            service.FlushLoads();
+
+            Assert.Equal(
+                ChunkResidencyState.Loaded,
+                record.Lifecycle.Residency);
+
+            Assert.NotNull(record.Chunk);
+
+            Assert.Equal(
+                new Tile(999),
+                record.Chunk!.Tiles.Get(
+                    new LocalPosition(2, 1)));
         }
         finally
         {

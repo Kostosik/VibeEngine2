@@ -82,6 +82,9 @@ BomberMan имеет собственный WASM project, script публика�
 
 ## 3. Архитектурные принципы
 
+Общие контракты виджетов, layout, rendering и UI input развиваются в [ROADMAP UI](UI.md); WEB сохраняет платформенную адаптацию и проверки, SYSTEMS — общий runtime lifecycle.
+
+
 - Сохранять общие API Engine.Core, ECS, Runtime, Graphics, Input, Content и UI там, где их семантика подходит браузеру.
 - Не переносить OpenGL/Silk.NET, OpenAL или файловые Desktop backend-и в Browser dependency graph.
 - JS Interop должен оставаться платформенной границей; не передавать большие объёмы пиксельных данных через Base64 без необходимости.

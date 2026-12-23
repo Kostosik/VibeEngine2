@@ -233,7 +233,7 @@ public sealed class AudioManager :
         }
         catch (Exception exception)
         {
-            if (!_shutdownStarted)
+            if (!_resources.HasShutdownCompletion)
             {
                 throw;
             }

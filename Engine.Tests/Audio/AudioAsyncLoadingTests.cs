@@ -4,6 +4,7 @@ using Engine.Audio.Loading;
 using Engine.Audio.Null;
 using Engine.Core.Assets;
 using System.Diagnostics;
+using Engine.Audio.Resources;
 
 namespace Engine.Tests.Audio;
 
@@ -11,6 +12,61 @@ public sealed class AudioAsyncLoadingTests
 {
     private static readonly AssetPath s_path =
         new("test.wav");
+
+    [Fact]
+    public void ResourceManager_ShutdownAsync_WaitsForDirectPreparation()
+    {
+        var provider = new TestDataProvider();
+
+        using var device = new NullAudioDevice();
+
+        using IAudioResourceManager resources =
+            new AudioResourceManager(provider, device);
+
+        var preparation = resources
+            .PrepareAsync(s_path)
+            .AsTask();
+
+        var shutdown = resources
+            .ShutdownAsync()
+            .AsTask();
+
+        Assert.False(shutdown.IsCompleted);
+
+        Assert.Throws<ObjectDisposedException>(
+            () =>
+            {
+                _ = resources.PrepareAsync(s_path);
+            });
+
+        Assert.True(
+            SpinWait.SpinUntil(
+                () => provider.LastToken.IsCancellationRequested,
+                TimeSpan.FromSeconds(5)));
+
+        provider.Complete();
+
+        Assert.ThrowsAny<OperationCanceledException>(
+            () => preparation
+                .WaitAsync(TimeSpan.FromSeconds(5))
+                .GetAwaiter()
+                .GetResult());
+
+        shutdown
+            .WaitAsync(TimeSpan.FromSeconds(5))
+            .GetAwaiter()
+            .GetResult();
+
+        Assert.True(
+            resources.ShutdownAsync().IsCompletedSuccessfully);
+
+        // Ресурсный менеджер не владеет устройством.
+        using var buffer = device.CreateBuffer(
+            new AudioData(
+                8000,
+                AudioFormat.Mono8,
+                new byte[8000]));
+    }
 
     [Fact]
     public void ShutdownAsync_RejectsNewLoads()

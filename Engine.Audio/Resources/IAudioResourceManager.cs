@@ -29,4 +29,12 @@ public interface IAudioResourceManager : IDisposable
     bool Unload(AssetPath path);
 
     void UnloadAll();
+
+    /// <summary>
+    /// Releases owned audio buffers and waits for outstanding
+    /// asynchronous data preparation to complete.
+    /// Must be initiated from the audio execution context.
+    /// Does not dispose the audio device or data provider.
+    /// </summary>
+    ValueTask ShutdownAsync();
 }

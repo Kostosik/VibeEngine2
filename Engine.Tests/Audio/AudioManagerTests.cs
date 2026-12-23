@@ -9,6 +9,64 @@ namespace Engine.Tests.Audio;
 public sealed class AudioManagerTests
 {
     [Fact]
+    public void ShutdownAsync_WaitsForPreparationWhenSourceDisposalFails()
+    {
+        var path = new AssetPath("test.wav");
+        var pendingPath = new AssetPath("pending.wav");
+
+        var device = new TestAudioDevice();
+        var provider = new PendingDataProvider();
+
+        using var manager = new AudioManager(provider, device);
+
+        var buffer = manager.Load(path);
+
+        var source = Assert.IsType<TestAudioSource>(
+            manager.CreateSource(buffer));
+
+        var request = manager.LoadAsync(pendingPath).AsTask();
+
+        source.ThrowOnDispose = true;
+
+        try
+        {
+            var shutdown = manager.ShutdownAsync().AsTask();
+
+            Assert.False(shutdown.IsCompleted);
+
+            Assert.True(request.IsCanceled);
+
+            Assert.True(
+                provider.Token.IsCancellationRequested);
+
+            Assert.False(device.Disposed);
+
+            provider.Complete();
+
+            Assert.Throws<InvalidOperationException>(
+                () => shutdown
+                    .WaitAsync(TimeSpan.FromSeconds(5))
+                    .GetAwaiter()
+                    .GetResult());
+        }
+        finally
+        {
+            source.ThrowOnDispose = false;
+
+            provider.Complete();
+        }
+
+        manager.ShutdownAsync()
+            .AsTask()
+            .WaitAsync(TimeSpan.FromSeconds(5))
+            .GetAwaiter()
+            .GetResult();
+
+        Assert.True(source.Disposed);
+        Assert.True(device.Disposed);
+    }
+
+    [Fact]
     public void Play_DisposesSourceWhenPlaybackFails()
     {
         var path = new AssetPath("test.wav");

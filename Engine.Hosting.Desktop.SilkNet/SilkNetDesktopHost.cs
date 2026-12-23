@@ -49,7 +49,10 @@ public static class SilkNetDesktopHost
             Audio = new DesktopAudioOptions
             {
                 Mode = options.Audio.Mode,
-                DeviceFactory = options.Audio.DeviceFactory ?? new Func<IAudioDevice>(() => new OpenALAudioDevice())
+                DataMode = options.Audio.DataMode,
+                DeviceFactory = options.Audio.DeviceFactory
+                ?? new Func<IAudioDevice>(
+                    () => new OpenALAudioDevice())
             },
             RuntimeOptions = options.RuntimeOptions,
             InputActions = options.InputActions,

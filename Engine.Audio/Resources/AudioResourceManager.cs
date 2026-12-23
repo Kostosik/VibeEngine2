@@ -20,10 +20,9 @@ public sealed class AudioResourceManager
     private bool _disposed;
     private bool _shutdownStarted;
 
-    internal Task ShutdownCompletion =>
-    _shutdownCompletion ??
-    throw new InvalidOperationException(
-        "Audio resource manager shutdown has not started.");
+    internal Task ShutdownCompletion => _shutdownCompletion ?? throw new InvalidOperationException("Audio resource manager shutdown has not started.");
+
+    internal bool HasShutdownCompletion => _shutdownCompletion is not null;
 
     public AudioResourceManager(
         IAssetSource assets,
@@ -165,6 +164,8 @@ public sealed class AudioResourceManager
     private ValueTask<AudioData> TrackPreparation(
         Task<AudioData> preparation)
     {
+        CollectCompletedOperations();
+
         if (!preparation.IsCompleted)
         {
             _preparations.Add(preparation);
@@ -357,6 +358,58 @@ public sealed class AudioResourceManager
             throw new AggregateException(
                 "Failed to complete audio resource shutdown.",
                 errors);
+        }
+    }
+
+    public ValueTask ShutdownAsync()
+    {
+        Exception? disposalException = null;
+
+        try
+        {
+            Dispose();
+        }
+        catch (Exception exception)
+        {
+            if (_shutdownCompletion is null)
+            {
+                throw;
+            }
+
+            disposalException = exception;
+        }
+
+        return CompleteDisposalAsync(
+            ShutdownCompletion,
+            disposalException);
+    }
+
+    private static async ValueTask CompleteDisposalAsync(
+        Task completion,
+        Exception? disposalException)
+    {
+        try
+        {
+            await completion.ConfigureAwait(false);
+        }
+        catch (Exception preparationException)
+        {
+            if (disposalException is not null)
+            {
+                throw new AggregateException(
+                    "Failed to complete audio resource shutdown.",
+                    disposalException,
+                    preparationException);
+            }
+
+            throw;
+        }
+
+        if (disposalException is not null)
+        {
+            ExceptionDispatchInfo
+                .Capture(disposalException)
+                .Throw();
         }
     }
 

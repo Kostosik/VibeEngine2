@@ -8,6 +8,78 @@ namespace Engine.Tests.Worlds.Chunks;
 
 public sealed class ChunkStreamingServiceTests
 {
+    [Fact]
+    public void FlushLoads_AppliesLatestInterest()
+    {
+        using var ecsWorld = new Engine.ECS.World();
+
+        using var world = new World(
+            new ChunkSize(4, 4),
+            ecsWorld);
+
+        using var scheduler = new JobScheduler(1);
+
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+
+        var service = new ChunkStreamingService(
+            world,
+            new ChunkStreamingPolicy(0, 0),
+            new BlockingChunkLoader(started, release),
+            scheduler);
+
+        var position = new ChunkPosition(0, 0);
+
+        service.Update(new[]
+        {
+        new ChunkStreamingInterest(position)
+    });
+
+        try
+        {
+            Assert.True(
+                started.Wait(TimeSpan.FromSeconds(5)));
+
+            var policy = new ChunkInterestPolicy(
+                residency: new ChunkInterestRange(0),
+                simulation: ChunkInterestRange.Disabled,
+                presentation: ChunkInterestRange.Disabled);
+
+            service.Update(new[]
+            {
+            new ChunkStreamingInterest(
+                position,
+                policy)
+        });
+
+            Assert.Equal(
+                ChunkResidencyState.Loading,
+                world.Chunks.Get(position).Lifecycle.Residency);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        service.FlushLoads();
+
+        var lifecycle =
+            world.Chunks.Get(position).Lifecycle;
+
+        Assert.Equal(
+            ChunkResidencyState.Loaded,
+            lifecycle.Residency);
+
+        Assert.Equal(
+            ChunkSimulationState.Suspended,
+            lifecycle.Simulation);
+
+        Assert.Equal(
+            ChunkPresentationState.Irrelevant,
+            lifecycle.Presentation);
+
+        Assert.Equal(0, service.PendingLoadCount);
+    }
 
     [Fact]
     public void FlushLoads_WhenWorldIsDisposedDuringLoad_DiscardsCompletedLoad()

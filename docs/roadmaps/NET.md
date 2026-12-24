@@ -5,7 +5,7 @@
 **Исходная ревизия:** `0d78d73ccf05eae73bee7947c03ef642e6b16862`  
 **Связанный документ:** [Сетевая архитектура](../architecture/NETWORKING.md)  
 **Статус:** WebSocket localhost transport подтверждён; Browser WebAssembly → Kestrel используется в реальном BomberMan sample. Общая server-authoritative multiplayer-инфраструктура движка остаётся незавершённой.  
-**Последнее обновление:** 18.12.2026.  
+**Последнее обновление:** 24.12.2026.  
 **Проверочные ревизии:** VibeEngine2 `5e57dc106f9168447fa8e064c58c3854c924e9e2`; BomberMan `97e2aba43e196ccc871d1e2423d205ef030ba7e1`.
 
 ---
@@ -252,7 +252,9 @@ Reconnect tokens, lobby, PlayerId, match snapshot DTO и правила disconne
 
 Контракты: [Networking API](../API/Networking.md), [Networking Replication API](../API/Networking-Replication.md), [NETWORKING.md](../architecture/NETWORKING.md).
 
-## Этап 4. Общая Server Composition для разных Host
+## Этап 4. Общая Server Composition для разных Host (NET-03)
+
+**Статус: [~] архитектурная основа реализована; Desktop Listen Server требует фактического запуска.**
 
 **Цель:** сделать серверную игровую композицию независимой от того, где размещён Server.
 
@@ -273,6 +275,19 @@ Reconnect tokens, lobby, PlayerId, match snapshot DTO и правила disconne
 4.7. Отдельно оценить вынос `NetworkLockstep` из `Engine.Simulations` в integration project, чтобы базовая Simulation не тянула Networking транзитивно. Сам перенос не должен блокировать первый server-authoritative MVP, если нет прямой необходимости.
 
 **Критерий завершения:** одинаковые серверные игровые системы и правила могут запускаться как в Player-Hosted / Listen Server, так и в Dedicated Server composition без изменений игрового кода.
+
+### Результат NET-03 (24.12.2026)
+
+Проверенная ревизия: `2391560011dcd72e57ca9f082ace019926e165f3` (master).
+
+- `EngineGame.OnAfterFixedUpdate(SimulationTime)` — универсальный hook после успешного фиксированного шага, без новых сетевых зависимостей Runtime.
+- `Engine.Tests/Networking/Server/ServerCompositionTests.cs` — интеграционный прототип композиции на уровне приложения: единый polling NetworkSession, admission, локальные и удалённые команды через Simulation.Submit, публикация состояния после fixed step с отдельной периодичностью, один захват на сущность для получателей.
+- DedicatedServerHost проверен тестом выполнения Simulation и shutdown без Graphics/Input/Camera/Audio. Полный сетевой обмен внутри реального Host и фактический Desktop Listen Server не подтверждены; сетевые сценарии проверены отдельно через Loopback.
+- Приложение владеет композицией, композиция — каналами, синхронизатором и NetworkSession, сессия — транспортом; Host владеет Runtime и World. Сетевые ресурсы освобождаются до Runtime. Проверены повторный Dispose, освобождение endpoint и ошибка запуска.
+- Публичный ServerComposition API и новый проект не вводятся до подтверждения повторного использования после Game Session и Command Ingress. Перенос NetworkLockstep отложен; существующая транзитивная зависимость сохраняется.
+- Целевые локальные тесты NET-03.1–03.6 успешны по сообщению разработчика; независимое ревью исходников выполнено. Полная Release-регрессия и измерения производительности не подтверждены. Статически выявлены аллокации RemoveBefore, неограниченное накопление batches, повторная сериализация для получателей и пиковая нагрузка initial sync; решения относятся к этапам 6, 7 и 10. Ошибка отправки в прототипе завершает цикл; production policy не реализована.
+
+**Оставшиеся проверки:** 4.3 — запуск Desktop Listen Server; полная целевая регрессия и последующая сквозная проверка обоих Host. Архитектурная часть NET-03 не блокирует начало разработки небольшой MMO; это не означает готовность production multiplayer или полное закрытие этапа 4.
 
 ## Этап 5. Game Session, участники и ownership
 
@@ -466,14 +481,18 @@ Peer Protocol Lifecycle и Admission (этап 2) реализован, прош
 
 ### NET-02: завершён
 
-Bounded transport baseline этапа 3 интегрирован в master через согласованный PR #19. Проверенный SHA, результаты до и после merge и оставшиеся production security gates приведены выше. Следующее направление — этап 4 (Server Composition); NET-03 не начат и требует отдельного согласования. Game Session membership, ownership и восстановление участника после reconnect остаются следующими архитектурными слоями.
+Bounded transport baseline этапа 3 интегрирован в master через согласованный PR #19. Проверенный SHA, результаты до и после merge и оставшиеся production security gates приведены выше. Архитектурная основа этапа 4 (NET-03) реализована; оставшиеся проверки перечислены ниже. Game Session membership, ownership и восстановление участника после reconnect остаются следующими архитектурными слоями.
+
+### NET-03: архитектурная основа реализована
+
+См. результат этапа 4. NET-03 снят как архитектурный блокер начала разработки MMO; интеграционные критерии остаются открытыми. Следующий архитектурный этап — Game Session (этап 5), после отдельного согласования.
 
 ### Что отложено
 
 - **WebTransport:** не блокирует localhost-first сценарий. Вернуться к feasibility spike только при подтверждённой потребности в Unreliable browser delivery и наличии совместимого server provider.
 - **WSS и публичная безопасность:** отдельная задача перед публичным deployment; localhost `ws://` не является production security proof.
-- **Listen Server:** остаётся обязательным end-to-end критерием архитектуры, но сначала нужно завершить общий Server Composition и Command Ingress.
+- **Listen Server:** остаётся обязательным end-to-end критерием архитектуры, фактический запуск общей композиции остаётся проверкой этапа 4, полный игровой сценарий зависит от Game Session и Command Ingress.
 - **Delta replication, compression и interest management:** после полного snapshot lifecycle и измерений.
 
-**Критерии следующего этапа:** приведены в разделе этапа 4. NET-02 не отменяет незакрытые production gates этапа 3. Реализация следующей задачи не начата.
+**Критерии следующего архитектурного этапа:** приведены в разделе этапа 5. Незакрытые production gates этапа 3 и проверки этапа 4 сохраняются. Реализация Game Session не начата.
 

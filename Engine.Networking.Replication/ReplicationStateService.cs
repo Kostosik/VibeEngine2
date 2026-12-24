@@ -36,16 +36,16 @@ public sealed class ReplicationStateService
                 out var networkId))
         {
             throw new InvalidOperationException(
-                $"Entity '{entity}' is not mapped to a network entity ID.");
+                $"Entity '{entity}' is not mapped " +
+                "to a network entity ID.");
         }
 
-        var components = new List<ReplicatedComponentState>();
+        var components =
+            new List<ReplicatedComponentState>();
 
-        foreach (var componentType in world.Inspector.GetComponentTypes(entity))
+        foreach (var entry in _registry.Entries)
         {
-            if (!_registry.TryGetByType(
-                    componentType,
-                    out var entry))
+            if (!entry.Has(world, entity))
             {
                 continue;
             }
@@ -56,28 +56,27 @@ public sealed class ReplicationStateService
                 context);
 
             components.Add(
-                new ReplicatedComponentState(
+                ReplicatedComponentState.FromOwnedPayload(
                     entry.Id,
                     payload));
         }
 
-        // Stable ordering is important for deterministic network state.
         components.Sort(
             static (left, right) =>
                 string.CompareOrdinal(
                     left.Id,
                     right.Id));
 
-        return new ReplicatedEntityState(
+        return ReplicatedEntityState.FromOwnedComponents(
             networkId,
-            components);
+            components.ToArray());
     }
 
     public void Apply(
-     World world,
-     NetworkEntityMap entityMap,
-     ReplicatedEntityState state,
-     SerializationContext context)
+        World world,
+        NetworkEntityMap entityMap,
+        ReplicatedEntityState state,
+        SerializationContext context)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(entityMap);
@@ -88,29 +87,40 @@ public sealed class ReplicationStateService
                 out var entity))
         {
             throw new InvalidOperationException(
-                $"Network entity ID '{state.Id.Value}' is not mapped to a local entity.");
+                $"Network entity ID '{state.Id.Value}' " +
+                "is not mapped to a local entity.");
         }
 
         if (!world.Exists(entity))
         {
             throw new InvalidOperationException(
-                $"Mapped local entity '{entity}' does not exist.");
+                $"Mapped local entity '{entity}' " +
+                "does not exist.");
         }
 
-        var entries =
-            new Dictionary<
-                string,
-                ReplicatedComponentRegistry.Entry>(
-                    StringComparer.Ordinal);
+        var incomingIds = new HashSet<string>(
+            state.Components.Count,
+            StringComparer.Ordinal);
 
+        var prepared =
+            new List<
+                ReplicatedComponentRegistry.PreparedComponent>(
+                    state.Components.Count);
+
+        // Validate and deserialize before mutating World.
         foreach (var component in state.Components)
         {
-            if (!entries.TryAdd(
-                    component.Id,
-                    null!))
+            if (component is null)
             {
                 throw new InvalidDataException(
-                    $"Replicated component '{component.Id}' appears more than once.");
+                    "Replicated component cannot be null.");
+            }
+
+            if (!incomingIds.Add(component.Id))
+            {
+                throw new InvalidDataException(
+                    $"Replicated component '{component.Id}' " +
+                    "appears more than once.");
             }
 
             if (!_registry.TryGetById(
@@ -118,47 +128,28 @@ public sealed class ReplicationStateService
                     out var entry))
             {
                 throw new InvalidOperationException(
-                    $"Replicated component '{component.Id}' is not registered.");
+                    $"Replicated component '{component.Id}' " +
+                    "is not registered.");
             }
 
-            entry.Validate(
-                component.Payload.Span,
-                context);
-
-            entries[component.Id] =
-                entry;
+            prepared.Add(
+                entry.Prepare(
+                    component.Payload.Span,
+                    context));
         }
 
-        var incomingIds =
-            entries.Keys.ToHashSet(
-                StringComparer.Ordinal);
-
-        foreach (var componentType in
-                 world.Inspector.GetComponentTypes(entity))
+        // Remove components absent from the full state.
+        foreach (var entry in _registry.Entries)
         {
-            if (!_registry.TryGetByType(
-                    componentType,
-                    out var entry))
+            if (!incomingIds.Contains(entry.Id))
             {
-                continue;
-            }
-
-            if (!incomingIds.Contains(
-                    entry.Id))
-            {
-                entry.Remove(
-                    world,
-                    entity);
+                entry.Remove(world, entity);
             }
         }
 
-        foreach (var component in state.Components)
+        foreach (var component in prepared)
         {
-            entries[component.Id].Apply(
-                world,
-                entity,
-                component.Payload.Span,
-                context);
+            component.Apply(world, entity);
         }
     }
 }

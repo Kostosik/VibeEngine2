@@ -5,6 +5,13 @@ public sealed class ReplicatedEntityState
     public ReplicatedEntityState(
         NetworkEntityId id,
         IReadOnlyList<ReplicatedComponentState> components)
+        : this(id, CopyComponents(components))
+    {
+    }
+
+    private ReplicatedEntityState(
+        NetworkEntityId id,
+        ReplicatedComponentState[] ownedComponents)
     {
         if (!id.IsValid)
         {
@@ -13,14 +20,25 @@ public sealed class ReplicatedEntityState
                 nameof(id));
         }
 
-        ArgumentNullException.ThrowIfNull(
-            components);
+        ArgumentNullException.ThrowIfNull(ownedComponents);
 
-        Id =
-            id;
+        Id = id;
+        Components = Array.AsReadOnly(ownedComponents);
+    }
 
-        Components =
-            components.ToArray();
+    internal static ReplicatedEntityState FromOwnedComponents(
+        NetworkEntityId id,
+        ReplicatedComponentState[] components)
+    {
+        return new ReplicatedEntityState(id, components);
+    }
+
+    private static ReplicatedComponentState[] CopyComponents(
+        IReadOnlyList<ReplicatedComponentState> components)
+    {
+        ArgumentNullException.ThrowIfNull(components);
+
+        return components.ToArray();
     }
 
     public NetworkEntityId Id { get; }

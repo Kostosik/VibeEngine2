@@ -171,6 +171,25 @@ public sealed class ReplicatedComponentRegistry
     {
         private readonly IBinarySerializer<T> _serializer;
 
+        public override bool Has(
+    Engine.ECS.World world,
+    Engine.ECS.Entities.EntityId entity)
+        {
+            return world.Has<T>(entity);
+        }
+
+        internal override PreparedComponent Prepare(
+            ReadOnlySpan<byte> payload,
+            SerializationContext context)
+        {
+            var value = BinarySerializer.Deserialize(
+                payload,
+                _serializer,
+                context);
+
+            return new PreparedComponent<T>(value);
+        }
+
         public Entry(
             string id,
             IBinarySerializer<T> serializer)
@@ -207,23 +226,15 @@ public sealed class ReplicatedComponentRegistry
     Engine.ECS.Entities.EntityId entity,
     SerializationContext context)
         {
-            if (!world.Inspector.TryGetComponent(
-                    entity,
-                    typeof(T),
-                    out var component))
+            if (!world.Has<T>(entity))
             {
                 throw new InvalidOperationException(
-                    $"Entity '{entity}' does not contain replicated component '{typeof(T).FullName}'.");
-            }
-
-            if (component is not T value)
-            {
-                throw new InvalidOperationException(
-                    $"Component '{typeof(T).FullName}' was returned with an unexpected runtime type.");
+                    $"Entity '{entity}' does not contain " +
+                    $"replicated component '{typeof(T).FullName}'.");
             }
 
             return BinarySerializer.Serialize(
-                value,
+                world.GetReadOnly<T>(entity),
                 _serializer,
                 context);
         }
@@ -240,27 +251,12 @@ public sealed class ReplicatedComponentRegistry
         }
 
         public override void Apply(
-            Engine.ECS.World world,
-            Engine.ECS.Entities.EntityId entity,
-            ReadOnlySpan<byte> payload,
-            SerializationContext context)
+    Engine.ECS.World world,
+    Engine.ECS.Entities.EntityId entity,
+    ReadOnlySpan<byte> payload,
+    SerializationContext context)
         {
-            var value =
-                BinarySerializer.Deserialize(
-                    payload,
-                    _serializer,
-                    context);
-
-            if (world.Has<T>(
-                    entity))
-            {
-                world.Remove<T>(
-                    entity);
-            }
-
-            world.Add(
-                entity,
-                value);
+            Prepare(payload, context).Apply(world, entity);
         }
     }
 

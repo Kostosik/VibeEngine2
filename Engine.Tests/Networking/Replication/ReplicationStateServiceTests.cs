@@ -296,6 +296,130 @@ public sealed class ReplicationStateServiceTests
     }
 
     [Fact]
+    public void Apply_DuplicateComponentIds_DoesNotMutateWorld()
+    {
+        using var world = new World();
+
+        var entity = world.CreateEntity();
+
+        world.Add(entity, new TestComponent(10));
+        world.Add(entity, new SecondTestComponent(20));
+
+        var networkId = new NetworkEntityId(501);
+
+        var map = new NetworkEntityMap(world);
+
+        map.Register(entity, networkId);
+
+        var registry = new ReplicatedComponentRegistry();
+
+        registry.Register(
+            "test.component",
+            new TestComponentSerializer());
+
+        registry.Register(
+            "second.component",
+            new SecondTestComponentSerializer());
+
+        var service = new ReplicationStateService(registry);
+
+        var payload = BinarySerializer.Serialize(
+            new TestComponent(50),
+            new TestComponentSerializer(),
+            SerializationContext.Default);
+
+        var state = new ReplicatedEntityState(
+            networkId,
+            new[]
+            {
+            new ReplicatedComponentState(
+                "test.component",
+                payload),
+
+            new ReplicatedComponentState(
+                "test.component",
+                payload)
+            });
+
+        Assert.Throws<InvalidDataException>(
+            () => service.Apply(
+                world,
+                map,
+                state,
+                SerializationContext.Default));
+
+        Assert.Equal(
+            10,
+            world.GetReadOnly<TestComponent>(entity).Value);
+
+        Assert.Equal(
+            20,
+            world.GetReadOnly<SecondTestComponent>(entity).Value);
+    }
+
+    [Fact]
+    public void Apply_DeserializesOnceAndUpdatesWithoutRemoval()
+    {
+        using var world = new World();
+
+        var entity = world.CreateEntity();
+
+        world.Add(entity, new TestComponent(10));
+
+        var map = new NetworkEntityMap(world);
+
+        map.Register(
+            entity,
+            new NetworkEntityId(500));
+
+        var serializer = new TestComponentSerializer();
+
+        var registry = new ReplicatedComponentRegistry();
+
+        registry.Register(
+            "test.component",
+            serializer);
+
+        var service = new ReplicationStateService(registry);
+
+        var state = service.Capture(
+            world,
+            map,
+            entity,
+            SerializationContext.Default);
+
+        world.Get<TestComponent>(entity).Value = 999;
+
+        world.ClearDirty<TestComponent>();
+
+        Assert.True(
+            world.GetDirtyEntities<TestComponent>().IsEmpty);
+
+        Assert.True(
+            world.GetRemovedEntities<TestComponent>().IsEmpty);
+
+        service.Apply(
+            world,
+            map,
+            state,
+            SerializationContext.Default);
+
+        Assert.Equal(
+            1,
+            serializer.DeserializeCount);
+
+        Assert.Equal(
+            10,
+            world.GetReadOnly<TestComponent>(entity).Value);
+
+        Assert.True(
+            world.GetRemovedEntities<TestComponent>().IsEmpty);
+
+        Assert.False(
+            world.GetDirtyEntities<TestComponent>().IsEmpty);
+    }
+
+    [Fact]
     public void Apply_RestoresReplicatedComponent()
     {
         using var world =
@@ -393,17 +517,20 @@ public sealed class ReplicationStateServiceTests
     private sealed class TestComponentSerializer :
         IBinarySerializer<TestComponent>
     {
+        public int DeserializeCount { get; private set; }
+
         public void Serialize(
             ref SerializationWriter writer,
             TestComponent value)
         {
-            writer.WriteInt32(
-                value.Value);
+            writer.WriteInt32(value.Value);
         }
 
         public TestComponent Deserialize(
             ref SerializationReader reader)
         {
+            DeserializeCount++;
+
             return new TestComponent(
                 reader.ReadInt32());
         }

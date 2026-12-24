@@ -5,15 +5,26 @@ public sealed class ReplicatedComponentState
     public ReplicatedComponentState(
         string id,
         ReadOnlyMemory<byte> payload)
+        : this(id, payload.ToArray())
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(
-            id);
+    }
 
-        Id =
-            id;
+    private ReplicatedComponentState(
+        string id,
+        byte[] ownedPayload)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        ArgumentNullException.ThrowIfNull(ownedPayload);
 
-        Payload =
-            payload.ToArray();
+        Id = id;
+        Payload = ownedPayload;
+    }
+
+    internal static ReplicatedComponentState FromOwnedPayload(
+        string id,
+        byte[] payload)
+    {
+        return new ReplicatedComponentState(id, payload);
     }
 
     public string Id { get; }

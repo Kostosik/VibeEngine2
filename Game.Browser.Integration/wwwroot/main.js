@@ -131,7 +131,9 @@ async function startGame() {
         browserEntryPoint ??=
             await getBrowserEntryPoint();
 
-        await browserEntryPoint.StartAsync();
+        const baseUri = new URL("./", import.meta.url).href;
+
+        await browserEntryPoint.StartAsync(baseUri);
 
         previousTimestamp = null;
         running = true;

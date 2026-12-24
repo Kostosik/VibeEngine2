@@ -1,5 +1,6 @@
 ﻿using Engine.Hosting.Browser;
-using Engine.Runtime;
+using Engine.Content.Browser;
+using Engine.Core.Assets;
 using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Versioning;
 
@@ -19,7 +20,8 @@ public static partial class BrowserEntryPoint
     }
 
     [JSExport]
-    public static async Task StartAsync()
+    public static async Task StartAsync(
+        string applicationBaseUri)
     {
         if (_starting)
         {
@@ -38,10 +40,21 @@ public static partial class BrowserEntryPoint
 
         try
         {
+            using var client = new HttpClient();
+
+            await using var source =
+                await BrowserAssetSource.OpenAsync(
+                    client,
+                    new Uri(applicationBaseUri));
+
+            var fontData = await source.LoadAsync(
+                new AssetPath("Fonts/DejaVuSans.ttf"));
             _session = await BrowserGameHost.StartAsync(
                 runtime =>
                 {
-                    var game = new BrowserIntegrationGame(runtime);
+                    var game = new BrowserIntegrationGame(
+                        runtime,
+                        fontData);
                     _game = game;
                     return game;
                 },

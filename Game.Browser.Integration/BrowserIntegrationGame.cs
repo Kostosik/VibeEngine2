@@ -8,6 +8,7 @@ using Engine.Networking.Packets;
 using Engine.Networking.Sessions;
 using Engine.Networking.Transport;
 using Engine.Runtime;
+using Engine.Graphics.Fonts;
 
 namespace Game.Browser.Integration;
 
@@ -21,7 +22,9 @@ public sealed class BrowserIntegrationGame : EngineGame
     private static readonly InputAction MoveDown = new("MoveDown");
     private static readonly InputAction MoveLeft = new("MoveLeft");
     private static readonly InputAction MoveRight = new("MoveRight");
+    private readonly ReadOnlyMemory<byte> _fontData;
 
+    private FontHandle _font;
     private static readonly TextInputKey[] TextKeys =
         Enum.GetValues<TextInputKey>();
 
@@ -46,9 +49,12 @@ public sealed class BrowserIntegrationGame : EngineGame
 
     public string NetworkStatus { get; private set; } =
         "Not started";
-    public BrowserIntegrationGame(EngineRuntime runtime)
+    public BrowserIntegrationGame(
+        EngineRuntime runtime,
+        ReadOnlyMemory<byte> fontData = default)
         : base(runtime)
     {
+        _fontData = fontData;
     }
 
     protected override void ConfigureRuntime()
@@ -86,7 +92,12 @@ public sealed class BrowserIntegrationGame : EngineGame
 
         _texture = Runtime.Services.Graphics.Textures.Create(
             textureData);
-
+        if (!_fontData.IsEmpty)
+        {
+            _font = Runtime.Services.Graphics.Fonts.Create(
+                _fontData,
+                new FontDescription(32));
+        }
         var transport = new WebSocketTransport();
 
         _networkSession = new NetworkSession(
@@ -290,12 +301,28 @@ public sealed class BrowserIntegrationGame : EngineGame
                     _position.Y - halfSize),
                 new Vector2(_objectSize, _objectSize),
                 new Rectangle(0.0f, 0.0f, 1.0f, 1.0f)));
+        if (_font.IsValid)
+        {
+            Runtime.Services.Graphics.Submit(
+                new DrawUiTextCommand(
+                    "VibeEngine2 — WebGL\nHello, world!\nПривет, мир!",
+                    _font,
+                    new Vector2(20.0f, 20.0f),
+                    24.0f,
+                    new UiColor(255, 255, 255, 255)));
+        }
     }
 
     protected override void OnShutdown()
     {
         _networkSession?.Dispose();
         _networkSession = null;
+        if (_font.IsValid)
+        {
+            Runtime.Services.Graphics.Fonts.Destroy(_font);
+
+            _font = FontHandle.Invalid;
+        }
         if (!_texture.IsValid)
         {
             return;

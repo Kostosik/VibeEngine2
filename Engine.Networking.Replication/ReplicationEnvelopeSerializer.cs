@@ -229,13 +229,13 @@ public sealed class ReplicationEnvelopeSerializer
             }
 
             components[i] =
-                new ReplicatedComponentState(
+                ReplicatedComponentState.FromOwnedPayload(
                     id,
                     reader.ReadBytes(payloadLength)
                         .ToArray());
         }
 
-        return new ReplicatedEntityState(
+        return ReplicatedEntityState.FromOwnedComponents(
             networkId,
             components);
     }

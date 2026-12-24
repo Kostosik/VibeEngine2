@@ -38,7 +38,8 @@ public sealed class ReplicationEntityService
             {
                 if (world.Has<NetworkIdentity>(existingEntity))
                 {
-                    var identity = world.Get<NetworkIdentity>(existingEntity);
+                    var identity =
+                        world.GetReadOnly<NetworkIdentity>(existingEntity);
 
                     if (identity.HasAssignedId && identity.Id != state.Id)
                     {
@@ -48,8 +49,8 @@ public sealed class ReplicationEntityService
 
                     if (!identity.HasAssignedId)
                     {
-                        world.Remove<NetworkIdentity>(existingEntity);
-                        world.Add(existingEntity, new NetworkIdentity(state.Id));
+                        world.Get<NetworkIdentity>(existingEntity) =
+                            new NetworkIdentity(state.Id);
                     }
                 }
                 else

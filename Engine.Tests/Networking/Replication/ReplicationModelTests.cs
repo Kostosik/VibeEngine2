@@ -22,6 +22,60 @@ public sealed class ReplicationModelTests
     }
 
     [Fact]
+    public void EntityState_CopiesExternalComponents()
+    {
+        var original = new ReplicatedComponentState(
+            "test.component",
+            new byte[] { 1 });
+
+        var components = new[] { original };
+
+        var state = new ReplicatedEntityState(
+            new NetworkEntityId(1),
+            components);
+
+        components[0] = new ReplicatedComponentState(
+            "other.component",
+            new byte[] { 2 });
+
+        Assert.Same(
+            original,
+            Assert.Single(state.Components));
+
+        Assert.False(
+            state.Components is ReplicatedComponentState[]);
+    }
+
+    [Fact]
+    public void ComponentState_CopiesExternalPayload()
+    {
+        var payload = new byte[] { 1, 2, 3 };
+
+        var state = new ReplicatedComponentState(
+            "test.component",
+            payload);
+
+        payload[0] = 99;
+
+        Assert.Equal(
+            new byte[] { 1, 2, 3 },
+            state.Payload.ToArray());
+    }
+
+    [Fact]
+    public void Registry_RejectsNetworkIdentity()
+    {
+        var registry = new ReplicatedComponentRegistry();
+
+        Assert.Throws<InvalidOperationException>(
+            () => registry.Register(
+                "network-identity",
+                new NetworkIdentitySerializer()));
+
+        Assert.Empty(registry.Ids);
+    }
+
+    [Fact]
     public void Registry_RegistersComponentByStableIdAndType()
     {
         var registry =

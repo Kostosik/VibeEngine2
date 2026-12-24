@@ -424,7 +424,8 @@ public sealed class UiScrollViewTests
 
         public ITextureManager Textures => null!;
 
-        public IFontManager Fonts => null!;
+        public IFontManager Fonts { get; } =
+    new TestFontManager();
 
         public IGraphicsBufferManager Buffers => null!;
 

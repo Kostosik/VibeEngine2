@@ -11,7 +11,7 @@ namespace Engine.Networking.GameSessions.Integration;
 /// Bridges server protocol admission and game membership.
 /// Construct before accepting connections. Process pending admissions
 /// on the owning application thread after NetworkSession.Update.
-/// Does not own either session.
+/// Does not own either session. The resume resolver must authenticate the\n/// requested participant independently; returning Invalid requests a new member.\n/// Retention is opt-in and evaluated before pending admissions. Dispose the\n/// adapter only during composition shutdown, before disposing the game session.
 /// </summary>
 public sealed class PeerMembershipAdapter : IDisposable
 {
@@ -19,6 +19,9 @@ public sealed class PeerMembershipAdapter : IDisposable
     private readonly NetworkPeerProtocol _protocol;
     private readonly GameSession _game;
     private readonly Func<NetworkPeer, bool> _approve;
+    private readonly Func<NetworkPeer, ParticipantId>? _resolveResume;
+    private readonly Func<GameSessionParticipant, bool>? _retain;
+    private readonly Queue<GameSessionParticipant> _departures = new();
     private readonly Queue<(NetworkPeer Peer, NetworkClientId Client)> _pending = new();
     private bool _disposed;
     private bool _processing;
@@ -26,7 +29,9 @@ public sealed class PeerMembershipAdapter : IDisposable
     public PeerMembershipAdapter(
         NetworkSession network,
         GameSession game,
-        Func<NetworkPeer, bool> approve)
+        Func<NetworkPeer, bool> approve,
+        Func<NetworkPeer, ParticipantId>? resolveResume = null,
+        Func<GameSessionParticipant, bool>? retain = null)
     {
         ArgumentNullException.ThrowIfNull(network);
         ArgumentNullException.ThrowIfNull(game);
@@ -45,6 +50,8 @@ public sealed class PeerMembershipAdapter : IDisposable
         _network = network;
         _game = game;
         _approve = approve;
+        _resolveResume = resolveResume;
+        _retain = retain;
         _protocol.PeerAdmitted += OnPeerAdmitted;
         _protocol.PeerLeft += OnPeerLeft;
     }
@@ -60,6 +67,28 @@ public sealed class PeerMembershipAdapter : IDisposable
         _processing = true;
         try
         {
+            while (_departures.TryDequeue(out var departed))
+            {
+                if (departed.State != ParticipantState.Disconnected)
+                {
+                    continue;
+                }
+
+                bool retain = false;
+                try
+                {
+                    retain = _retain?.Invoke(departed) == true;
+                }
+                finally
+                {
+                    if (!retain && !_game.IsDisposed &&
+                        departed.State == ParticipantState.Disconnected)
+                    {
+                        _game.RemoveParticipant(departed.Id);
+                    }
+                }
+            }
+
             var count = _pending.Count;
             for (var i = 0; i < count && !_disposed; i++)
             {
@@ -70,9 +99,14 @@ public sealed class PeerMembershipAdapter : IDisposable
                 }
 
                 bool approved;
+                ParticipantId resume = default;
                 try
                 {
                     approved = _approve(peer);
+                    if (approved && !_disposed && IsCurrent(peer, client))
+                    {
+                        resume = _resolveResume?.Invoke(peer) ?? ParticipantId.Invalid;
+                    }
                 }
                 catch
                 {
@@ -91,7 +125,14 @@ public sealed class PeerMembershipAdapter : IDisposable
 
                 if (approved)
                 {
-                    _game.AddRemoteParticipant(client);
+                    if (!resume.IsValid)
+                    {
+                        _game.AddRemoteParticipant(client);
+                    }
+                    else if (!_game.TryResumeParticipant(resume, client))
+                    {
+                        _network.Disconnect(peer.ConnectionId);
+                    }
                 }
                 else
                 {
@@ -134,7 +175,8 @@ public sealed class PeerMembershipAdapter : IDisposable
         if (!_game.IsDisposed &&
             _game.TryGetParticipantByClient(formerClient, out var participant))
         {
-            _game.RemoveParticipant(participant.Id);
+            _game.DisconnectParticipant(formerClient);
+            _departures.Enqueue(participant);
         }
     }
 
@@ -149,5 +191,6 @@ public sealed class PeerMembershipAdapter : IDisposable
         _protocol.PeerAdmitted -= OnPeerAdmitted;
         _protocol.PeerLeft -= OnPeerLeft;
         _pending.Clear();
+        _departures.Clear();
     }
 }

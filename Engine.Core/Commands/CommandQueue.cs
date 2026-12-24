@@ -2,31 +2,64 @@
 
 public sealed class CommandQueue
 {
-    private readonly Queue<ICommand> _commands = new();
+    internal readonly record struct Entry(
+        ICommand Command,
+        Func<ICommand, bool>? Guard);
+
+    private readonly Queue<Entry> _commands = new();
 
     public int Count =>
         _commands.Count;
 
-    public void Enqueue(
-        ICommand command)
+    public void Enqueue(ICommand command)
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        _commands.Enqueue(command);
+        _commands.Enqueue(new Entry(command, null));
     }
 
-    public bool TryPeek(
-        out ICommand? command)
+    public void Enqueue(
+        ICommand command,
+        Func<ICommand, bool> guard)
     {
-        return _commands.TryPeek(
-            out command);
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(guard);
+
+        _commands.Enqueue(new Entry(command, guard));
     }
 
-    public bool TryDequeue(
-        out ICommand? command)
+    public bool TryPeek(out ICommand? command)
     {
-        return _commands.TryDequeue(
-            out command);
+        if (_commands.TryPeek(out var entry))
+        {
+            command = entry.Command;
+            return true;
+        }
+
+        command = null;
+        return false;
+    }
+
+    public bool TryDequeue(out ICommand? command)
+    {
+        if (_commands.TryDequeue(out var entry))
+        {
+            command = entry.Command;
+            return true;
+        }
+
+        command = null;
+        return false;
+    }
+
+    internal bool TryPeekEntry(out Entry entry)
+    {
+        return _commands.TryPeek(out entry);
+    }
+
+    internal bool TryDequeueEntry(out Entry entry)
+    {
+        return _commands.TryDequeue(out entry);
     }
 
     public void Clear()

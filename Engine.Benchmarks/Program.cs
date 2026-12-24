@@ -1,4 +1,5 @@
-﻿using Engine.Content;
+﻿using Engine.Benchmarks;
+using Engine.Content;
 using Engine.Content.Assets;
 using Engine.Content.Loading;
 using Engine.Core.Assets;
@@ -58,6 +59,9 @@ if (benchmarkOptionIndex >= 0)
             return;
         case "math":
             Engine.Benchmarks.MathBenchmark.Run();
+            return;
+        case "command-ingress":
+            Engine.Benchmarks.CommandIngressBenchmark.Run();
             return;
         case "physics-broadphase":
             Engine.Benchmarks.PhysicsBroadPhaseBenchmark.Run();

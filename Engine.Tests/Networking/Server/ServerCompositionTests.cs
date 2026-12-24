@@ -1,25 +1,26 @@
-﻿using Engine.Core.Replays;
-using Engine.Networking.Connections;
-using Engine.Networking.Protocol;
-using Engine.Networking.GameSessions.Integration;
-using Engine.Networking.GameSessions.Participants;
-using Engine.Networking.GameSessions.Sessions;
-using Engine.Networking.Sessions;
-using Engine.Networking.Simulation;
-using Engine.Networking.Transport;
-using Engine.Core.Commands;
+﻿using Engine.Core.Commands;
 using Engine.Core.Math;
+using Engine.Core.Replays;
 using Engine.Core.Time;
-using Engine.Runtime;
 using Engine.ECS;
 using Engine.ECS.Components;
 using Engine.ECS.Entities;
+using Engine.Hosting.Server;
 using Engine.Networking.Authority;
+using Engine.Networking.Connections;
+using Engine.Networking.GameSessions.Commands;
+using Engine.Networking.GameSessions.Integration;
+using Engine.Networking.GameSessions.Participants;
+using Engine.Networking.GameSessions.Sessions;
+using Engine.Networking.Protocol;
 using Engine.Networking.Replication;
+using Engine.Networking.Sessions;
+using Engine.Networking.Simulation;
 using Engine.Networking.Topology;
+using Engine.Networking.Transport;
+using Engine.Runtime;
 using Engine.Serialization.Binary;
 using Engine.Serialization.Types;
-using Engine.Hosting.Server;
 
 namespace Engine.Tests.Networking.Server;
 
@@ -460,8 +461,8 @@ public sealed class ServerCompositionTests
                 NetworkProtocolRole.Client,
                 Identity));
 
-        using var clientCommands =
-            new NetworkCommandChannel(
+        var clientCommands =
+            new NetworkCommandSender(
                 client,
                 registry);
 
@@ -492,51 +493,155 @@ public sealed class ServerCompositionTests
             Assert.Single(server.Protocol.Peers)
                 .ClientId.IsValid);
 
-        var remotePeer = Assert.Single(server.Protocol.Peers);
-        var membership = Assert.IsType<GameSession>(server.Membership);
-        Assert.True(membership.TryGetParticipantByClient(remotePeer.ClientId, out var remote));
-        var local = Assert.IsType<GameSessionParticipant>(server.LocalParticipant);
-        Assert.NotEqual(local.Id, remote.Id);
-        Assert.True(membership.GrantOwnership(remote.Id, game.ReplicatedEntity));
-        Assert.False(membership.IsOwner(local.Id, game.ReplicatedEntity));
-        Assert.True(membership.IsOwner(remote.Id, game.ReplicatedEntity));
+        var remotePeer =
+            Assert.Single(server.Protocol.Peers);
 
-        var tick = new Tick(1);
+        var membership =
+            Assert.IsType<GameSession>(server.Membership);
 
-        var batch = new NetworkCommandBatch(tick);
+        Assert.True(
+            membership.TryGetParticipantByClient(
+                remotePeer.ClientId,
+                out var remote));
 
-        batch.Add(new AddValueCommand(20));
+        var local =
+            Assert.IsType<GameSessionParticipant>(
+                server.LocalParticipant);
+
+        Assert.NotEqual(local.Id, remote!.Id);
+
+        Assert.True(
+            membership.IsOwner(
+                local.Id,
+                game.ReplicatedEntity));
+
+        // Tick 1: local participant owns the entity.
+
+        Assert.Equal(
+            CommandSubmissionResult.Accepted,
+            game.SubmitLocalCommand(
+                new AddValueCommand(10)));
 
         Assert.True(
             clientCommands.Send(
                 connection.Id,
-                batch));
-
-        game.SubmitLocalCommand(
-            new AddValueCommand(10));
+                new NetworkCommandEnvelope(
+                    1,
+                    new Tick(1),
+                    new ICommand[]
+                    {
+                new AddValueCommand(100)
+                    })));
 
         game.Update(default);
 
-        // Polling не выполняет игровые команды.
         Assert.Equal(0, game.Value);
         Assert.Equal(0, game.CompletedValue);
 
         game.FixedUpdate(
             new SimulationTime(
                 Fixed32.FromRatio(1, 20),
-                tick));
+                new Tick(1)));
 
-        Assert.Equal(30, game.Value);
-        Assert.Equal(30, game.CompletedValue);
+        // Remote command is unauthorized.
+
+        Assert.Equal(10, game.Value);
+        Assert.Equal(10, game.CompletedValue);
+
+        // Transfer ownership to the remote participant.
+
+        Assert.True(
+            membership.TransferOwnership(
+                game.ReplicatedEntity,
+                remote.Id));
+
+        Assert.False(
+            membership.IsOwner(
+                local.Id,
+                game.ReplicatedEntity));
+
+        // Tick 2: remote participant owns the entity.
+
+        Assert.Equal(
+            CommandSubmissionResult.Accepted,
+            game.SubmitLocalCommand(
+                new AddValueCommand(100)));
+
+        Assert.True(
+            clientCommands.Send(
+                connection.Id,
+                new NetworkCommandEnvelope(
+                    2,
+                    new Tick(2),
+                    new ICommand[]
+                    {
+                new AddValueCommand(20),
+
+                // Invalid game command value.
+                new AddValueCommand(1000)
+                    })));
+
+        game.Update(default);
+
+        Assert.Equal(10, game.Value);
 
         game.FixedUpdate(
             new SimulationTime(
                 Fixed32.FromRatio(1, 20),
                 new Tick(2)));
 
-        // Команды не выполняются повторно.
+        // Local command and invalid remote command are rejected.
+
         Assert.Equal(30, game.Value);
         Assert.Equal(30, game.CompletedValue);
+
+        // Send duplicate and late input.
+
+        Assert.True(
+            clientCommands.Send(
+                connection.Id,
+                new NetworkCommandEnvelope(
+                    2,
+                    new Tick(3),
+                    new ICommand[]
+                    {
+                new AddValueCommand(100)
+                    })));
+
+        Assert.True(
+            clientCommands.Send(
+                connection.Id,
+                new NetworkCommandEnvelope(
+                    3,
+                    new Tick(2),
+                    new ICommand[]
+                    {
+                new AddValueCommand(100)
+                    })));
+
+        game.Update(default);
+
+        // Tick 3 proceeds without valid input.
+
+        game.FixedUpdate(
+            new SimulationTime(
+                Fixed32.FromRatio(1, 20),
+                new Tick(3)));
+
+        Assert.Equal(30, game.Value);
+        Assert.Equal(30, game.CompletedValue);
+        Assert.Equal(3, game.CompletedStepCount);
+
+        // Tick 4 proceeds without receiving any packets.
+
+        game.FixedUpdate(
+            new SimulationTime(
+                Fixed32.FromRatio(1, 20),
+                new Tick(4)));
+
+        Assert.Equal(30, game.Value);
+        Assert.Equal(30, game.CompletedValue);
+        Assert.Equal(4, game.CompletedStepCount);
 
         game.Shutdown();
     }
@@ -590,6 +695,24 @@ public sealed class ServerCompositionTests
         protected override void OnInitialize()
         {
             _server.ConfigureMembership(Runtime.EcsWorld);
+
+            _server.ConfigureCommandIngress(
+                Runtime.Commands,
+                AuthorizeCommand,
+                new Tick(1));
+
+            var membership = _server.Membership!;
+
+            var local = _server.LocalParticipant!;
+
+            if (!membership.GrantOwnership(
+                    local.Id,
+                    ReplicatedEntity))
+            {
+                throw new InvalidOperationException(
+                    "Failed to grant initial local ownership.");
+            }
+
             HasGraphics = Runtime.Services.HasGraphics;
             HasInput = Runtime.Services.HasInput;
             HasAudio = Runtime.Services.HasAudio;
@@ -611,6 +734,26 @@ public sealed class ServerCompositionTests
                 _server.Start(endpoint);
             }
         }
+
+        private bool AuthorizeCommand(
+    in CommandContext context,
+    ICommand command)
+        {
+            if (command is not AddValueCommand addValue)
+            {
+                return false;
+            }
+
+            if (addValue.Value is < 1 or > 100)
+            {
+                return false;
+            }
+
+            return _server.Membership?.IsOwner(
+                context.ParticipantId,
+                ReplicatedEntity) == true;
+        }
+
         protected override void ConfigureRuntime()
         {
             ReplicatedEntity = Runtime.EcsWorld.CreateEntity();
@@ -642,17 +785,10 @@ public sealed class ServerCompositionTests
                         }));
         }
 
-        public void SubmitLocalCommand(ICommand command)
+        public CommandSubmissionResult SubmitLocalCommand(
+            ICommand command)
         {
-            if (_server.LocalParticipant?.IsActive == true)
-            {
-                SubmitCommand(command);
-            }
-        }
-
-        private void SubmitCommand(ICommand command)
-        {
-            Runtime.Simulation.Submit(command);
+            return _server.SubmitLocalCommand(command);
         }
 
         protected override void OnUpdate(TimeSnapshot time)
@@ -660,11 +796,10 @@ public sealed class ServerCompositionTests
             _server.Update();
         }
 
-        protected override void OnFixedUpdate(SimulationTime time)
+        protected override void OnFixedUpdate(
+            SimulationTime time)
         {
-            _server.CollectRemoteCommands(
-                time.Tick,
-                SubmitCommand);
+            _server.ProcessCommands(time.Tick);
         }
 
         protected override void OnAfterFixedUpdate(
@@ -719,7 +854,13 @@ public sealed class ServerCompositionTests
     private sealed class ServerComposition : IDisposable
     {
         private readonly NetworkSession _session;
-        private readonly NetworkCommandChannel _commands;
+        private readonly ReplayCommandRegistry _commandRegistry;
+
+        private ServerCommandIngress? _ingress;
+
+        private NetworkCommandReceiver? _receiver;
+
+        private ulong _localSequence;
 
         private bool _disposed;
         private GameSession? _gameSession;
@@ -761,9 +902,7 @@ public sealed class ServerCompositionTests
                     transport,
                     protocolOptions);
 
-                _commands = new NetworkCommandChannel(
-                    session,
-                    commandRegistry);
+                _commandRegistry = commandRegistry;
 
                 _session = session;
             }
@@ -809,6 +948,89 @@ public sealed class ServerCompositionTests
             }
         }
 
+        public void ConfigureCommandIngress(
+    CommandQueue commandQueue,
+    CommandAuthorizationPolicy authorize,
+    Tick initialTick)
+        {
+            ObjectDisposedException.ThrowIf(
+                _disposed,
+                this);
+
+            ArgumentNullException.ThrowIfNull(commandQueue);
+            ArgumentNullException.ThrowIfNull(authorize);
+
+            if (_session.IsStarted ||
+                _gameSession is null ||
+                _membership is null ||
+                _ingress is not null)
+            {
+                throw new InvalidOperationException(
+                    "Command ingress must be configured once " +
+                    "after membership and before session start.");
+            }
+
+            var ingress = new ServerCommandIngress(
+                _gameSession,
+                _membership,
+                commandQueue,
+                authorize,
+                initialTick);
+
+            try
+            {
+                _receiver = new NetworkCommandReceiver(
+                    _session,
+                    _membership,
+                    ingress,
+                    _commandRegistry);
+
+                _ingress = ingress;
+            }
+            catch
+            {
+                ingress.Dispose();
+
+                throw;
+            }
+        }
+
+        public CommandSubmissionResult SubmitLocalCommand(
+    ICommand command)
+        {
+            ObjectDisposedException.ThrowIf(
+                _disposed,
+                this);
+
+            ArgumentNullException.ThrowIfNull(command);
+
+            var ingress = _ingress ??
+                throw new InvalidOperationException(
+                    "Command ingress is not configured.");
+
+            if (LocalParticipant is not { IsActive: true } participant)
+            {
+                return CommandSubmissionResult.ParticipantInactive;
+            }
+
+            var sequence = checked(_localSequence + 1);
+
+            var envelope = new NetworkCommandEnvelope(
+                sequence,
+                ingress.NextTick,
+                new ICommand[] { command });
+
+            var result = ingress.SubmitLocal(
+                participant.Id,
+                envelope);
+
+            if (result == CommandSubmissionResult.Accepted)
+            {
+                _localSequence = sequence;
+            }
+
+            return result;
+        }
         public void ConfigureReplication(
     World world,
     NetworkNode serverNode,
@@ -925,44 +1147,17 @@ public sealed class ServerCompositionTests
             }
         }
 
-        public void CollectRemoteCommands(
-    Tick tick,
-    Action<ICommand> submit)
+        public void ProcessCommands(Tick tick)
         {
             ObjectDisposedException.ThrowIf(
                 _disposed,
                 this);
 
-            ArgumentNullException.ThrowIfNull(submit);
+            var ingress = _ingress ??
+                throw new InvalidOperationException(
+                    "Command ingress is not configured.");
 
-            foreach (var peer in Protocol.Peers)
-            {
-                if (_membership?.TryGetParticipant(peer.ConnectionId, out _) != true)
-                {
-                    continue;
-                }
-
-                _commands.RemoveBefore(
-                    peer.ConnectionId,
-                    tick);
-
-                if (!_commands.TryGet(
-                        peer.ConnectionId,
-                        tick,
-                        out var commands))
-                {
-                    continue;
-                }
-
-                foreach (var command in commands)
-                {
-                    submit(command);
-                }
-
-                _commands.Remove(
-                    peer.ConnectionId,
-                    tick);
-            }
+            ingress.ProcessTick(tick);
         }
         public void PublishCompletedState(EntityId entity)
         {
@@ -1032,12 +1227,18 @@ public sealed class ServerCompositionTests
                 }
             }
 
+            Release(_receiver);
+            Release(_ingress);
+
             Release(_replication);
             Release(_identitySynchronizer);
-            Release(_commands);
+
             Release(_session);
             Release(_membership);
             Release(_gameSession);
+
+            _receiver = null;
+            _ingress = null;
 
             _replication = null;
             _identitySynchronizer = null;

@@ -26,7 +26,10 @@ public sealed class GameSession : IDisposable
     private bool _disposed;
     private readonly World _world;
     private ulong _observedStateRestoreVersion;
+    internal ulong StateRestoreVersion =>
+    _world.StateRestoreVersion;
 
+    internal event Action<ParticipantId>? ParticipantInvalidated;
     public GameSession(World world)
     {
         ArgumentNullException.ThrowIfNull(world);
@@ -105,6 +108,9 @@ public sealed class GameSession : IDisposable
 
         participant.ClientId = NetworkClientId.Invalid;
         participant.State = ParticipantState.Disconnected;
+
+        ParticipantInvalidated?.Invoke(participant.Id);
+
         return true;
     }
 
@@ -273,6 +279,8 @@ public sealed class GameSession : IDisposable
         _ownership.RevokeAll(participantId);
 
         MarkRemoved(participant);
+
+        ParticipantInvalidated?.Invoke(participantId);
 
         return true;
     }

@@ -92,13 +92,13 @@ public sealed class CommandDispatcher : IDisposable
 
         _isDispatching = true;
 
-        var dispatchedCount = 0;
+        var processedCount = 0;
 
         try
         {
-            while (_queue.TryPeek(out var command))
+            while (_queue.TryPeekEntry(out var entry))
             {
-                if (dispatchedCount >= MaxCommandsPerDispatch)
+                if (processedCount >= MaxCommandsPerDispatch)
                 {
                     throw new InvalidOperationException(
                         $"Command dispatch limit of " +
@@ -106,7 +106,19 @@ public sealed class CommandDispatcher : IDisposable
                         $"Pending commands: {_queue.Count}.");
                 }
 
-                ArgumentNullException.ThrowIfNull(command);
+                var command = entry.Command;
+
+                if (entry.Guard is not null)
+                {
+                    _queue.TryDequeueEntry(out _);
+
+                    processedCount++;
+
+                    if (!entry.Guard(command))
+                    {
+                        continue;
+                    }
+                }
 
                 var commandType = command.GetType();
 
@@ -119,16 +131,16 @@ public sealed class CommandDispatcher : IDisposable
                         $"'{commandType.Name}'.");
                 }
 
-                _queue.TryDequeue(out var dequeuedCommand);
+                if (entry.Guard is null)
+                {
+                    _queue.TryDequeueEntry(out _);
 
-                ArgumentNullException.ThrowIfNull(
-                    dequeuedCommand);
+                    processedCount++;
+                }
 
-                dispatchedCount++;
+                handler(command);
 
-                handler(dequeuedCommand);
-
-                CommandDispatched?.Invoke(dequeuedCommand);
+                CommandDispatched?.Invoke(command);
             }
         }
         finally

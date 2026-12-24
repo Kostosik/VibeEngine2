@@ -576,7 +576,7 @@ NetworkMessage<T> переносит PacketId, NetworkChannel и типизир�
 
 ### NetworkMessageChannel
 
-NetworkMessageChannel подключается к событиям NetworkSession.PacketReceived. На одной NetworkSession идентификаторы пакетов являются частью общего прикладного протокола: не переиспользуй PacketId 1 и 2, если работают встроенные NetworkCommandChannel или NetworkStateHashChannel, и PacketId 3, если создан [ReplicationChannel](Networking-Replication.md).
+NetworkMessageChannel подключается к событиям NetworkSession.PacketReceived. На одной NetworkSession идентификаторы пакетов являются частью общего прикладного протокола: не переиспользуй PacketId 1 и 2, если работают встроенные NetworkCommandChannel или NetworkStateHashChannel, PacketId 3, если создан [ReplicationChannel](Networking-Replication.md), и PacketId 4 при использовании NetworkCommandSender/Receiver.
 
 Основные операции:
 
@@ -661,6 +661,12 @@ NetworkLockstep при наличии Peer Protocol требует текущу�
 ### Общее обновление session
 
 NetworkCommandChannel.Update() и NetworkStateHashChannel.Update() делегируют вызов NetworkSession.Update(). Если несколько channels используют одну session, не рассматривай их как независимые transport loops: централизуй polling общей NetworkSession и используй каналы для отправки/получения своих сообщений.
+
+### Authoritative command envelopes (NET-05)
+
+NetworkCommandEnvelope содержит Sequence (ulong, ненулевой), TargetTick и IReadOnlyList<ICommand>. NetworkCommandSender.Send(connection, envelope) отправляет Reliable packet ID 4 (зарезервировать отдельно от lockstep IDs 1/2 и replication ID 3). NetworkCommandEnvelopeSerializer использует явный ReplayCommandRegistry; для сети нужен отдельный registry разрешённых игровых типов. NetworkCommandLimits по умолчанию: 16 КиБ payload и 32 команды на batch. Ограничения проверяются до декодирования списка; сериализация JSON не является подтверждением авторизации.
+
+Серверный receiver и bounded ingress находятся в [GameSessions](Networking-GameSessions.md). NetworkCommandChannel остаётся самостоятельным lockstep механизмом. Не изменять World из сетевого callback. Зарегистрированные типы и их конвертеры должны безопасно обрабатывать недоверенные данные; произвольные исключения пользовательского кода не изолируются.
 
 ## 8. Безопасность и границы текущей реализации
 

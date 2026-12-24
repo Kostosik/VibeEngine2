@@ -234,8 +234,10 @@ public sealed class ServerCompositionTests
         replacement.Start(endpoint);
     }
 
-    [Fact]
-    public void Replication_PublishesCompletedSimulationState()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Replication_PublishesCompletedSimulationState(bool approve)
     {
         var serverEndpoint = new NetworkEndpoint(
             "server-replication",
@@ -316,6 +318,7 @@ public sealed class ServerCompositionTests
             serverNode,
             registry);
 
+        server.AdmissionPolicy = _ => approve;
         game.Initialize();
 
         client.Start(clientEndpoint);
@@ -328,6 +331,14 @@ public sealed class ServerCompositionTests
         }
 
         client.Update();
+
+        if (!approve)
+        {
+            Assert.False(clientMap.TryGetEntity(new NetworkEntityId(100), out _));
+            Assert.Equal(0, server.Membership!.BoundClientCount);
+            game.Shutdown();
+            return;
+        }
 
         Assert.True(
             clientMap.TryGetEntity(
@@ -686,6 +697,7 @@ public sealed class ServerCompositionTests
         private PeerMembershipAdapter? _membership;
         public GameSessionParticipant? LocalParticipant { get; private set; }
         public GameSession? Membership => _gameSession;
+        public Func<NetworkPeer, bool>? AdmissionPolicy { get; set; }
 
         public NetworkPeerProtocol Protocol =>
             _session.Protocol!;
@@ -756,7 +768,7 @@ public sealed class ServerCompositionTests
             try
             {
                 LocalParticipant = game.AddLocalParticipant();
-                _membership = new PeerMembershipAdapter(_session, game, approve ?? (_ => true));
+                _membership = new PeerMembershipAdapter(_session, game, approve ?? AdmissionPolicy ?? (_ => true));
                 _gameSession = game;
             }
             catch

@@ -466,7 +466,8 @@ graphics.RenderTargets.Destroy(target);
 ~~~csharp
 using Engine.Graphics.Fonts;
 
-FontHandle font = graphics.Fonts.DefaultFont;
+// fontData — загруженные байты TTF.
+FontHandle font = graphics.Fonts.Create(fontData, new FontDescription(18));
 
 FontTextMetrics metrics =
     graphics.Fonts.MeasureText(
@@ -482,7 +483,7 @@ FontTextMetrics metrics =
 
 Для собственного шрифта используется `Create(ReadOnlyMemory<byte>, FontDescription)`. Для доступа к данным глифа доступны `GetGlyph`, `GetKerning` и `GetMetrics`. Менеджер предоставляет `Exists` и `Destroy`.
 
-Не уничтожай `DefaultFont`, если он является общим ресурсом менеджера. Для созданных приложением шрифтов освобождай ресурсы через тот же `IFontManager`.
+В текущем общем FontManager `DefaultFont` равен Invalid; приложение явно создаёт шрифт. OpenGL и WebGL используют `Engine.Graphics.Fonts` (отдельный проект реализации), а контракты и `TextGlyphLayout` остаются в Engine.Graphics. FontSize при построении геометрии соответствует высоте строки; поддерживаются Unicode scalar values, kerning и fallback на '?', но не полноценный shaping. Padding пока не влияет на упаковку. Не уничтожай `DefaultFont`, если другой backend предоставляет общий ресурс. Для созданных приложением шрифтов освобождай ресурсы через тот же `IFontManager`.
 
 ## 12. Backend и границы поддержки
 

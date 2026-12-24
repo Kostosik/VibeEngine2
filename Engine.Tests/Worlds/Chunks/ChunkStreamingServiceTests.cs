@@ -82,6 +82,175 @@ public sealed class ChunkStreamingServiceTests
     }
 
     [Fact]
+    public void Update_MovingSource_PreservesOtherSourceChunks()
+    {
+        using var ecsWorld = new Engine.ECS.World();
+
+        using var world = new World(
+            new ChunkSize(4, 4),
+            ecsWorld);
+
+        using var scheduler = new JobScheduler(1);
+
+        var service = new ChunkStreamingService(
+            world,
+            new ChunkStreamingPolicy(0, 0),
+            new TestChunkLoader(),
+            scheduler);
+
+        var first = new ChunkPosition(0, 0);
+        var second = new ChunkPosition(10, 0);
+        var moved = new ChunkPosition(1, 0);
+
+        service.Update(new[]
+        {
+        new ChunkStreamingInterest(first),
+        new ChunkStreamingInterest(second)
+    });
+
+        service.FlushLoads();
+
+        var secondChunk = world.Chunks.Get(second).Chunk;
+
+        Assert.NotNull(secondChunk);
+
+        service.Update(new[]
+        {
+        new ChunkStreamingInterest(moved),
+        new ChunkStreamingInterest(second)
+    });
+
+        service.FlushLoads();
+
+        Assert.Equal(
+            ChunkResidencyState.Unloaded,
+            world.Chunks.Get(first).Lifecycle.Residency);
+
+        Assert.Equal(
+            ChunkResidencyState.Loaded,
+            world.Chunks.Get(moved).Lifecycle.Residency);
+
+        Assert.Equal(
+            ChunkResidencyState.Loaded,
+            world.Chunks.Get(second).Lifecycle.Residency);
+
+        Assert.Same(
+            secondChunk,
+            world.Chunks.Get(second).Chunk);
+    }
+
+    [Fact]
+    public void Update_PinnedChunk_RemainsLoadedWithoutActivity()
+    {
+        using var ecsWorld = new Engine.ECS.World();
+
+        using var world = new World(
+            new ChunkSize(4, 4),
+            ecsWorld);
+
+        using var scheduler = new JobScheduler(1);
+
+        var service = new ChunkStreamingService(
+            world,
+            new ChunkStreamingPolicy(0, 0),
+            new TestChunkLoader(),
+            scheduler);
+
+        var position = new ChunkPosition(10, 20);
+
+        service.Update(
+            Array.Empty<ChunkStreamingInterest>(),
+            new[] { position });
+
+        service.FlushLoads();
+
+        var lifecycle =
+            world.Chunks.Get(position).Lifecycle;
+
+        Assert.Equal(
+            ChunkResidencyState.Loaded,
+            lifecycle.Residency);
+
+        Assert.Equal(
+            ChunkSimulationState.Suspended,
+            lifecycle.Simulation);
+
+        Assert.Equal(
+            ChunkPresentationState.Irrelevant,
+            lifecycle.Presentation);
+
+        service.Update(
+            Array.Empty<ChunkStreamingInterest>());
+
+        Assert.Equal(
+            ChunkResidencyState.Unloaded,
+            lifecycle.Residency);
+    }
+
+    [Fact]
+    public void Update_Hysteresis_RetainsLoadedChunk()
+    {
+        using var ecsWorld = new Engine.ECS.World();
+
+        using var world = new World(
+            new ChunkSize(4, 4),
+            ecsWorld);
+
+        using var scheduler = new JobScheduler(1);
+
+        var service = new ChunkStreamingService(
+            world,
+            new ChunkStreamingPolicy(0, 0),
+            new TestChunkLoader(),
+            scheduler);
+
+        var policy = new ChunkInterestPolicy(
+            residency: new ChunkInterestRange(0, 1),
+            simulation: ChunkInterestRange.Disabled,
+            presentation: ChunkInterestRange.Disabled);
+
+        var position = new ChunkPosition(0, 0);
+
+        service.Update(
+            new ChunkStreamingInterest(
+                position,
+                policy));
+
+        service.FlushLoads();
+
+        var originalChunk =
+            world.Chunks.Get(position).Chunk;
+
+        Assert.NotNull(originalChunk);
+
+        service.Update(
+            new ChunkStreamingInterest(
+                new ChunkPosition(1, 0),
+                policy));
+
+        service.FlushLoads();
+
+        Assert.Equal(
+            ChunkResidencyState.Loaded,
+            world.Chunks.Get(position).Lifecycle.Residency);
+
+        Assert.Same(
+            originalChunk,
+            world.Chunks.Get(position).Chunk);
+
+        service.Update(
+            new ChunkStreamingInterest(
+                new ChunkPosition(2, 0),
+                policy));
+
+        service.FlushLoads();
+
+        Assert.Equal(
+            ChunkResidencyState.Unloaded,
+            world.Chunks.Get(position).Lifecycle.Residency);
+    }
+
+    [Fact]
     public void FlushLoads_WhenWorldIsDisposedDuringLoad_DiscardsCompletedLoad()
     {
         using var ecsWorld = new Engine.ECS.World();

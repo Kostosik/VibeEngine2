@@ -92,6 +92,46 @@ public sealed class GameSession : IDisposable
             clientId);
     }
 
+    /// <summary>Revokes a remote binding while retaining membership and ownership.</summary>
+    public bool DisconnectParticipant(NetworkClientId clientId)
+    {
+        ThrowIfDisposed();
+
+        if (!_clientBindings.Remove(clientId, out var participant))
+        {
+            return false;
+        }
+
+        participant.ClientId = NetworkClientId.Invalid;
+        participant.State = ParticipantState.Disconnected;
+        return true;
+    }
+
+    /// <summary>
+    /// Rebinds a disconnected participant. The trusted application must
+    /// independently authorize the new client before calling this method.
+    /// </summary>
+    public bool TryResumeParticipant(
+        ParticipantId participantId,
+        NetworkClientId clientId)
+    {
+        ThrowIfDisposed();
+
+        if (!clientId.IsValid ||
+            _clientBindings.ContainsKey(clientId) ||
+            !_participants.TryGetValue(participantId, out var participant) ||
+            participant.Kind != ParticipantKind.Remote ||
+            participant.State != ParticipantState.Disconnected)
+        {
+            return false;
+        }
+
+        _clientBindings.Add(clientId, participant);
+        participant.ClientId = clientId;
+        participant.State = ParticipantState.Active;
+        return true;
+    }
+
     public bool TryGetParticipant(
         ParticipantId participantId,
         [NotNullWhen(true)] out GameSessionParticipant? participant)

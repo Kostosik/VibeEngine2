@@ -564,7 +564,7 @@ Core владеет общими контрактами и оптимизаци�
 | Направление | Документально зафиксированный результат | Следующее направление / ограничения |
 |---|---|---|
 | [CORE](CORE.md) | CORE-01 завершён; CORE-02–03 приняты, локальные проверки подтверждены разработчиком | CORE-04; независимый запуск тестов не выполнен |
-| [NET](NET.md) | NET-01–02 интегрированы | NET-03 (Server Composition); production security остаётся открытой |
+| [NET](NET.md) | NET-01–02 интегрированы; NET-03 — архитектурная основа реализована, не блокирует начало MMO | Game Session (этап 5); Desktop Listen Server и production security остаются открытыми |
 | [PHYSICS](PHYSICS.md) | PHYS-01–02 интегрированы и проверены | PHYS-03; последующие задачи требуют согласования |
 | [WORLD](WORLD.md) | WORLD-01 интегрирована | WORLD-02 не начата |
 | [AUDIO](AUDIO.md) | AUDIO-01–03 завершены: lifecycle, backend composition, async resources, Content Integration и shutdown; локальные проверки подтверждены разработчиком | AUDIO-04 — не начато |

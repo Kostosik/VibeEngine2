@@ -2,6 +2,8 @@
 
 public sealed class ServerReplicationOptions
 {
+    public TimeSpan PublicationTimeout { get; init; } =
+    TimeSpan.FromSeconds(10);
     public int MaxReplicatedEntities { get; init; } =
         16384;
 
@@ -89,6 +91,11 @@ public sealed class ServerReplicationOptions
             throw new ArgumentException(
                 "Peer byte budget must allow at least " +
                 "one maximum-sized packet.");
+        }
+        if (PublicationTimeout <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(PublicationTimeout));
         }
     }
 }

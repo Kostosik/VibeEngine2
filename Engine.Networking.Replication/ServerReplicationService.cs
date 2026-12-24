@@ -11,6 +11,20 @@ namespace Engine.Networking.Replication;
 /// </summary>
 public sealed class ServerReplicationService : IDisposable
 {
+    private readonly ReplicationEnvelopeSerializer
+    _serializer;
+
+    private readonly TimeProvider _timeProvider;
+
+    private readonly List<ReplicationPeerState>
+        _sendPeers = new();
+
+    private int _nextPeerIndex;
+
+    private long _publicationStartedAt;
+
+    private bool _updating;
+
     private readonly World _world;
 
     private readonly ServerReplicationOptions _options;
@@ -44,7 +58,8 @@ public sealed class ServerReplicationService : IDisposable
         ReplicationStateService stateService,
         SerializationContext context,
         ServerReplicationOptions? options = null,
-        ReplicationProtocolLimits? protocolLimits = null)
+        ReplicationProtocolLimits? protocolLimits = null,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(entityMap);
@@ -59,7 +74,11 @@ public sealed class ServerReplicationService : IDisposable
             new ReplicationProtocolLimits();
 
         _options.Validate(limits);
+        _serializer =
+    new ReplicationEnvelopeSerializer(limits);
 
+        _timeProvider =
+            timeProvider ?? TimeProvider.System;
         _capture = new ReplicationFrameCapture(
             world,
             entityMap,
@@ -244,7 +263,231 @@ public sealed class ServerReplicationService : IDisposable
 
         _latestFrame = null;
 
+        _publicationStartedAt =
+            _timeProvider.GetTimestamp();
+
         return true;
+    }
+
+    /// <summary>
+    /// Continues live replication within the configured
+    /// per-peer and global send budgets.
+    /// </summary>
+    public int Update(ReplicationPacketSender sender)
+    {
+        EnsureAvailable();
+
+        ArgumentNullException.ThrowIfNull(sender);
+
+        _updating = true;
+
+        try
+        {
+            ExpirePublication();
+
+            CompletePublicationIfFinished();
+
+            TryBeginPublication();
+
+            if (_activeFrame is null)
+            {
+                return 0;
+            }
+
+            var globalBudget =
+                new ReplicationSendBudget(
+                    _options.MaxPacketsPerUpdate,
+                    _options.MaxBytesPerUpdate);
+
+            CollectSendPeers();
+
+            if (_sendPeers.Count == 0)
+            {
+                CompletePublicationIfFinished();
+
+                return 0;
+            }
+
+            var sentPackets = 0;
+
+            var startIndex =
+                _nextPeerIndex % _sendPeers.Count;
+
+            for (var i = 0; i < _sendPeers.Count; i++)
+            {
+                var index =
+                    (startIndex + i) % _sendPeers.Count;
+
+                var peer = _sendPeers[index];
+
+                sentPackets += SendPeerOperations(
+                    peer,
+                    sender,
+                    ref globalBudget);
+
+                _nextPeerIndex =
+                    (index + 1) % _sendPeers.Count;
+
+                if (globalBudget.RemainingPackets == 0 ||
+                    globalBudget.RemainingBytes <
+                        ReplicationEnvelopeSerializer.HeaderSize)
+                {
+                    break;
+                }
+            }
+
+            // Rotate the starting peer even when all peers
+            // were visited but some packets did not fit.
+            if (_nextPeerIndex == startIndex)
+            {
+                _nextPeerIndex =
+                    (startIndex + 1) % _sendPeers.Count;
+            }
+
+            CompletePublicationIfFinished();
+
+            return sentPackets;
+        }
+        finally
+        {
+            _sendPeers.Clear();
+
+            _updating = false;
+        }
+    }
+
+    private void CollectSendPeers()
+    {
+        _sendPeers.Clear();
+
+        foreach (var peer in _peers.Values)
+        {
+            if (peer.State !=
+                ServerReplicationPeerState.Ready)
+            {
+                continue;
+            }
+
+            if (!peer.Publication.IsActive ||
+                peer.Publication.IsCompleted)
+            {
+                continue;
+            }
+
+            _sendPeers.Add(peer);
+        }
+    }
+
+    private int SendPeerOperations(
+    ReplicationPeerState peer,
+    ReplicationPacketSender sender,
+    ref ReplicationSendBudget globalBudget)
+    {
+        var peerBudget =
+            new ReplicationSendBudget(
+                _options.MaxPacketsPerPeerPerUpdate,
+                _options.MaxBytesPerPeerPerUpdate);
+
+        var sentPackets = 0;
+
+        while (peerBudget.RemainingPackets > 0 &&
+               globalBudget.RemainingPackets > 0 &&
+               peer.Publication.TryPeek(
+                   out var operation))
+        {
+            var envelope = new ReplicationEnvelope(
+                peer.Epoch,
+                peer.GetNextSequence(),
+                _activeFrame!.ServerTick,
+                operation.Operation,
+                operation.State);
+
+            peer.ValidateOutgoing(envelope);
+
+            var size =
+                _serializer.GetEncodedSize(envelope);
+
+            if (!peerBudget.CanSend(size) ||
+                !globalBudget.CanSend(size))
+            {
+                break;
+            }
+
+            var payload =
+                _serializer.Serialize(envelope);
+
+            // Charge attempted sends, including failures.
+            peerBudget.Consume(size);
+
+            globalBudget.Consume(size);
+
+            bool accepted;
+
+            try
+            {
+                accepted = sender(
+                    peer.ConnectionId,
+                    payload);
+            }
+            catch
+            {
+                peer.MarkFaulted();
+
+                throw;
+            }
+
+            if (!accepted)
+            {
+                peer.MarkFaulted();
+
+                break;
+            }
+
+            try
+            {
+                peer.CommitSent(envelope);
+
+                peer.Publication.Advance();
+            }
+            catch
+            {
+                peer.MarkFaulted();
+
+                throw;
+            }
+
+            sentPackets++;
+        }
+
+        return sentPackets;
+    }
+
+    private void ExpirePublication()
+    {
+        if (_activeFrame is null)
+        {
+            return;
+        }
+
+        var elapsed =
+            _timeProvider.GetElapsedTime(
+                _publicationStartedAt);
+
+        if (elapsed < _options.PublicationTimeout)
+        {
+            return;
+        }
+
+        foreach (var peer in _peers.Values)
+        {
+            if (!peer.Publication.IsActive ||
+                peer.Publication.IsCompleted)
+            {
+                continue;
+            }
+
+            peer.MarkFaulted();
+        }
     }
 
     private void CompletePublicationIfFinished()
@@ -276,7 +519,12 @@ public sealed class ServerReplicationService : IDisposable
         ObjectDisposedException.ThrowIf(
             _disposed,
             this);
-
+        if (_updating)
+        {
+            throw new InvalidOperationException(
+                "Server replication operations " +
+                "cannot be reentrant.");
+        }
         if (_world.StateRestoreVersion !=
             _observedStateRestoreVersion)
         {
@@ -292,7 +540,12 @@ public sealed class ServerReplicationService : IDisposable
         {
             return;
         }
-
+        if (_updating)
+        {
+            throw new InvalidOperationException(
+                "Cannot dispose replication " +
+                "during Update.");
+        }
         foreach (var peer in _peers.Values)
         {
             peer.Publication.Clear();

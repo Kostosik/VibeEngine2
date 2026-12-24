@@ -391,20 +391,57 @@ public sealed class BrowserIntegrationGame : EngineGame
 
     protected override void OnShutdown()
     {
-        _networkSession?.Dispose();
-        _networkSession = null;
-        if (_font.IsValid)
-        {
-            Runtime.Services.Graphics.Fonts.Destroy(_font);
-
-            _font = FontHandle.Invalid;
-        }
-        if (!_texture.IsValid)
-        {
-            return;
-        }
         _ui = null;
-        Runtime.Services.Graphics.Textures.Destroy(_texture);
+
+        var errors = new List<Exception>();
+
+        var networkSession = _networkSession;
+        _networkSession = null;
+
+        try
+        {
+            networkSession?.Dispose();
+        }
+        catch (Exception exception)
+        {
+            errors.Add(exception);
+        }
+
+        var font = _font;
+        _font = FontHandle.Invalid;
+
+        if (font.IsValid)
+        {
+            try
+            {
+                Runtime.Services.Graphics.Fonts.Destroy(font);
+            }
+            catch (Exception exception)
+            {
+                errors.Add(exception);
+            }
+        }
+
+        var texture = _texture;
         _texture = TextureHandle.Invalid;
+
+        if (texture.IsValid)
+        {
+            try
+            {
+                Runtime.Services.Graphics.Textures.Destroy(texture);
+            }
+            catch (Exception exception)
+            {
+                errors.Add(exception);
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            throw new AggregateException(
+                "Browser integration game shutdown failed.",
+                errors);
+        }
     }
 }

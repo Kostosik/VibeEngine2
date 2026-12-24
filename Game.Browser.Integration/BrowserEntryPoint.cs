@@ -49,6 +49,7 @@ public static partial class BrowserEntryPoint
 
             var fontData = await source.LoadAsync(
                 new AssetPath("Fonts/DejaVuSans.ttf"));
+
             _session = await BrowserGameHost.StartAsync(
                 runtime =>
                 {
@@ -64,10 +65,19 @@ public static partial class BrowserEntryPoint
                     WebGLModuleUrl =
     "/_content/Engine.Graphics.WebGL/webgl.js"
                 });
+
+        }
+        catch
+        {
+            _session = null;
+            _game = null;
+
+            throw;
         }
         finally
         {
             _starting = false;
+
         }
     }
 
@@ -87,9 +97,20 @@ public static partial class BrowserEntryPoint
     [JSExport]
     public static void Stop()
     {
+
         var session = _session;
+
         _session = null;
         _game = null;
-        session?.Shutdown();
+
+
+        try
+        {
+            session?.Shutdown();
+        }
+        finally
+        {
+
+        }
     }
 }

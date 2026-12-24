@@ -10,6 +10,7 @@ let runtimePromise = null;
 
 let animationFrameId = 0;
 let running = false;
+let starting = false;
 let previousTimestamp = null;
 const networkStatusElement =
     document.getElementById("network-status");
@@ -62,6 +63,10 @@ function stopAnimationLoop() {
 }
 
 function stopGame() {
+    if (starting) {
+        return;
+    }
+
     stopAnimationLoop();
 
     try {
@@ -123,7 +128,15 @@ function frame(timestamp) {
 }
 
 async function startGame() {
+    if (starting || running) {
+        return;
+    }
+
+    starting = true;
+
     startButton.disabled = true;
+    stopButton.disabled = true;
+
     clearError();
     setStatus("Starting...");
 
@@ -131,25 +144,29 @@ async function startGame() {
         browserEntryPoint ??=
             await getBrowserEntryPoint();
 
-        const baseUri = new URL("./", import.meta.url).href;
+        const baseUri =
+            new URL("./", import.meta.url).href;
 
         await browserEntryPoint.StartAsync(baseUri);
 
         previousTimestamp = null;
         running = true;
 
-        stopButton.disabled = false;
         setStatus("Running");
 
-        animationFrameId = requestAnimationFrame(frame);
+        animationFrameId =
+            requestAnimationFrame(frame);
     }
     catch (error) {
-        running = false;
-
-        startButton.disabled = false;
-        stopButton.disabled = true;
+        stopAnimationLoop();
 
         showError(error);
+    }
+    finally {
+        starting = false;
+
+        startButton.disabled = running;
+        stopButton.disabled = !running;
     }
 }
 

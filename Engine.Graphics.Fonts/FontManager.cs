@@ -256,16 +256,19 @@ public sealed class FontManager :
                 $"Font '{font.Id}' does not exist.");
         }
 
-        var resolvedCodepoint =
-            ResolveCodepoint(
-                resource,
-                codepoint);
+        if (resource.Glyphs.TryGetValue(
+                codepoint,
+                out var glyph))
+        {
+            return glyph;
+        }
 
-        return resolvedCodepoint >= 0
-            ? resource.Glyphs[resolvedCodepoint]
-            : default;
+        return resource.Glyphs.TryGetValue(
+            FallbackCodepoint,
+            out var fallback)
+                ? fallback
+                : default;
     }
-
 
     public float GetKerning(
     FontHandle font,
@@ -304,18 +307,20 @@ public sealed class FontManager :
     }
 
 
-
     public FontMetrics GetMetrics(
         FontHandle font)
     {
         ThrowIfDisposed();
-        if (!Exists(font))
+
+        if (!_fonts.TryGetValue(
+                font,
+                out var resource))
         {
             throw new KeyNotFoundException(
                 $"Font '{font.Id}' does not exist.");
         }
 
-        return _fonts[font].Metrics;
+        return resource.Metrics;
     }
 
     private void ReleaseTextures(

@@ -2,7 +2,7 @@
 
 **Дата:** 20.12.2026.  
 **Ревизия аудита master:** `a02787533c7e0bdab8bd0a8379152f236780f129`.  
-**Статус на 21.12.2026:** WORLD-01 реализована и интегрирована в master. Последующие задачи требуют отдельного согласования.
+**Статус на 24.12.2026:** WORLD-01 и WORLD-02 реализованы и интегрированы в master. Последующие задачи требуют отдельного согласования.
 
 Связанные документы: [ROADMAP](README.md), [ROADMAP SYSTEMS](SYSTEMS.md), [ROADMAP NET](NET.md), [ROADMAP PHYSICS](PHYSICS.md), [ROADMAP WEB](WEB.md), [World API](../API/Worlds.md), [Chunk lifecycle](../API/Chunk-Lifecycle-Streaming-Persistence.md), [Scene and World audit](../audits/03-SCENE-AND-WORLD.md).
 
@@ -45,7 +45,7 @@ P0 — фундамент данного направления; P1 — базо
 | ID | Задача | Приоритет | Зависимости | Статус |
 |---|---|---|---|---|
 | WORLD-01 | Spatial Consistency & Queries | P0 | Нет | Завершена (PR #21) |
-| WORLD-02 | Region & Interest Foundation | P0 | WORLD-01 | Не начата |
+| WORLD-02 | Region & Interest Foundation | P0 | WORLD-01 | Завершена |
 | WORLD-03 | Simulation Activity | P1 | WORLD-02, PHYS-02 | Не начата |
 | WORLD-04 | Streaming Reliability | P1 | WORLD-02 | Не начата |
 | WORLD-05 | Persistent Entity & Region State | P1 | WORLD-02 | Не начата |
@@ -72,6 +72,14 @@ P0 — фундамент данного направления; P1 — базо
 ### WORLD-02 — Region & Interest Foundation
 
 Несколько независимых источников интереса; union областей, pinning, разные residency/simulation/presentation политики, hysteresis. Критерий: движущиеся наблюдатели не освобождают территории, нужные другим; policy не зависит от genre/peer/graphics.
+
+**Итог (24.12.2026):** проверенная ревизия master — `e98141a503c5c0d9f910c9ee3ce8c572bd44ae52`.
+
+- Индивидуальные `ChunkInterestPolicy` и `ChunkInterestRange` задают enter/retain радиусы и отключение каждой области. Объединение источников, residency-only pinning и hysteresis по предыдущему общему request реализованы без зависимости от Game, Networking или Graphics. Simulation и Presentation содержатся в Residency; результаты доступны только для чтения и упорядочены детерминированно.
+- Streaming service применяет актуальный request после завершения загрузок. Старый overload с одним источником без индивидуальной политики сохраняет прежнее управление Simulation. Населённые чанки защищены от выгрузки.
+- Локальный Release: успешное прохождение целевых тестов (19 методов в трёх классах ChunkInterestPolicyTests, ChunkStreamingPolicyTests, ChunkStreamingServiceTests) и регрессий World, ECS, Physics, Runtime подтверждено разработчиком. Независимый повторный запуск не выполнялся; точное число регрессионных тестов не предоставлено.
+- Производительность: три HashSet, сортировка результатов и обход предыдущих областей для каждого источника; нагрузочные измерения не проводились. Оптимизация по результатам измерений — WORLD-08. Browser/Editor и масштабируемость MMO не подтверждены.
+- WORLD-02 снята как блокер начала разработки небольшой MMO. Реальное исключение сущностей из симуляции, cancellation/budgets, выгрузка населённых территорий и сетевой interest остаются в WORLD-03/04/06/07 соответственно.
 
 ### WORLD-03 — Simulation Activity
 
@@ -101,6 +109,8 @@ P0 — фундамент данного направления; P1 — базо
 
 Измерять residency, активные сущности, стоимость query/stream/persistence, memory и replication volume; воспроизводимые Release workloads, без произвольных абсолютных timeout. Отдельно оценить стоимость полного state hash и совместимость rollback. Критерий: baseline и измеримые ограничения; оптимизации подтверждены сравнением.
 
+Отдельно измерить WORLD-02 в Release: время и аллокации `ChunkStreamingPolicy.Evaluate()` при росте числа источников и радиусов, стоимость hysteresis при пересечениях областей, GC и стоимость `ChunkStreamingService.Update()` при росте числа зарегистрированных чанков. Оценить кеширование и инкрементальный пересчёт только по результатам измерений; сохранять публичные контракты без необоснованного усложнения.
+
 WORLD-08 владеет специализированными метриками и нагрузочными сценариями World. Использовать общие контракты [CORE-06](CORE.md#следующие-задачи) и межсистемную интеграцию [ROADMAP_SYSTEMS, этап 6](SYSTEMS.md#9-этап-6-debugging-и-diagnostics-для-систем); не создавать отдельную общую инфраструктуру диагностики. Replication volume измеряется совместно с Networking (владелец сетевых счётчиков — ROADMAP_NET, этап 10), без дублирования счётчиков. Сбор/агрегация и визуализация остаются ответственностью Tooling/Editor.
 
 ### WORLD-09 — 3D & Large Coordinate Spaces
@@ -113,7 +123,7 @@ WORLD-08 владеет специализированными метрикам�
 - Перед началом каждой задачи проверить актуальную master, активные ветки и общие контракты. Ветви независимы, merge последователен и требует отдельного разрешения. Не изменять другие feature-ветки.
 - Использовать существующий Engine.Tests без нового постоянного тестового проекта. Целевой Release build Engine.World/Engine.Worlds.csproj и World-тесты; при изменении lifecycle дополнить ECS, restore/serialization, Runtime и dedicated server проверками по затронутому поведению.
 - Указывать проверенный SHA, команды, результаты, ограничения окружения и статус только после проверки. Не объявлять Browser/Editor или MMO readiness по результату Linux unit tests.
-- WORLD-01 интегрирована; WORLD-02 и дальнейшие задачи не реализовывать до отдельного согласования.
+- WORLD-01 и WORLD-02 интегрированы; WORLD-03 и дальнейшие задачи не реализовывать до отдельного согласования.
 
 ## 6. Вне текущего baseline
 

@@ -18,6 +18,18 @@ NET-04: [PR #31](https://github.com/Kostosik/VibeEngine2/pull/31), провер�
 
 Для репликации используйте [manual initial sync](Networking-Replication.md#81-явный-допуск-к-репликации-net-04) с текущей BindingVersion и gate membership. Не передавайте команды непосредственно в World из сетевого callback.
 
+## Server Command Ingress (NET-05)
+
+`ServerCommandIngress(gameSession, membership, commandQueue, authorize, initialTick, options)` принимает локальные команды через SubmitLocal(ParticipantId, envelope), удалённые через SubmitRemote(ConnectionId, envelope). Accepted означает постановку в очередь, не исполнение. Sequence ненулевой, строго возрастающий в рамках binding; пропуски допустимы, отклонённый batch не продвигает sequence. Новый binding сбрасывает sequence. Tick принимается от NextTick до NextTick + MaxFutureTicks включительно.
+
+ServerCommandIngressOptions задаёт лимиты batch (32), будущих Tick (8), pending на участника/сессию (128/8192), команд на участника/сессию за Tick (32/1024). ProcessTick(tick) вызывается ровно один раз для очередного Tick перед Simulation.FixedUpdate; очередь Runtime.Commands должна быть обработана в том же fixed step. Отсутствие ввода не задерживает симуляцию.
+
+CommandAuthorizationPolicy получает доверенный CommandContext и ICommand непосредственно перед handler; Game проверяет тип, ownership, существование цели и игровые правила. Policy должна быть без побочных эффектов. Binding и StateRestoreVersion проверяются повторно; disconnect освобождает pending capacity, restore инвалидирует старые команды, но сохраняет sequence. Команды должны быть неизменяемыми после подачи.
+
+NetworkCommandReceiver подписывается на серверную NetworkSession, проверяет membership и rate limits перед декодированием, передаёт envelope в ingress. NetworkCommandRateLimits по умолчанию: 120 пакетов и 128 КиБ/с на соединение, 8192 пакета и 8 МиБ/с глобально; token bucket с секундным burst. Отказы индивидуального бюджета не расходуют глобальный бюджет. Receiver освобождается до ingress, затем membership/session согласно владению композиции. Все операции выполняются на одном application thread. См. [Networking](Networking.md) и [Core](Core.md).
+
 ## Ограничения
 
 Нет встроенных аккаунтов, authentication, persistence, matchmaking, command ingress, shared ownership или migration. Initial sync не подтверждает применение snapshot клиентом. Локальные тесты подтверждены разработчиком, независимое ревью — READY WITH LIMITATIONS; реальные платформенные E2E и измерения масштабирования остаются отдельными проверками.
+
+NET-05: интеграционный прототип, не готовый публичный ServerComposition. Нет client tick sync, fairness, полного E2E или production security proof. World restore не отличает ещё не полученные пакеты старого мира. Game отвечает за безопасную десериализацию разрешённых типов.

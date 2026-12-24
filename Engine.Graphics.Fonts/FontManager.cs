@@ -638,12 +638,27 @@ public sealed class FontManager :
             ConvertToRgba(
                 bitmap);
 
+        var textureDescription =
+            new TextureDescription(
+                width,
+                height,
+                TextureFormat.Rgba8)
+            {
+                Sampler = new TextureSamplerDescription(
+                    TextureFilter.Linear,
+                    TextureFilter.Linear,
+                    TextureWrapMode.ClampToEdge,
+                    TextureWrapMode.ClampToEdge),
+
+                ColorSpace = TextureColorSpace.Linear,
+
+                GenerateMipmaps = false
+            };
+
         var texture =
             _textures.Create(
                 new TextureData(
-                    width,
-                    height,
-                    TextureFormat.Rgba8,
+                    textureDescription,
                     rgba));
 
         textures.Add(

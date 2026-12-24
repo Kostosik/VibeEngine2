@@ -104,7 +104,8 @@ public sealed class WebGLGraphicsDevice : IGraphicsDevice
                 context,
                 textures,
                 buffers,
-                camera);
+                camera,
+                fonts);
 
             dispatcher = new WebGLRenderCommandDispatcher(
                 textureRenderer,

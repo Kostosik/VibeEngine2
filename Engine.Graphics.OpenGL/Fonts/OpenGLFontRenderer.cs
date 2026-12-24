@@ -345,13 +345,24 @@ internal sealed class OpenGLFontRenderer :
                 command.Color.B / 255.0f),
             command.Color.A / 255.0f);
 
-        ClipRegion? clipRegion = null;
+        ClipRegion? clipRegion = command.ClipRegion;
 
-        if (command.ClipRegion is not null)
+        if (clipRegion is not null)
         {
             clipRegion = UiPolygonClipper.Combine(
-                command.ClipRegion,
+                clipRegion,
                 command.ClipRect);
+        }
+        else if (command.ClipRect.HasValue)
+        {
+            clipRegion = ClipRegion.FromRectangle(
+                command.ClipRect.Value);
+        }
+
+        if (clipRegion is not null &&
+            clipRegion.IsEmpty)
+        {
+            return;
         }
 
         foreach (var glyph in _glyphs)
@@ -382,18 +393,6 @@ internal sealed class OpenGLFontRenderer :
                     bounds.Height,
                     glyph.UV,
                     clipRegion,
-                    command.RotationDegrees,
-                    command.Position);
-            }
-            else if (command.ClipRect.HasValue)
-            {
-                AddClippedQuad(
-                    bounds.X,
-                    bounds.Y,
-                    bounds.Width,
-                    bounds.Height,
-                    glyph.UV,
-                    command.ClipRect.Value,
                     command.RotationDegrees,
                     command.Position);
             }

@@ -7,49 +7,86 @@ public sealed class NetworkEntityMap
 {
     private readonly World _world;
 
-    private readonly Dictionary<
-        EntityId,
-        NetworkEntityId> _networkIds =
-        new();
+    private readonly Dictionary<EntityId, NetworkEntityId>
+        _networkIds = new();
 
-    private readonly Dictionary<
-        NetworkEntityId,
-        EntityId> _entities =
-        new();
+    private readonly Dictionary<NetworkEntityId, EntityId>
+        _entities = new();
 
-    public NetworkEntityMap(
-        World world)
+    private ulong _observedStateRestoreVersion;
+
+    public NetworkEntityMap(World world)
     {
-        ArgumentNullException.ThrowIfNull(
-            world);
+        ArgumentNullException.ThrowIfNull(world);
 
-        _world =
-            world;
+        _world = world;
+
+        _observedStateRestoreVersion =
+            world.StateRestoreVersion;
+    }
+
+    public int Count
+    {
+        get
+        {
+            SynchronizeWorldState();
+
+            return _networkIds.Count;
+        }
     }
 
     public IReadOnlyList<(
         EntityId Entity,
         NetworkEntityId NetworkId)> GetMappings()
     {
-        return _networkIds
-            .Select(
-                static pair =>
-                    (pair.Key, pair.Value))
-            .OrderBy(
-                static mapping =>
-                    mapping.Item2.Value)
-            .ToArray();
+        var mappings =
+            new List<(EntityId, NetworkEntityId)>(Count);
+
+        CopyMappingsTo(mappings, sorted: true);
+
+        return mappings.ToArray();
     }
 
-    public int Count =>
-        _networkIds.Count;
+    /// <summary>
+    /// Replaces the destination contents with current mappings.
+    /// The destination capacity is retained between calls.
+    /// </summary>
+    public void CopyMappingsTo(
+        List<(
+            EntityId Entity,
+            NetworkEntityId NetworkId)> destination,
+        bool sorted = false)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+
+        SynchronizeWorldState();
+
+        destination.Clear();
+
+        destination.EnsureCapacity(_networkIds.Count);
+
+        foreach (var pair in _networkIds)
+        {
+            destination.Add(
+                (pair.Key, pair.Value));
+        }
+
+        if (sorted)
+        {
+            destination.Sort(
+                static (left, right) =>
+                    left.NetworkId.Value.CompareTo(
+                        right.NetworkId.Value));
+        }
+    }
 
     public void Register(
         EntityId entity,
         NetworkEntityId networkId)
     {
-        if (!_world.Exists(
-                entity))
+        SynchronizeWorldState();
+
+        if (!_world.Exists(entity))
         {
             throw new InvalidOperationException(
                 $"Entity '{entity}' does not exist.");
@@ -66,14 +103,14 @@ public sealed class NetworkEntityMap
                 entity,
                 out var existingId))
         {
-            if (existingId ==
-                networkId)
+            if (existingId == networkId)
             {
                 return;
             }
 
             throw new InvalidOperationException(
-                $"Entity '{entity}' is already mapped to network ID '{existingId.Value}'.");
+                $"Entity '{entity}' is already mapped " +
+                $"to network ID '{existingId.Value}'.");
         }
 
         if (_entities.TryGetValue(
@@ -81,21 +118,20 @@ public sealed class NetworkEntityMap
                 out var existingEntity))
         {
             throw new InvalidOperationException(
-                $"Network entity ID '{networkId.Value}' is already mapped to entity '{existingEntity}'.");
+                $"Network entity ID '{networkId.Value}' " +
+                $"is already mapped to entity " +
+                $"'{existingEntity}'.");
         }
 
-        _networkIds.Add(
-            entity,
-            networkId);
+        _networkIds.Add(entity, networkId);
 
-        _entities.Add(
-            networkId,
-            entity);
+        _entities.Add(networkId, entity);
     }
 
-    public bool Unregister(
-        EntityId entity)
+    public bool Unregister(EntityId entity)
     {
+        SynchronizeWorldState();
+
         if (!_networkIds.Remove(
                 entity,
                 out var networkId))
@@ -103,8 +139,7 @@ public sealed class NetworkEntityMap
             return false;
         }
 
-        _entities.Remove(
-            networkId);
+        _entities.Remove(networkId);
 
         return true;
     }
@@ -113,6 +148,8 @@ public sealed class NetworkEntityMap
         EntityId entity,
         out NetworkEntityId networkId)
     {
+        SynchronizeWorldState();
+
         return _networkIds.TryGetValue(
             entity,
             out networkId);
@@ -122,8 +159,31 @@ public sealed class NetworkEntityMap
         NetworkEntityId networkId,
         out EntityId entity)
     {
+        SynchronizeWorldState();
+
         return _entities.TryGetValue(
             networkId,
             out entity);
+    }
+
+    public void Clear()
+    {
+        _networkIds.Clear();
+
+        _entities.Clear();
+
+        _observedStateRestoreVersion =
+            _world.StateRestoreVersion;
+    }
+
+    private void SynchronizeWorldState()
+    {
+        if (_observedStateRestoreVersion ==
+            _world.StateRestoreVersion)
+        {
+            return;
+        }
+
+        Clear();
     }
 }

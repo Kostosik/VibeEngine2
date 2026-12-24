@@ -1,6 +1,8 @@
 ﻿using Engine.Camera;
 using Engine.Core.Math;
 using Engine.Graphics.Commands;
+using Engine.Graphics.Fonts;
+using Engine.Graphics.Rendering;
 using Engine.Graphics.Resources;
 using Engine.Graphics.WebGL.Interop;
 using Engine.Graphics.WebGL.Resources;
@@ -19,7 +21,7 @@ internal sealed class WebGLTextureRenderer : IDisposable
     private const int VerticesPerQuad = 6;
     private const int FloatsPerVertex = 8;
     private const int VertexStrideBytes = FloatsPerVertex * sizeof(float);
-
+    private readonly IFontManager _fonts;
     private const int MaxVertexCount =
         MaxQuadsPerBatch * VerticesPerQuad;
 
@@ -34,9 +36,10 @@ internal sealed class WebGLTextureRenderer : IDisposable
 
     private readonly float[] _vertices =
         new float[MaxVertexCount * FloatsPerVertex];
-
+    private readonly UiPolygonClipWorkspace _clipWorkspace = new();
     private TextureHandle _batchTexture;
-
+    private readonly List<PositionedGlyph> _glyphs =
+    new(256);
     private int _vertexCount;
     private int _renderWidth;
     private int _renderHeight;
@@ -48,18 +51,19 @@ internal sealed class WebGLTextureRenderer : IDisposable
         WebGLGraphicsDeviceContext context,
         WebGLTextureManager textures,
         WebGLGraphicsBufferManager buffers,
-        Camera2D camera)
+        Camera2D camera,
+        IFontManager fonts)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(textures);
         ArgumentNullException.ThrowIfNull(buffers);
         ArgumentNullException.ThrowIfNull(camera);
-
+        ArgumentNullException.ThrowIfNull(fonts);
         _api = context.Api;
         _textures = textures;
         _buffers = buffers;
         _camera = camera;
-
+        _fonts = fonts;
         WebGLShaderProgram? shader = null;
         JSObject? vertexArray = null;
         var vertexBuffer = GraphicsBufferHandle.Invalid;
@@ -216,26 +220,48 @@ internal sealed class WebGLTextureRenderer : IDisposable
             0.0f);
     }
 
-    public void Draw(DrawUiTextureCommand command)
+    public void Draw(DrawUiTextCommand command)
     {
         ThrowIfDisposed();
         EnsureFrameActive();
 
-        if (command.ClipRect.HasValue ||
-            command.ClipRegion is not null)
+        TextGlyphLayout.Build(
+            _fonts,
+            command.Font,
+            command.Text,
+            command.FontSize,
+            command.Position,
+            _glyphs);
+
+        if (_glyphs.Count == 0)
         {
-            throw new NotSupportedException(
-                "WebGL texture renderer does not support UI clipping yet.");
+            return;
         }
 
-        AddScreenQuad(
-            command.Texture,
-            command.Position,
-            command.Size,
-            command.UV,
-            command.RotationDegrees,
-            command.EffectiveTint);
+        var clipRegion = ResolveClipRegion(
+            command.ClipRect,
+            command.ClipRegion);
+
+        if (clipRegion is not null &&
+            clipRegion.IsEmpty)
+        {
+            return;
+        }
+
+        foreach (var glyph in _glyphs)
+        {
+            AddUiQuad(
+                glyph.Texture,
+                glyph.Bounds,
+                glyph.UV,
+                command.Position,
+                command.RotationDegrees,
+                clipRegion,
+                command.Color);
+        }
     }
+
+
 
     public void DrawWorld(DrawWorldTextureCommand command)
     {
@@ -290,6 +316,113 @@ internal sealed class WebGLTextureRenderer : IDisposable
             quad,
             command.UV);
     }
+
+    private static ClipRegion? ResolveClipRegion(
+    Rectangle? clipRect,
+    ClipRegion? clipRegion)
+    {
+        if (clipRegion is not null)
+        {
+            return UiPolygonClipper.Combine(
+                clipRegion,
+                clipRect);
+        }
+
+        return clipRect.HasValue
+            ? ClipRegion.FromRectangle(clipRect.Value)
+            : null;
+    }
+
+    private void AddUiQuad(
+    TextureHandle texture,
+    Rectangle bounds,
+    Rectangle uv,
+    Vector2 rotationOrigin,
+    float rotationDegrees,
+    ClipRegion? clipRegion,
+    UiColor? tint = null)
+    {
+        if (bounds.Width <= 0.0f ||
+            bounds.Height <= 0.0f ||
+            !texture.IsValid ||
+            !_textures.Exists(texture))
+        {
+            return;
+        }
+
+        if (clipRegion is not null &&
+            clipRegion.IsEmpty)
+        {
+            return;
+        }
+
+        var right = bounds.X + bounds.Width;
+        var bottom = bounds.Y + bounds.Height;
+
+        var topLeft = UiPolygonClipper.RotatePoint(
+            new Vector2(bounds.X, bounds.Y),
+            rotationOrigin,
+            rotationDegrees);
+
+        var topRight = UiPolygonClipper.RotatePoint(
+            new Vector2(right, bounds.Y),
+            rotationOrigin,
+            rotationDegrees);
+
+        var bottomRight = UiPolygonClipper.RotatePoint(
+            new Vector2(right, bottom),
+            rotationOrigin,
+            rotationDegrees);
+
+        var bottomLeft = UiPolygonClipper.RotatePoint(
+            new Vector2(bounds.X, bottom),
+            rotationOrigin,
+            rotationDegrees);
+
+        if (clipRegion is null)
+        {
+            var quad = new CameraRenderTargetQuad2D(
+                topLeft,
+                topRight,
+                bottomRight,
+                bottomLeft);
+
+            AddQuad(texture, quad, uv, tint);
+
+            return;
+        }
+
+        Span<UiClipVertex> polygon =
+            stackalloc UiClipVertex[4];
+
+        polygon[0] = new UiClipVertex(
+            topLeft,
+            new Vector2(uv.X, uv.Y));
+
+        polygon[1] = new UiClipVertex(
+            topRight,
+            new Vector2(uv.X + uv.Width, uv.Y));
+
+        polygon[2] = new UiClipVertex(
+            bottomRight,
+            new Vector2(
+                uv.X + uv.Width,
+                uv.Y + uv.Height));
+
+        polygon[3] = new UiClipVertex(
+            bottomLeft,
+            new Vector2(uv.X, uv.Y + uv.Height));
+
+        var clipped = _clipWorkspace.ClipPolygon(
+            polygon,
+            clipRegion);
+
+        AddPolygon(
+            texture,
+            clipped,
+            tint);
+    }
+
 
     private void AddScreenQuad(
         TextureHandle texture,
@@ -367,6 +500,73 @@ internal sealed class WebGLTextureRenderer : IDisposable
             AddVertex(
                 vertex.Position,
                 vertex.UV,
+                tint);
+        }
+    }
+
+    private void AddTriangle(
+    TextureHandle texture,
+    UiClipVertex first,
+    UiClipVertex second,
+    UiClipVertex third,
+    UiColor? tint = null)
+    {
+        if (!texture.IsValid ||
+            !_textures.Exists(texture))
+        {
+            return;
+        }
+
+        if (_vertexCount + 3 > MaxVertexCount)
+        {
+            Flush();
+        }
+
+        if (_batchTexture.IsValid &&
+            _batchTexture != texture)
+        {
+            Flush();
+        }
+
+        _batchTexture = texture;
+
+        AddVertex(
+            first.Position,
+            first.UV,
+            tint);
+
+        AddVertex(
+            second.Position,
+            second.UV,
+            tint);
+
+        AddVertex(
+            third.Position,
+            third.UV,
+            tint);
+    }
+
+    private void AddPolygon(
+    TextureHandle texture,
+    IReadOnlyList<UiClipVertex> polygon,
+    UiColor? tint = null)
+    {
+        if (polygon.Count < 3)
+        {
+            return;
+        }
+
+        var first = polygon[0];
+
+        for (var i = 1;
+             i < polygon.Count - 1;
+             i++)
+        {
+            AddTriangle(
+                texture,
+                first,
+                polygon[i],
+                polygon[i + 1],
                 tint);
         }
     }

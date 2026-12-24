@@ -23,6 +23,7 @@
 | Engine.Worlds | [Worlds.md](Worlds.md), [Chunk-Lifecycle-Streaming-Persistence.md](Chunk-Lifecycle-Streaming-Persistence.md) | Spatial World, координаты и индекс сущностей, chunks, streaming, lifecycle и persistence |
 | Engine.Physics | [Physics.md](Physics.md) | Fixed-point 2D simulation, bodies, colliders, contacts, triggers, joints, queries, broad phase and current 3D limitations |
 | Engine.Networking | [Networking.md](Networking.md) | Transports including reliable-only WebSocket, sessions, connections, topologies, authority and typed messaging; ECS replication remains separate |
+| Engine.Networking.GameSessions | [Networking-GameSessions.md](Networking-GameSessions.md) | Game membership, entity ownership, admission and authorized resume |
 | Engine.Networking.Replication | [Networking-Replication.md](Networking-Replication.md) | Network identities, ECS entity mapping, replicated component serializers, snapshots, spawn/update/despawn messages and authority-to-client channel |
 | Engine.Localization | [Localization.md](Localization.md) | Locale and translation keys, tables, language/region fallback, formatted strings and integration boundaries |
 | Engine.Particles | [Particles.md](Particles.md) | Particle model, emitters, deterministic effect simulation, JSON definitions, ECS/Runtime integration and 2D rendering |

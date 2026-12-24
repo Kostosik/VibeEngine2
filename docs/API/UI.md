@@ -239,7 +239,7 @@ button.Height = 42.0f;
 
 Контейнер добавляет собственный ZIndex к LayerOffset для своих draw commands и дочернего поддерева. Непосредственные дети контейнера обходятся при отрисовке по возрастанию ZIndex; hit testing проверяет их в обратном порядке, а при равенстве — более поздний элемент первым. Повороты учитываются при отрисовке и при преобразовании координат pointer hit testing.
 
-`UiTheme` хранит DefaultFont, цвета панели и текста, а также базовые размеры, отступы и цвета кнопок. Если переданная тема не содержит валидный DefaultFont, UiSystem берёт `graphics.Fonts.DefaultFont`.
+`UiTheme` хранит DefaultFont, цвета панели и текста, а также базовые размеры, отступы и цвета кнопок. Если переданная тема не содержит валидный DefaultFont, UiSystem берёт `graphics.Fonts.DefaultFont`. Общий FontManager OpenGL/WebGL возвращает Invalid для DefaultFont, поэтому приложение должно явно создать шрифт и передать его в тему. Базовый текст и прямоугольники WebGL проверены в Browser Integration; автоматический lifecycle UiSystem остаётся отдельной задачей.
 
 UI не начинает graphics frame и не меняет render pipeline самостоятельно. `UiSystem.Render()` нужно вызывать между BeginFrame и EndFrame, которыми управляет Host или приложение.
 

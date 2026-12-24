@@ -12,7 +12,7 @@ public sealed class UiRenderContext
 {
     private readonly Stack<ClipRegion> _clipStack = new();
     private readonly IGraphicsDevice _graphics;
-
+    private readonly UiLayoutContext _layoutContext;
     public UiRenderContext(
         IGraphicsDevice graphics,
         UiTheme theme)
@@ -22,6 +22,9 @@ public sealed class UiRenderContext
 
         _graphics = graphics;
         Theme = theme;
+        _layoutContext = new UiLayoutContext(
+            graphics.Fonts,
+            theme);
     }
 
     public UiTheme Theme { get; }
@@ -62,30 +65,37 @@ public sealed class UiRenderContext
     }
 
     public void DrawText(
-        string text,
-        Vector2 position,
-        float fontSize,
-        UiColor color,
-        int layer = 0)
+    string text,
+    Vector2 position,
+    float fontSize,
+    UiColor color,
+    int layer = 0)
     {
+        var font = Theme.DefaultFont;
+
         if (string.IsNullOrEmpty(text) ||
-            fontSize <= 0.0f)
+            !float.IsFinite(fontSize) ||
+            fontSize <= 0.0f ||
+            !font.IsValid ||
+            !_graphics.Fonts.Exists(font))
         {
             return;
         }
 
-        var transformedPosition = TransformPoint(position);
+        var transformedPosition =
+            TransformPoint(position);
 
         _graphics.Submit(
             new DrawUiTextCommand(
                 text,
-                Theme.DefaultFont,
+                font,
                 transformedPosition,
                 fontSize,
                 color,
                 1001 + LayerOffset + layer,
                 CurrentClip,
-                CurrentRotationDegrees, CurrentClipRegion));
+                CurrentRotationDegrees,
+                CurrentClipRegion));
     }
 
     public void PushRotation(
@@ -254,30 +264,9 @@ public sealed class UiRenderContext
     string text,
     float fontSize)
     {
-        if (string.IsNullOrEmpty(text) ||
-            fontSize <= 0.0f ||
-            !Theme.DefaultFont.IsValid)
-        {
-            return Vector2.Zero;
-        }
-
-        var metrics =
-            _graphics.Fonts.MeasureText(
-                Theme.DefaultFont,
-                text);
-
-        if (metrics.LineHeight <= 0.0f)
-        {
-            return Vector2.Zero;
-        }
-
-        var scale =
-            fontSize /
-            metrics.LineHeight;
-
-        return new Vector2(
-            metrics.Width * scale,
-            metrics.Height * scale);
+        return _layoutContext.MeasureText(
+            text,
+            fontSize);
     }
 
     public void DrawTexture(

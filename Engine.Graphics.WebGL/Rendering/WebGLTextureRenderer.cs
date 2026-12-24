@@ -220,6 +220,35 @@ internal sealed class WebGLTextureRenderer : IDisposable
             0.0f);
     }
 
+    public void Draw(DrawUiTextureCommand command)
+    {
+        ThrowIfDisposed();
+        EnsureFrameActive();
+
+        var bounds = new Rectangle(
+            command.Position.X,
+            command.Position.Y,
+            command.Size.X,
+            command.Size.Y);
+
+        var rotationOrigin = new Vector2(
+            bounds.X + bounds.Width * 0.5f,
+            bounds.Y + bounds.Height * 0.5f);
+
+        var clipRegion = ResolveClipRegion(
+            command.ClipRect,
+            command.ClipRegion);
+
+        AddUiQuad(
+            command.Texture,
+            bounds,
+            command.UV,
+            rotationOrigin,
+            command.RotationDegrees,
+            clipRegion,
+            command.EffectiveTint);
+    }
+
     public void Draw(DrawUiTextCommand command)
     {
         ThrowIfDisposed();

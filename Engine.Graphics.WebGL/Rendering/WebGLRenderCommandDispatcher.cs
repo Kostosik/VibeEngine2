@@ -94,7 +94,10 @@ internal sealed class WebGLRenderCommandDispatcher : IDisposable
                 BeginTextureRenderer();
                 _textureRenderer.Draw(drawUiTexture);
                 return;
-
+            case DrawUiTextCommand drawUiText:
+                BeginTextureRenderer();
+                _textureRenderer.Draw(drawUiText);
+                return;
             case DrawRenderTargetCommand drawRenderTarget:
                 ExecuteRenderTarget(drawRenderTarget);
                 return;

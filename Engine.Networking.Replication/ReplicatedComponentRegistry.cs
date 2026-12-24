@@ -17,6 +17,8 @@ public sealed class ReplicatedComponentRegistry
 
     public IReadOnlyCollection<string> Ids =>
         _byId.Keys;
+    internal Dictionary<string, Entry>.ValueCollection Entries =>
+    _byId.Values;
 
     public void Register<T>(
         string id,
@@ -38,6 +40,14 @@ public sealed class ReplicatedComponentRegistry
 
         var type =
             typeof(T);
+
+        if (type == typeof(NetworkIdentity))
+        {
+            throw new InvalidOperationException(
+                "NetworkIdentity is managed by the " +
+                "replication lifecycle and cannot be " +
+                "registered as a replicated component.");
+        }
 
         if (_byType.ContainsKey(
                 type))
@@ -88,11 +98,52 @@ public sealed class ReplicatedComponentRegistry
         return entry;
     }
 
+    internal abstract class PreparedComponent
+    {
+        public abstract void Apply(
+            Engine.ECS.World world,
+            Engine.ECS.Entities.EntityId entity);
+    }
+
+    private sealed class PreparedComponent<T> :
+        PreparedComponent
+        where T : struct
+    {
+        private readonly T _value;
+
+        public PreparedComponent(T value)
+        {
+            _value = value;
+        }
+
+        public override void Apply(
+            Engine.ECS.World world,
+            Engine.ECS.Entities.EntityId entity)
+        {
+            if (world.Has<T>(entity))
+            {
+                world.Get<T>(entity) = _value;
+            }
+            else
+            {
+                world.Add(entity, _value);
+            }
+        }
+    }
+
     public abstract class Entry
     {
         public abstract string Id { get; }
 
         public abstract Type ComponentType { get; }
+
+        public abstract bool Has(
+    Engine.ECS.World world,
+    Engine.ECS.Entities.EntityId entity);
+
+        internal abstract PreparedComponent Prepare(
+            ReadOnlySpan<byte> payload,
+            SerializationContext context);
 
         public abstract byte[] Capture(
             Engine.ECS.World world,
@@ -130,6 +181,8 @@ public sealed class ReplicatedComponentRegistry
             _serializer =
                 serializer;
         }
+
+
 
         public override string Id { get; }
 
@@ -174,6 +227,7 @@ public sealed class ReplicatedComponentRegistry
                 _serializer,
                 context);
         }
+
 
         public override void Remove(
     Engine.ECS.World world,

@@ -58,6 +58,14 @@ public abstract class EngineGame : Application
     }
 
     /// <summary>
+    /// Called after the engine fixed-update systems
+    /// have successfully completed the simulation step.
+    /// </summary>
+    protected virtual void OnAfterFixedUpdate(SimulationTime time)
+    {
+    }
+
+    /// <summary>
     /// Called for rendering while the host's graphics frame is active.
     /// </summary>
     protected virtual void OnRender(double interpolationAlpha)
@@ -141,6 +149,8 @@ public abstract class EngineGame : Application
 
         Runtime.FixedUpdate(
             new FixedSystemContext(time));
+
+        OnAfterFixedUpdate(time);
     }
 
     public sealed override void Render(double interpolationAlpha)

@@ -218,6 +218,34 @@ public sealed class EngineGameLifecycleTests
         }
     }
 
+    [Fact]
+    public void FixedUpdate_InvokesHooksAroundSimulationStep()
+    {
+        using var runtime = CreateRuntime();
+        var game = new LifecycleProbeGame(runtime);
+
+        game.Initialize();
+
+        var firstTime = CreateSimulationTime(1);
+
+        game.FixedUpdate(firstTime);
+
+        Assert.Equal(0, game.BeforeFixedExecutionCount);
+        Assert.Equal(1, game.AfterFixedExecutionCount);
+        Assert.Equal(1, game.AfterFixedUpdateCount);
+        Assert.Equal(firstTime, game.LastCompletedSimulationTime);
+
+        var secondTime = CreateSimulationTime(2);
+
+        game.FixedUpdate(secondTime);
+
+        Assert.Equal(1, game.BeforeFixedExecutionCount);
+        Assert.Equal(2, game.AfterFixedExecutionCount);
+        Assert.Equal(2, game.AfterFixedUpdateCount);
+        Assert.Equal(secondTime, game.LastCompletedSimulationTime);
+
+        game.Shutdown();
+    }
 
     [Fact]
     public void NewRuntime_DoesNotInheritEntitiesOrUserSystemRegistrations()
@@ -332,6 +360,18 @@ public sealed class EngineGameLifecycleTests
 
         public int ShutdownCount { get; private set; }
 
+        public int BeforeFixedExecutionCount { get; private set; }
+
+        public int AfterFixedExecutionCount { get; private set; }
+
+        public int AfterFixedUpdateCount { get; private set; }
+
+        public SimulationTime LastCompletedSimulationTime
+        {
+            get;
+            private set;
+        }
+
         public LifecycleProbeGame(EngineRuntime runtime)
             : base(runtime)
         {
@@ -350,6 +390,25 @@ public sealed class EngineGameLifecycleTests
                     Runtime.EcsWorld,
                     Entity),
                 SystemPhase.FixedUpdate);
+        }
+
+        protected override void OnFixedUpdate(SimulationTime time)
+        {
+            BeforeFixedExecutionCount =
+                Runtime.EcsWorld
+                    .Get<ProbeComponent>(Entity)
+                    .ExecutionCount;
+        }
+
+        protected override void OnAfterFixedUpdate(SimulationTime time)
+        {
+            AfterFixedExecutionCount =
+                Runtime.EcsWorld
+                    .Get<ProbeComponent>(Entity)
+                    .ExecutionCount;
+
+            AfterFixedUpdateCount++;
+            LastCompletedSimulationTime = time;
         }
 
         protected override void OnShutdown()

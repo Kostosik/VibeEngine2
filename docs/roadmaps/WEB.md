@@ -1,11 +1,11 @@
 # ROADMAP WEB — браузерная платформа VibeEngine2
 
-**Дата актуализации:** 2026-12-21\
+**Дата актуализации:** 2026-12-24\
 **Ветка:** `master`  
-**Ревизия VibeEngine2:** `931803e9597b323fadfeaf057d1a132caa6c2315` (интеграция исследовательского этапа WEB-UI-02)\
+**Ревизия VibeEngine2:** `9772291005ec4390bffe8f4cf28133de09434a37` (реализация WEB-UI-02)\
 **Проверочный игровой проект:** [Kostosik/BomberMan](https://github.com/Kostosik/BomberMan), ревизия `97e2aba43e196ccc871d1e2423d205ef030ba7e1`.  
 **Связанные планы:** [ROADMAP](README.md), [ROADMAP NET](NET.md), [ROADMAP SYSTEMS](SYSTEMS.md), [ROADMAP AUDIO](AUDIO.md).  
-**Статус:** Browser Host, WebGL graphics backend, базовый keyboard/pointer input и Browser `ITextInput` для desktop-browser baseline реализованы; WEB-UI-01 и WEB-CONTENT-01 интегрированы в `master`; исследовательский этап WEB-UI-02 (растеризация TTF в WASM) также интегрирован, но реализация WebGL Font Manager отложена. Browser Asset Source/Catalog, явный preload и публикация ассетов проверены; автоматическая Content-композиция Browser Host остаётся отдельным этапом. BomberMan подтверждает запуск реальной 2D-игры в Browser Host и использование WebSocket. Универсальные Browser Content, Audio, UI workflow и сборка произвольного игрового проекта через BuildTools ещё не завершены.
+**Статус:** Browser Host, WebGL graphics backend, базовый keyboard/pointer input и Browser `ITextInput` для desktop-browser baseline реализованы; WEB-UI-01 и WEB-CONTENT-01 интегрированы в `master`; WEB-UI-02 завершён для базового сценария с ограничениями. Browser Asset Source/Catalog, явный preload и публикация ассетов проверены; автоматическая Content-композиция Browser Host остаётся отдельным этапом. BomberMan подтверждает запуск реальной 2D-игры в Browser Host и использование WebSocket. Универсальные Browser Content, Audio, UI workflow и сборка произвольного игрового проекта через BuildTools ещё не завершены.
 
 ---
 
@@ -60,7 +60,7 @@ WEB-UI-01 завершён для проверенного desktop-browser basel
 
 `Engine.UI` — общая retained-mode подсистема и использует `IGraphicsDevice`; в ней нет обязательной зависимости от Desktop Host. Однако стандартный Browser Host не создаёт и не обслуживает `UiSystem` в lifecycle игры.
 
-Текущий `UiSystem` создаёт `UiInputRouter` только при наличии одновременно `IPointerInput` и `ITextInput`. После WEB-UI-01 Browser Host предоставляет оба контракта через `EngineRuntimeServices`; Desktop Host передаёт существующий `window.TextInput`, прежние сигнатуры конструкторов Runtime сохранены. Интеграция lifecycle `UiSystem` и поддержка рендеринга текста через WebGL остаются отдельными задачами, поэтому полный интерактивный Engine.UI workflow ещё не завершён.
+Текущий `UiSystem` создаёт `UiInputRouter` только при наличии одновременно `IPointerInput` и `ITextInput`. После WEB-UI-01 Browser Host предоставляет оба контракта через `EngineRuntimeServices`; Desktop Host передаёт существующий `window.TextInput`, прежние сигнатуры конструкторов Runtime сохранены. Рендеринг текста через WebGL реализован; автоматическая интеграция lifecycle `UiSystem` остаётся отдельной задачей, поэтому полный интерактивный Engine.UI workflow ещё не завершён.
 
 В BomberMan lobby, кнопки Start/Stop, список игроков, connection diagnostics и HUD вынесены в HTML/CSS/JavaScript. Это рабочая браузерная оболочка конкретной игры, но не общий UI workflow VibeEngine2.
 
@@ -95,7 +95,7 @@ BomberMan имеет собственный WASM project, script публика�
 
 ## 4. Этапы реализации
 
-Обозначения: **[x] Проверено**, **[~] Частично реализовано/подтверждено**, **[ ] Не начато**, **[—] Отложено**. Статусы ниже отражают просмотренный код, ручные подтверждения и зафиксированные результаты проверки WEB-UI-01, WEB-CONTENT-01 и исследовательского этапа WEB-UI-02. Документационное обновление не требует повторной сборки.
+Обозначения: **[x] Проверено**, **[~] Частично реализовано/подтверждено**, **[ ] Не начато**, **[—] Отложено**. Статусы ниже отражают просмотренный код, ручные подтверждения и зафиксированные результаты проверки WEB-UI-01, WEB-CONTENT-01 и WEB-UI-02. Документационное обновление не требует повторной сборки.
 
 ## Этап 0. Browser WASM и базовый Host
 
@@ -129,7 +129,7 @@ BomberMan имеет собственный WASM project, script публика�
 - [x] Подключить keyboard и mouse pointer к общим `IInputBackend` / `IPointerInput`.
 - [~] Завершить обработку focus/blur, отпускания клавиш, координат указателя, resize и DPI на согласованных браузерах.
 - [x] **WEB-UI-01 — Browser Text Input:** добавить Browser `ITextInput`, DOM textarea/JS Interop, Unicode и специальные клавиши, focus/blur, очистку и повторное создание сессии; сохранить совместимость Desktop Input.
-- [~] **WEB-UI-02 — WebGL Font Manager:** подтверждена управляемая растеризация TTF в browser-wasm; GPU-атлас, менеджер шрифтов и вывод текста через общий UI не реализованы этим этапом. Дальнейшая разработка отложена.
+- [x] **WEB-UI-02 — WebGL Font Manager:** общий FontManager, GPU-атласы, текстовые команды и базовый Engine.UI rendering подтверждены в Browser Integration. READY WITH LIMITATIONS.
 - [ ] Расширить подтверждение IME, clipboard и системной клавиатуры за пределами проверенного desktop-browser baseline; проверить отсутствие одновременной обработки keyboard events игровыми bindings и UI text controls.
 - [ ] Интегрировать общий опциональный UI lifecycle из [ROADMAP_SYSTEMS, этап 1](SYSTEMS.md#4-этап-1-engineui--единый-runtime-workflow) в Browser Host; не реализовывать второй общий lifecycle и не делать Engine.UI обязательным для всех игр.
 - [ ] Проверить UI rendering через WebGL Graphics, widgets, clipping, fonts/text rendering, `UiAsset` loading, widget layout, pointer/key routing, focus, resize и UiActionRuntime; использовать общие контракты SYSTEMS.
@@ -148,17 +148,18 @@ BomberMan имеет собственный WASM project, script публика�
 - Headless Chromium (C# WASM end-to-end): **49/49 проверок**, включая Unicode, 11 специальных клавиш, `IsDown`/`IsPressed`, focus/blur, повторный Start/Stop и очистку DOM; ошибок страницы нет.
 - GitHub Actions не предоставил результатов CI; интеграция выполнена по успешным локальным проверкам. Нативное окно Windows и сетевой сервер в браузерном smoke-тесте не запускались. Полный `UiSystem` lifecycle, WebGL Font Manager и широкая матрица браузеров этим этапом не закрыты.
 
-### WEB-UI-02 — исследовательский этап (2026-12-21)
+### WEB-UI-02 — завершение (2026-12-24)
 
-**Статус:** частично реализовано; исследовательский этап интегрирован в `master` ([PR #27](https://github.com/Kostosik/VibeEngine2/pull/27)). Реализация WebGL Font Manager отложена; задача WEB-UI-02 в целом не закрыта.
+**Статус:** READY WITH LIMITATIONS; базовый сценарий завершён. Исследовательский этап — [PR #27](https://github.com/Kostosik/VibeEngine2/pull/27).
 
 - Исходная ревизия probe: `b1ef7f65da798d1537db142ba82166e4d90cba7c`. Проверенный кандидат: `c0f76ac03247b9634cdfdc305435fb598df86088` (master на момент проверки: `bcc0c3a9a772e9e2ce0dd0cab317bd8a2dadf4dc`).
 - Merge SHA: `931803e9597b323fadfeaf057d1a132caa6c2315`; дерево `1722c1159869e08cccbf0619fea6326372f70b1e` совпадает с протестированным кандидатом.
 - В `Game.Browser.Integration` добавлен отдельный `font-probe.html` с C# WASM probe и зависимостью `StbTrueTypeSharp 1.26.13`. WebGL и Desktop backend не изменены. Probe принимает TTF-файл от пользователя, проверяет наличие A и Ж, непустой bitmap и корректность метрик глифов; контекст WebGL не создаёт.
 - Debian 13, .NET SDK 8.0.428, `wasm-tools`: Release publish с `PublishTrimmed=false` успешен (0 ошибок, 6 предупреждений в существующих ECS/WebGL/Browser Host файлах). Обрезанная публикация не проверена: в доступном кэше нет Microsoft.NET.ILLink.Tasks. AOT и другие браузеры не проверялись.
 - Headless Chromium 159.0.8154.112: **4/4 запуска Font Probe** (дважды в корне и под `/game/`), Arial 18 px, Latin advance 10.75, Cyrillic advance 14.88. **4/4 запуска Content Smoke**, в том числе чтение байтов шрифта, preload, async load, cache, cancellation и dispose; использован явный тестовый каталог, без повторной проверки AssetPublisher. SHA-256 StbTrueTypeSharp.dll и Engine.Content.Browser.dll совпали с boot manifest.
-- Ограничения: отсутствует реализация `WebGLGraphicsDevice.Fonts` (по-прежнему бросает исключение), GPU-атлас, загрузка и освобождение GPU-глифов, управление шрифтами через штатный Graphics API, вывод текста и lifecycle UiSystem. Не проверялись glyph fallback, kerning, другие шрифты и диапазоны Unicode, производительность и нативный Desktop. Проверка не подтверждает полноценное использование общего UI в браузере.
-- При возобновлении работы создать новую feature-ветку от актуального master; учитывать WEB-CONTENT-01, переиспользовать общий механизм растеризации без связывания WebGL с OpenGL и выполнить целевую проверку вывода текста, lifecycle и Desktop-регрессий.
+- Реализация на `9772291005ec4390bffe8f4cf28133de09434a37`: Engine.Graphics.Fonts изолирует StbTrueTypeSharp; OpenGL/WebGL используют общий FontManager, метрики, kerning, fallback и TextGlyphLayout. WebGL поддерживает текст, прямоугольники, rotation и clipping. Интеграционное приложение явно создаёт UiSystem и загружает TTF через BrowserAssetSource, освобождаемый до запуска Host.
+- Разработчик подтвердил Release-сборку, целевые регрессии Graphics/UI/Content/Runtime, браузерный вывод латиницы и кириллицы, UI, ввод, resize и повторный Start/Stop, включая проверку после корректировки BrowserEntryPoint. Независимый повторный запуск не выполнялся; количество тестов и SHA каждого запуска не зафиксированы.
+- Ограничения: визуальный паритет OpenGL/WebGL отдельно не проверялся; AOT, trimming, другие браузеры, context loss и автоматическая композиция UiSystem остаются открытыми. Ранее наблюдавшийся сбой `_starting` не воспроизводится, первопричина не установлена. Оптимизация атласов — отдельное направление общего ROADMAP. WEB-UI-02 не является архитектурным блокером начала небольшой 2D MMO.
 
 **Критерий:** обычная игра может построить интерактивный UI на Engine.UI в Browser без обязательной HTML/CSS реализации каждого игрового элемента.
 
@@ -181,7 +182,7 @@ BomberMan имеет собственный WASM project, script публика�
 - BuildTools CLI (Release) — 0 ошибок и предупреждений; Browser Runtime Builder и `runtime verify-browser` прошли на предынтеграционном SHA. `Engine.Content.Browser.dll` присутствует в compile references, runtime assemblies и `_framework`; SHA-256 DLL в WASM boot manifest проверен до и после merge. Запуск Builder выполнен через Linux native apphost, дочерний publish — последовательно (`-m:1`).
 - Chrome Headless Shell 159.0.8154.112: **4/4** C# WASM smoke-запуска до merge и **4/4** на интеграционном коммите. В корне и подкаталоге проверены manifest, JSON, явный preload, typed cache/ref-count, release, отмена запроса и dispose с активной загрузкой, повторный запуск; байты TTF загружены. Ошибок страницы нет; intentional `ERR_ABORTED` соответствует cancellation.
 - Пакет: `asset-catalog.json` и `Assets/`; CLI `assets publish-browser <assetsDirectory> <wwwrootDirectory>`. Каталог immutable, без content hash ассетов; загрузка проверяет длину, обычное async-чтение не удерживает raw bytes.
-- Остаточные ограничения: ручная композиция, полное буферизованное чтение, нет streaming/hot reload, декодирования изображений, font manager, Audio и автоматического Browser Host lifecycle. Desktop Windows UI и широкая матрица браузеров не проверялись. GitHub Actions не предоставил результатов для проверенного head; интеграция основана на выполненных целевых проверках. [Content API](../API/Content.md).
+- Остаточные ограничения: ручная композиция, полное буферизованное чтение, нет streaming/hot reload, декодирования изображений, Audio и автоматического Browser Host lifecycle. Desktop Windows UI и широкая матрица браузеров не проверялись. GitHub Actions не предоставил результатов для проверенного head; интеграция основана на выполненных целевых проверках. [Content API](../API/Content.md).
 
 **Критерий:** игра загружает текстуры, шрифты и игровые данные через общий Content API; JS не передаёт игровые ресурсы в ручном Base64 формате.
 

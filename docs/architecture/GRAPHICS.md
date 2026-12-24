@@ -236,3 +236,8 @@ Texture Renderer объединяет несколько команд в пак�
 Существующие графические возможности необходимо сохранять и проверять при изменениях.
 
 **Этот документ описывает архитектуру графической системы VibeEngine2. Он не является заявлением о полной поддержке всех возможностей графического API.**
+
+
+## Общая подсистема шрифтов
+
+`Engine.Graphics.Fonts` — отдельный проект реализации FontManager, зависящий от Engine.Graphics и Engine.Core; StbTrueTypeSharp изолирован в нём. OpenGL и WebGL используют общий менеджер через ITextureManager, сохраняя собственный GPU rendering. IFontManager, TextGlyphLayout и PositionedGlyph находятся в Engine.Graphics. UI зависит от общих контрактов, а не от растеризатора. Менеджер владеет атласами и font info, но не самим ITextureManager; освобождается до texture manager. Ограничения и проверенный сценарий: [WEB-UI-02](../roadmaps/WEB.md).

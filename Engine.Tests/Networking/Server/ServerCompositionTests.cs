@@ -398,6 +398,35 @@ public sealed class ServerCompositionTests
             clientWorld.Get<WorldTransform2D>(
                 clientEntity).Position.X);
 
+        // A new game binding on the same connection must not inherit readiness.
+        var peer = Assert.Single(server.Protocol.Peers);
+        var membership = server.Membership!;
+        Assert.True(membership.TryGetParticipantByClient(peer.ClientId, out var previous));
+        var version = previous!.BindingVersion;
+        Assert.True(membership.RemoveParticipant(previous.Id));
+        var replacement = membership.AddRemoteParticipant(peer.ClientId);
+        Assert.NotEqual(version, replacement.BindingVersion);
+        var replication = server.Replication!;
+        var networkId = new NetworkEntityId(100);
+        Assert.False(replication.SendDespawn(peer.ConnectionId, networkId));
+
+        // Reenter the public send path during the internal initial snapshot.
+        var reads = 0;
+        var observed = false;
+        server.BeforeBindingVersionRead = connection =>
+        {
+            if (++reads == 2)
+            {
+                observed = true;
+                Assert.False(replication.SendDespawn(connection, networkId));
+            }
+        };
+        Assert.True(replication.TryInitialSync(peer.ConnectionId));
+        server.BeforeBindingVersionRead = null;
+        Assert.True(observed);
+        Assert.False(replication.TryInitialSync(peer.ConnectionId));
+        Assert.True(replication.SendDespawn(peer.ConnectionId, networkId));
+
         game.Shutdown();
     }
     [Fact]
@@ -697,6 +726,8 @@ public sealed class ServerCompositionTests
         private PeerMembershipAdapter? _membership;
         public GameSessionParticipant? LocalParticipant { get; private set; }
         public GameSession? Membership => _gameSession;
+        public ReplicationChannel? Replication => _replication;
+        public Action<ConnectionId>? BeforeBindingVersionRead { get; set; }
         public Func<NetworkPeer, bool>? AdmissionPolicy { get; set; }
 
         public NetworkPeerProtocol Protocol =>
@@ -837,8 +868,12 @@ public sealed class ServerCompositionTests
                     SerializationContext.Default,
                     manualInitialSync: true,
                     canReplicate: connection => _membership?.TryGetParticipant(connection, out _) == true,
-                    bindingVersion: connection => _membership?.TryGetParticipant(connection, out var participant) == true
-                        ? participant!.BindingVersion : 0);
+                    bindingVersion: connection =>
+                    {
+                        BeforeBindingVersionRead?.Invoke(connection);
+                        return _membership?.TryGetParticipant(connection, out var participant) == true
+                            ? participant!.BindingVersion : 0;
+                    });
 
                 _replicationWorld = world;
                 _entityMap = entityMap;

@@ -276,9 +276,9 @@ Hierarchy поддерживает создание, переименовани�
 
 2.4. **UI.** Общий опциональный lifecycle, UiAsset → загрузка → создание/обновление UI runtime → input/actions и интеграция EngineGame/Desktop Host принадлежат [ROADMAP_SYSTEMS, этап 1](SYSTEMS.md#4-этап-1-engineui--единый-runtime-workflow); Browser adaptation — [ROADMAP_WEB, этап 2](WEB.md#этап-2-browser-input-и-ui-integration). Общий ROADMAP сохраняет критерий сквозного 2D workflow и возможность настройки UI игровым кодом.
 
-2.5a. **Font Atlas & Memory Optimization (P2).** Общий FontManager после WEB-UI-02: упаковка диапазонов, устранение дублирования, семантика Padding, лимиты памяти, оценка R8 и сокращение копирований WebGL. Динамические глифы и shaping — по потребности. Сначала измерить память и batching; не блокирует начало MMO. См. [WEB](WEB.md).
-
 2.5. **2D Lighting и rendering.** Использовать результаты отдельного аудита графики и 2D Lighting. Не повторять уже пройденные проверки и не переписывать работающий RenderPipeline/RenderGraph без конкретного сценария. Новые задачи формулировать по реальным требованиям: ресурсы материалов, normal/emission workflow, корректное сохранение и интеграция с Editor.
+
+2.5.1. **Font Atlas & Memory Optimization (P2).** Общий FontManager после WEB-UI-02: упаковка диапазонов, устранение дублирования, семантика Padding, лимиты памяти, оценка R8 и сокращение копирований WebGL. Динамические глифы и shaping — по потребности. Сначала измерить память и batching; не блокирует начало MMO. См. [WEB](WEB.md).
 
 2.6. **Physics, Particles, Audio и Camera.** Развитие физического механизма принадлежит [ROADMAP_PHYSICS](PHYSICS.md). Развитие Audio принадлежит [ROADMAP_AUDIO](AUDIO.md). Общий ROADMAP владеет оставшимися задачами Particles и Camera и сквозной проверкой совместного использования всех четырёх систем в одной сцене: порядок обновления, ownership ресурсов, сериализация настроек, runtime поведение и диагностические инструменты. Не переписывать существующие системы без обоснованной потребности.
 

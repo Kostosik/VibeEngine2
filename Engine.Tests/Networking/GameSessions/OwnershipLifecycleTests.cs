@@ -19,7 +19,7 @@ public sealed class OwnershipLifecycleTests
 
         if (useSnapshot)
         {
-            using var snapshot = world.CreateSnapshot();
+            var snapshot = world.CreateSnapshot();
             world.RestoreSnapshot(snapshot);
         }
         else

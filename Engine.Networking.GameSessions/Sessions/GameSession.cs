@@ -22,6 +22,7 @@ public sealed class GameSession : IDisposable
     private readonly EntityOwnershipRegistry
     _ownership = new();
     private ulong _lastParticipantId;
+    private ulong _lastBindingVersion;
     private bool _disposed;
     private readonly World _world;
     private ulong _observedStateRestoreVersion;
@@ -126,7 +127,9 @@ public sealed class GameSession : IDisposable
             return false;
         }
 
+        var version = AllocateBindingVersion();
         _clientBindings.Add(clientId, participant);
+        participant.BindingVersion = version;
         participant.ClientId = clientId;
         participant.State = ParticipantState.Active;
         return true;
@@ -312,6 +315,7 @@ public sealed class GameSession : IDisposable
         {
             if (clientId.IsValid)
             {
+                participant.BindingVersion = AllocateBindingVersion();
                 _clientBindings.Add(clientId, participant);
             }
         }
@@ -322,6 +326,16 @@ public sealed class GameSession : IDisposable
         }
 
         return participant;
+    }
+
+    private ulong AllocateBindingVersion()
+    {
+        if (_lastBindingVersion == ulong.MaxValue)
+        {
+            throw new InvalidOperationException("Binding version space exhausted.");
+        }
+
+        return ++_lastBindingVersion;
     }
 
     private ParticipantId AllocateParticipantId()

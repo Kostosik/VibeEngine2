@@ -146,7 +146,7 @@ BomberMan имеет собственный WASM project, script публика�
 - Debian 13, .NET SDK 8.0.428, `wasm-tools`, Release: Desktop Host — сборка успешна, 0 ошибок и 0 предупреждений; Browser Integration — опубликованный WASM-пакет проверен, 73 ресурса соответствуют SHA-256 манифеста.
 - Целевые xUnit Input, Runtime (`EngineRuntimeTests`) и UI Input Router: **61/61**, 0 ошибок, 0 пропусков.
 - Headless Chromium (C# WASM end-to-end): **49/49 проверок**, включая Unicode, 11 специальных клавиш, `IsDown`/`IsPressed`, focus/blur, повторный Start/Stop и очистку DOM; ошибок страницы нет.
-- GitHub Actions не предоставил результатов CI; интеграция выполнена по успешным локальным проверкам. Нативное окно Windows и сетевой сервер в браузерном smoke-тесте не запускались. Полный `UiSystem` lifecycle, WebGL Font Manager и широкая матрица браузеров этим этапом не закрыты.
+- GitHub Actions не предоставил результатов CI; интеграция выполнена по успешным локальным проверкам. Нативное окно Windows и сетевой сервер в браузерном smoke-тесте не запускались. Полный `UiSystem` lifecycle, WebGL Font Manager и широкая матрица браузеров не входили в WEB-UI-01; Font Manager позднее завершён в WEB-UI-02.
 
 ### WEB-UI-02 — завершение (2026-12-24)
 

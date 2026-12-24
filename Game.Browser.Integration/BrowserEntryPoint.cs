@@ -40,15 +40,18 @@ public static partial class BrowserEntryPoint
 
         try
         {
-            using var client = new HttpClient();
+            ReadOnlyMemory<byte> fontData;
 
-            await using var source =
-                await BrowserAssetSource.OpenAsync(
-                    client,
-                    new Uri(applicationBaseUri));
+            using (var client = new HttpClient())
+            {
+                await using var source =
+                    await BrowserAssetSource.OpenAsync(
+                        client,
+                        new Uri(applicationBaseUri));
 
-            var fontData = await source.LoadAsync(
-                new AssetPath("Fonts/DejaVuSans.ttf"));
+                fontData = await source.LoadAsync(
+                    new AssetPath("Fonts/DejaVuSans.ttf"));
+            }
 
             _session = await BrowserGameHost.StartAsync(
                 runtime =>
@@ -56,16 +59,17 @@ public static partial class BrowserEntryPoint
                     var game = new BrowserIntegrationGame(
                         runtime,
                         fontData);
+
                     _game = game;
+
                     return game;
                 },
                 new BrowserGraphicsOptions
                 {
                     CanvasElementId = "game-canvas",
                     WebGLModuleUrl =
-    "/_content/Engine.Graphics.WebGL/webgl.js"
+                        "/_content/Engine.Graphics.WebGL/webgl.js"
                 });
-
         }
         catch
         {
@@ -77,7 +81,6 @@ public static partial class BrowserEntryPoint
         finally
         {
             _starting = false;
-
         }
     }
 
@@ -97,20 +100,11 @@ public static partial class BrowserEntryPoint
     [JSExport]
     public static void Stop()
     {
-
         var session = _session;
 
         _session = null;
         _game = null;
 
-
-        try
-        {
-            session?.Shutdown();
-        }
-        finally
-        {
-
-        }
+        session?.Shutdown();
     }
 }

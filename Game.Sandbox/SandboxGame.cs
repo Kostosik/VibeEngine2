@@ -26,7 +26,6 @@ internal sealed class SandboxGame : EngineGame, IDisposable
     private AISystem? _aiSystem;
     private readonly DesktopGameHostContext _context;
     private readonly SandboxInputActions _sandboxActions;
-    private readonly SandboxNetworkRoleOptions? _networkRoleOptions;
     private TextureResourceManager? _resources;
     private SandboxState? _sandbox;
     private SandboxScriptProbe? _scriptProbe;
@@ -39,8 +38,7 @@ internal sealed class SandboxGame : EngineGame, IDisposable
     private sealed record ToggleUiShowcaseRequestedEvent : IEvent;
     public SandboxGame(
         DesktopGameHostContext context,
-        SandboxInputActions sandboxActions,
-        SandboxNetworkRoleOptions? networkRoleOptions = null)
+        SandboxInputActions sandboxActions)
         : base(
             (context ?? throw new ArgumentNullException(nameof(context)))
             .Runtime)
@@ -49,7 +47,6 @@ internal sealed class SandboxGame : EngineGame, IDisposable
 
         _context = context;
         _sandboxActions = sandboxActions;
-        _networkRoleOptions = networkRoleOptions;
     }
 
     protected override void OnInitialize()
@@ -191,12 +188,11 @@ internal sealed class SandboxGame : EngineGame, IDisposable
                 _aiSystem ?? throw new InvalidOperationException(
                     "AI system has not been configured."),
                 ui,
-                            tileAtlas,
+                tileAtlas,
                 _sandboxActions,
                 saveLoad,
                 console,
-                () => _scriptProbe,
-                _networkRoleOptions);
+                () => _scriptProbe);
             ui.Root.AddChild(
                 _mainMenuInstance.Root);
         }

@@ -24,8 +24,6 @@
     <ProjectReference Include="..\Engine.Input\Engine.Input.csproj" />
     <ProjectReference Include="..\Engine.Localization\Engine.Localization.csproj" />
     <ProjectReference Include="..\Engine.Navigation\Engine.Navigation.csproj" />
-    <ProjectReference Include="..\Engine.Networking.Replication\Engine.Networking.Replication.csproj" />
-    <ProjectReference Include="..\Engine.Networking\Engine.Networking.csproj" />
     <ProjectReference Include="..\Engine.Particles\Engine.Particles.csproj" />
     <ProjectReference Include="..\Engine.Physics\Engine.Physics.csproj" />
     <ProjectReference Include="..\Engine.Runtime\Engine.Runtime.csproj" />

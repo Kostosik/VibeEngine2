@@ -39,14 +39,9 @@ public sealed class SandboxState
     private readonly IGraphicsDevice _graphics;
     private readonly UiSystem _ui;
     private readonly DebugConsoleOverlay? _console;
-    private readonly SandboxMultiplayerProbe? _multiplayerProbe;
-    private readonly SandboxMultiplayerReplicationProbe?
-    _multiplayerReplicationProbe;
-    private readonly SandboxPlayerReplicationProbe _playerReplicationProbe;
+
     private readonly UiShowcaseWindow _uiShowcase;
     private readonly SandboxHud _hud;
-
-    private readonly SandboxNetworkProbe _networkProbe;
 
     private TopDownScenario? _topDown;
     private readonly AIPerceptionScenario _aiPerceptionScenario;
@@ -60,9 +55,7 @@ public sealed class SandboxState
 
     private readonly GameSaveLoadService _saveLoad;
     private readonly string _savePath;
-    private readonly SandboxMultiplayerPlayerProbe?
-    _multiplayerPlayerProbe;
-    private readonly SandboxReplicationProbe _networkReplicationProbe;
+
 
     private readonly SandboxInputActions _actions;
 
@@ -76,8 +69,7 @@ public sealed class SandboxState
         SandboxInputActions actions,
         GameSaveLoadService saveLoad,
         DebugConsoleOverlay? console = null,
-        Func<SandboxScriptProbe?>? scriptProbeProvider = null,
-        SandboxNetworkRoleOptions? networkRoleOptions = null)
+        Func<SandboxScriptProbe?>? scriptProbeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(runtime);
         ArgumentNullException.ThrowIfNull(ui);
@@ -181,95 +173,6 @@ public sealed class SandboxState
 
         _physics = null;
 
-        _networkProbe = new SandboxNetworkProbe();
-
-        _networkProbe.StatusChanged += _hud.SetNetworkStatus;
-
-        _hud.SetNetworkStatus(_networkProbe.Status);
-
-        _networkReplicationProbe = new SandboxReplicationProbe();
-
-        _networkReplicationProbe.StatusChanged += _hud.SetNetworkReplicationStatus;
-
-        _hud.SetNetworkReplicationStatus(_networkReplicationProbe.Status);
-
-        _playerReplicationProbe = new SandboxPlayerReplicationProbe();
-
-        _playerReplicationProbe.StatusChanged += _hud.SetPlayerReplicationStatus;
-
-        _hud.SetPlayerReplicationStatus(_playerReplicationProbe.Status);
-
-        _multiplayerProbe = networkRoleOptions is null
-            ? null
-            : new SandboxMultiplayerProbe(networkRoleOptions);
-
-        if (_multiplayerProbe is null)
-        {
-            _hud.SetMultiplayerStatus("MULTIPLAYER ROLE: OFF");
-        }
-        else
-        {
-            _multiplayerProbe.StatusChanged +=
-                _hud.SetMultiplayerStatus;
-
-            _multiplayerProbe.Start();
-        }
-
-        if (networkRoleOptions is null)
-        {
-            _multiplayerReplicationProbe = null;
-
-            _hud.SetMultiplayerReplicationStatus(
-                "MULTIPLAYER REPLICATION: OFF");
-        }
-        else
-        {
-            if (networkRoleOptions.Port > 65515 ||
-                networkRoleOptions.LocalPort > 65515)
-            {
-                throw new ArgumentOutOfRangeException(
-                    nameof(networkRoleOptions),
-                    "Replication ports exceed the valid UDP port range.");
-            }
-
-            var replicationOptions = networkRoleOptions with
-            {
-                Port = networkRoleOptions.Port + 10,
-                LocalPort = networkRoleOptions.LocalPort + 10
-            };
-
-            _multiplayerReplicationProbe =
-                new SandboxMultiplayerReplicationProbe(replicationOptions);
-
-            _multiplayerReplicationProbe.StatusChanged +=
-                _hud.SetMultiplayerReplicationStatus;
-
-            _multiplayerPlayerProbe = networkRoleOptions is null
-                ? null
-                : new SandboxMultiplayerPlayerProbe(networkRoleOptions);
-
-            if (_multiplayerPlayerProbe is not null)
-            {
-                _multiplayerPlayerProbe.StatusChanged +=
-                    _hud.SetMultiplayerPlayerStatus;
-
-                _multiplayerPlayerProbe.Start(
-                    _runtime.EcsWorld,
-                    () => _topDown?.Player ?? default);
-            }
-            else
-            {
-                _hud.SetMultiplayerPlayerStatus(
-                    "PLAYER STREAM: OFF");
-            }
-
-            _hud.SetMultiplayerReplicationStatus(
-                _multiplayerReplicationProbe.Status);
-
-            _multiplayerReplicationProbe.Start(
-                _runtime.EcsWorld);
-        }
-
         _runtime.PhysicsDebugVisualizer!.Enabled = true;
 
         _lightingPreview = new SandboxLightingPreview(
@@ -285,26 +188,6 @@ public sealed class SandboxState
             _runtime.Profiler?.BeginScope(
                 "Sandbox.Update");
 
-        using (_runtime.Profiler?.BeginScope(
-                   "Sandbox.NetworkProbe.Update"))
-        {
-            _networkProbe.Update();
-            _multiplayerProbe?.Update();
-            _multiplayerReplicationProbe?.Update();
-            _multiplayerPlayerProbe?.Update();
-        }
-
-        using (_runtime.Profiler?.BeginScope(
-                   "Sandbox.ReplicationProbe.Update"))
-        {
-            _networkReplicationProbe.Update();
-        }
-
-        using (_runtime.Profiler?.BeginScope(
-                   "Sandbox.PlayerReplicationProbe.Update"))
-        {
-            _playerReplicationProbe.Update();
-        }
 
         _console?.Update();
 
@@ -347,26 +230,7 @@ public sealed class SandboxState
                 nextLocale);
         }
 
-        if (_input.IsPressed(
-        _actions.PlayerReplicationTest))
-        {
-            if (_mode == SandboxMode.TopDown &&
-                _topDown is not null)
-            {
-                _playerReplicationProbe.RunTest(
-                    _runtime.EcsWorld,
-                    _topDown.Player);
-            }
-            else
-            {
-                _playerReplicationProbe.ShowUnavailable();
-            }
-        }
-        if (_input.IsPressed(
-        _actions.NetworkTest))
-        {
-            _networkProbe.RunTest();
-        }
+        
 
         if (_input.IsPressed(
                 _actions.PlayAudio))
@@ -382,11 +246,6 @@ public sealed class SandboxState
             return;
         }
 
-        if (_input.IsPressed(
-        _actions.NetworkReplicationTest))
-        {
-            _networkReplicationProbe.RunTest();
-        }
 
         if (_input.IsPressed(
                 _actions.Reset))
@@ -506,11 +365,6 @@ public sealed class SandboxState
 
     private void LoadGame()
     {
-        if (_playerReplicationProbe.IsRunning)
-        {
-            _playerReplicationProbe.Cancel();
-        }
-
         if (_mode !=
             SandboxMode.TopDown)
         {
@@ -557,11 +411,6 @@ public sealed class SandboxState
             _topDown?.Render(
     interpolationAlpha);
 
-            if (_mode == SandboxMode.TopDown &&
-    _multiplayerPlayerProbe?.RemotePosition is { } remotePosition)
-            {
-                _topDown?.RenderRemotePlayer(remotePosition);
-            }
         }
         else
         {
@@ -617,10 +466,6 @@ public sealed class SandboxState
 
     private void DisposeCurrentScenario()
     {
-        if (_playerReplicationProbe.IsRunning)
-        {
-            _playerReplicationProbe.Cancel();
-        }
 
         if (_mode ==
             SandboxMode.TopDown)
@@ -714,11 +559,6 @@ public sealed class SandboxState
 
     private void ResetCurrentScenario()
     {
-        if (_playerReplicationProbe.IsRunning)
-        {
-            _playerReplicationProbe.Cancel();
-        }
-
         if (_mode ==
             SandboxMode.TopDown)
         {
@@ -920,56 +760,6 @@ public sealed class SandboxState
         TryCleanup(
             failures,
             _aiPerceptionScenario.Dispose);
-
-        var multiplayerProbe = _multiplayerProbe;
-        if (multiplayerProbe is not null)
-        {
-            TryCleanup(failures, () =>
-                multiplayerProbe.StatusChanged -=
-                    _hud.SetMultiplayerStatus);
-
-            TryCleanup(failures, multiplayerProbe.Dispose);
-        }
-
-        var multiplayerPlayerProbe = _multiplayerPlayerProbe;
-        if (multiplayerPlayerProbe is not null)
-        {
-            TryCleanup(failures, () =>
-                multiplayerPlayerProbe.StatusChanged -=
-                    _hud.SetMultiplayerPlayerStatus);
-
-            TryCleanup(failures, multiplayerPlayerProbe.Dispose);
-        }
-
-        var multiplayerReplicationProbe =
-            _multiplayerReplicationProbe;
-
-        if (multiplayerReplicationProbe is not null)
-        {
-            TryCleanup(failures, () =>
-                multiplayerReplicationProbe.StatusChanged -=
-                    _hud.SetMultiplayerReplicationStatus);
-
-            TryCleanup(failures, multiplayerReplicationProbe.Dispose);
-        }
-
-        TryCleanup(failures, () =>
-            _playerReplicationProbe.StatusChanged -=
-                _hud.SetPlayerReplicationStatus);
-
-        TryCleanup(failures, _playerReplicationProbe.Dispose);
-
-        TryCleanup(failures, () =>
-            _networkReplicationProbe.StatusChanged -=
-                _hud.SetNetworkReplicationStatus);
-
-        TryCleanup(failures, _networkReplicationProbe.Dispose);
-
-        TryCleanup(failures, () =>
-            _networkProbe.StatusChanged -=
-                _hud.SetNetworkStatus);
-
-        TryCleanup(failures, _networkProbe.Dispose);
 
         TryCleanup(failures, _uiShowcase.Close);
 

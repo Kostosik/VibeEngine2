@@ -238,7 +238,8 @@ public sealed class ServerCompositionTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Replication_PublishesCompletedSimulationState(bool approve)
+    public void Replication_PublishesCompletedSimulationState(
+    bool approve)
     {
         var serverEndpoint = new NetworkEndpoint(
             "server-replication",
@@ -251,10 +252,6 @@ public sealed class ServerCompositionTests
         var serverNode = new NetworkNode(
             new NetworkNodeId(1),
             serverEndpoint);
-
-        var clientNode = new NetworkNode(
-            new NetworkNodeId(2),
-            clientEndpoint);
 
         var commandRegistry =
             new ReplayCommandRegistry();
@@ -297,18 +294,24 @@ public sealed class ServerCompositionTests
             new ReplicationStateService(registry);
 
         using var clientReplication =
-            new ReplicationChannel(
-                client,
+            new ClientReplicationService(
                 clientWorld,
                 clientMap,
-                clientStateService,
                 new ReplicationEntityService(
                     clientStateService),
-                new FixedNetworkAuthority(
-                    clientNode.Id,
-                    serverNode.Id),
-                serverNode,
                 SerializationContext.Default);
+
+        using var clientChannel =
+            new ClientReplicationChannel(
+                client,
+                clientReplication);
+
+        client.ApplicationConnectionReady += connection =>
+        {
+            Assert.True(
+                clientChannel.TryBindAuthority(
+                    connection.Id));
+        };
 
         var game = new ServerProbeGame(
             runtime,
@@ -320,26 +323,60 @@ public sealed class ServerCompositionTests
             registry);
 
         server.AdmissionPolicy = _ => approve;
+
         game.Initialize();
 
         client.Start(clientEndpoint);
         client.Connect(serverEndpoint);
 
-        for (var i = 0; i < 10; i++)
+        void Pump(int iterations = 1)
         {
-            client.Update();
-            game.Update(default);
+            for (var i = 0; i < iterations; i++)
+            {
+                client.Update();
+                clientChannel.Update();
+
+                game.Update(default);
+            }
         }
 
-        client.Update();
+        Pump(10);
 
         if (!approve)
         {
-            Assert.False(clientMap.TryGetEntity(new NetworkEntityId(100), out _));
-            Assert.Equal(0, server.Membership!.BoundClientCount);
+            Assert.False(
+                clientMap.TryGetEntity(
+                    new NetworkEntityId(100),
+                    out _));
+
+            Assert.Equal(
+                0,
+                server.Membership!.BoundClientCount);
+
+            Assert.Equal(
+                0,
+                server.Replication!.PeerCount);
+
+            Assert.False(clientReplication.IsReady);
+
             game.Shutdown();
+
             return;
         }
+
+        Assert.True(clientReplication.IsReady);
+
+        var peer = Assert.Single(
+            server.Protocol.Peers);
+
+        Assert.True(
+            server.Replication!.TryGetPeerState(
+                peer.ConnectionId,
+                out var peerState));
+
+        Assert.Equal(
+            ServerReplicationPeerState.Ready,
+            peerState);
 
         Assert.True(
             clientMap.TryGetEntity(
@@ -354,11 +391,9 @@ public sealed class ServerCompositionTests
         game.SubmitLocalCommand(
             new AddValueCommand(10));
 
-        game.Update(default);
-        client.Update();
+        Pump();
 
-        // Update не выполняет команду и не публикует
-        // новое состояние.
+        // Variable Update does not execute commands.
         Assert.Equal(0, game.Value);
 
         game.FixedUpdate(
@@ -366,11 +401,11 @@ public sealed class ServerCompositionTests
                 Fixed32.FromRatio(1, 20),
                 new Tick(1)));
 
-        client.Update();
+        Pump();
 
         Assert.Equal(10, game.CompletedValue);
 
-        // Первый тик не является тиком репликации.
+        // Tick 1 is not a publication tick.
         Assert.Equal(
             FixedVector2.Zero,
             clientWorld.Get<WorldTransform2D>(
@@ -384,9 +419,28 @@ public sealed class ServerCompositionTests
                 Fixed32.FromRatio(1, 20),
                 new Tick(2)));
 
+        Assert.Equal(30, game.CompletedValue);
+
+        // Capturing a frame does not send it.
+        Assert.Equal(
+            FixedVector2.Zero,
+            clientWorld.Get<WorldTransform2D>(
+                clientEntity).Position);
+
+        game.Update(default);
+
         client.Update();
 
-        Assert.Equal(30, game.CompletedValue);
+        // Receiving packets does not mutate the World.
+        Assert.True(
+            clientReplication.PendingPackets > 0);
+
+        Assert.Equal(
+            FixedVector2.Zero,
+            clientWorld.Get<WorldTransform2D>(
+                clientEntity).Position);
+
+        clientChannel.Update();
 
         Assert.Equal(
             runtime.EcsWorld.Get<WorldTransform2D>(
@@ -399,34 +453,52 @@ public sealed class ServerCompositionTests
             clientWorld.Get<WorldTransform2D>(
                 clientEntity).Position.X);
 
-        // A new game binding on the same connection must not inherit readiness.
-        var peer = Assert.Single(server.Protocol.Peers);
-        var membership = server.Membership!;
-        Assert.True(membership.TryGetParticipantByClient(peer.ClientId, out var previous));
-        var version = previous!.BindingVersion;
-        Assert.True(membership.RemoveParticipant(previous.Id));
-        var replacement = membership.AddRemoteParticipant(peer.ClientId);
-        Assert.NotEqual(version, replacement.BindingVersion);
-        var replication = server.Replication!;
-        var networkId = new NetworkEntityId(100);
-        Assert.False(replication.SendDespawn(peer.ConnectionId, networkId));
+        Assert.Equal(
+            new Tick(2),
+            clientReplication.LastServerTick);
 
-        // Reenter the public send path during the internal initial snapshot.
-        var reads = 0;
-        var observed = false;
-        server.BeforeBindingVersionRead = connection =>
-        {
-            if (++reads == 2)
-            {
-                observed = true;
-                Assert.False(replication.SendDespawn(connection, networkId));
-            }
-        };
-        Assert.True(replication.TryInitialSync(peer.ConnectionId));
-        server.BeforeBindingVersionRead = null;
-        Assert.True(observed);
-        Assert.False(replication.TryInitialSync(peer.ConnectionId));
-        Assert.True(replication.SendDespawn(peer.ConnectionId, networkId));
+        // A replacement binding must not inherit
+        // the previous replication stream.
+        var membership = server.Membership!;
+
+        Assert.True(
+            membership.TryGetParticipantByClient(
+                peer.ClientId,
+                out var previous));
+
+        var previousVersion =
+            previous!.BindingVersion;
+
+        Assert.True(
+            membership.RemoveParticipant(
+                previous.Id));
+
+        var replacement =
+            membership.AddRemoteParticipant(
+                peer.ClientId);
+
+        Assert.NotEqual(
+            previousVersion,
+            replacement.BindingVersion);
+
+        Pump(10);
+
+        Assert.Equal(
+            0,
+            server.Replication.PeerCount);
+
+        Assert.Equal(
+            ClientReplicationState.Disconnected,
+            clientReplication.State);
+
+        Assert.False(
+            clientChannel.AuthorityConnection.IsValid);
+
+        Assert.Equal(
+            0,
+            clientReplication.ReplicaCount);
+
+        Assert.Equal(0, clientMap.Count);
 
         game.Shutdown();
     }
@@ -812,7 +884,7 @@ public sealed class ServerCompositionTests
                 time.Tick.Value % 2 == 0)
             {
                 _server.PublishCompletedState(
-                    ReplicatedEntity);
+                    time.Tick);
             }
 
             _stepCompleted?.Invoke(this);
@@ -867,17 +939,21 @@ public sealed class ServerCompositionTests
         private PeerMembershipAdapter? _membership;
         public GameSessionParticipant? LocalParticipant { get; private set; }
         public GameSession? Membership => _gameSession;
-        public ReplicationChannel? Replication => _replication;
-        public Action<ConnectionId>? BeforeBindingVersionRead { get; set; }
+        public ServerReplicationService? Replication =>
+            _replication;
         public Func<NetworkPeer, bool>? AdmissionPolicy { get; set; }
 
         public NetworkPeerProtocol Protocol =>
             _session.Protocol!;
-        private World? _replicationWorld;
-        private NetworkEntityMap? _entityMap;
+
+        private ServerReplicationService? _replication;
+        private ServerReplicationChannel? _replicationChannel;
+
+        private readonly List<ConnectionId>
+            _replicationCandidates = new();
         private NetworkIdentityMapSynchronizer? _identitySynchronizer;
-        private ReplicationStateService? _stateService;
-        private ReplicationChannel? _replication;
+
+
         public ServerComposition(
     INetworkTransport transport,
     NetworkProtocolOptions protocolOptions,
@@ -995,6 +1071,56 @@ public sealed class ServerCompositionTests
             }
         }
 
+        private void RegisterReplicationPeers()
+        {
+            if (_replication is null ||
+                _replicationChannel is null ||
+                !_replication.IsWorldStateCurrent)
+            {
+                return;
+            }
+
+            _replicationCandidates.Clear();
+
+            try
+            {
+                foreach (var peer in Protocol.Peers)
+                {
+                    if (peer.State != NetworkPeerState.Admitted)
+                    {
+                        continue;
+                    }
+
+                    if (ResolveBindingVersion(
+                            peer.ConnectionId) == 0)
+                    {
+                        continue;
+                    }
+
+                    if (_replication.TryGetPeerState(
+                            peer.ConnectionId,
+                            out _))
+                    {
+                        continue;
+                    }
+
+                    _replicationCandidates.Add(
+                        peer.ConnectionId);
+                }
+
+                foreach (var connectionId in
+                         _replicationCandidates)
+                {
+                    _replicationChannel.TryRegisterPeer(
+                        connectionId);
+                }
+            }
+            finally
+            {
+                _replicationCandidates.Clear();
+            }
+        }
+
         public CommandSubmissionResult SubmitLocalCommand(
     ICommand command)
         {
@@ -1043,25 +1169,19 @@ public sealed class ServerCompositionTests
             ArgumentNullException.ThrowIfNull(world);
             ArgumentNullException.ThrowIfNull(registry);
 
-            if (_session.IsStarted)
+            if (_session.IsStarted ||
+                _replication is not null ||
+                _membership is null)
             {
                 throw new InvalidOperationException(
-                    "Replication must be configured before session start.");
-            }
-
-            if (_replication is not null)
-            {
-                throw new InvalidOperationException(
-                    "Replication is already configured.");
+                    "Replication must be configured once " +
+                    "after membership and before session start.");
             }
 
             var entityMap = new NetworkEntityMap(world);
 
             var stateService =
                 new ReplicationStateService(registry);
-
-            var entityService =
-                new ReplicationEntityService(stateService);
 
             var authority = new FixedNetworkAuthority(
                 serverNode.Id,
@@ -1073,50 +1193,63 @@ public sealed class ServerCompositionTests
                     entityMap,
                     authority);
 
-            ReplicationChannel? replication = null;
+            ServerReplicationService? replication = null;
+            ServerReplicationChannel? channel = null;
 
             try
             {
                 synchronizer.Reconcile();
 
-                replication = new ReplicationChannel(
-                    _session,
+                replication = new ServerReplicationService(
                     world,
                     entityMap,
                     stateService,
-                    entityService,
-                    authority,
-                    serverNode,
-                    SerializationContext.Default,
-                    manualInitialSync: true,
-                    canReplicate: connection => _membership?.TryGetParticipant(connection, out _) == true,
-                    bindingVersion: connection =>
-                    {
-                        BeforeBindingVersionRead?.Invoke(connection);
-                        return _membership?.TryGetParticipant(connection, out var participant) == true
-                            ? participant!.BindingVersion : 0;
-                    });
+                    SerializationContext.Default);
 
-                _replicationWorld = world;
-                _entityMap = entityMap;
-                _stateService = stateService;
+                channel = new ServerReplicationChannel(
+                    _session,
+                    replication,
+                    ResolveBindingVersion);
+
+                // Initial completed state before simulation starts.
+                replication.CaptureCompletedState(default);
+
                 _identitySynchronizer = synchronizer;
                 _replication = replication;
+                _replicationChannel = channel;
             }
             catch
             {
                 try
                 {
-                    replication?.Dispose();
+                    channel?.Dispose();
                 }
                 finally
                 {
-                    synchronizer.Dispose();
+                    try
+                    {
+                        replication?.Dispose();
+                    }
+                    finally
+                    {
+                        synchronizer.Dispose();
+                    }
                 }
 
                 throw;
             }
         }
+
+        private ulong ResolveBindingVersion(
+    ConnectionId connectionId)
+        {
+            return _membership?.TryGetParticipant(
+                connectionId,
+                out var participant) == true
+                ? participant!.BindingVersion
+                : 0;
+        }
+
         public void Start(
             NetworkListenEndpoint? endpoint = null)
         {
@@ -1134,17 +1267,18 @@ public sealed class ServerCompositionTests
                 this);
 
             _session.Update();
+
             _membership?.ProcessPendingAdmissions();
-            if (_replication is not null)
+
+            if (_replication is null ||
+                _replicationChannel is null)
             {
-                foreach (var peer in Protocol.Peers.ToArray())
-                {
-                    if (_membership?.TryGetParticipant(peer.ConnectionId, out _) == true)
-                    {
-                        _replication.TryInitialSync(peer.ConnectionId);
-                    }
-                }
+                return;
             }
+
+            RegisterReplicationPeers();
+
+            _replicationChannel.Update();
         }
 
         public void ProcessCommands(Tick tick)
@@ -1159,50 +1293,27 @@ public sealed class ServerCompositionTests
 
             ingress.ProcessTick(tick);
         }
-        public void PublishCompletedState(EntityId entity)
+        public void PublishCompletedState(Tick tick)
         {
             ObjectDisposedException.ThrowIf(
                 _disposed,
                 this);
 
-            if (_replicationWorld is null ||
-                _entityMap is null ||
-                _stateService is null ||
-                _replication is null)
+            if (_identitySynchronizer is null ||
+                _replication is null ||
+                _replicationChannel is null)
             {
                 return;
             }
 
-            if (!_entityMap.TryGetNetworkId(
-                    entity,
-                    out _))
+            if (!_replication.IsWorldStateCurrent)
             {
-                return;
+                _replicationChannel.Update();
             }
 
-            ReplicatedEntityState? state = null;
+            _identitySynchronizer.Reconcile();
 
-            foreach (var peer in Protocol.Peers)
-            {
-                if (_membership?.TryGetParticipant(peer.ConnectionId, out _) != true)
-                {
-                    continue;
-                }
-
-                state ??= _stateService.Capture(
-                    _replicationWorld,
-                    _entityMap,
-                    entity,
-                    SerializationContext.Default);
-
-                if (!_replication.SendUpdate(
-                        peer.ConnectionId,
-                        state))
-                {
-                    throw new InvalidOperationException(
-                        "Replication update send failed.");
-                }
-            }
+            _replication.CaptureCompletedState(tick);
         }
         public void Dispose()
         {
@@ -1230,6 +1341,7 @@ public sealed class ServerCompositionTests
             Release(_receiver);
             Release(_ingress);
 
+            Release(_replicationChannel);
             Release(_replication);
             Release(_identitySynchronizer);
 
@@ -1240,11 +1352,11 @@ public sealed class ServerCompositionTests
             _receiver = null;
             _ingress = null;
 
+            _replicationChannel = null;
             _replication = null;
             _identitySynchronizer = null;
-            _stateService = null;
-            _entityMap = null;
-            _replicationWorld = null;
+
+            _replicationCandidates.Clear();
 
             if (errors is { Count: 1 })
             {

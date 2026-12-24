@@ -7,17 +7,11 @@ namespace Game.Sandbox;
 public sealed class SandboxHud :
     UiPanel
 {
-    private readonly UiLabel _networkReplicationStatus;
     private readonly UiLabel _mode;
     private readonly UiLabel _status;
     private readonly UiLabel _performance;
     private readonly UiLabel _interaction;
-    private readonly UiLabel _networkStatus;
-    private readonly UiLabel _playerReplicationStatus;
     private readonly UiLabel _integrationStatus;
-    private readonly UiLabel _multiplayerStatus;
-    private readonly UiLabel _multiplayerReplicationStatus;
-    private readonly UiLabel _multiplayerPlayerStatus;
     public SandboxHud()
     {
         HorizontalAlignment =
@@ -62,50 +56,8 @@ public sealed class SandboxHud :
                 Spacing = 5.0f
             };
 
-        _playerReplicationStatus =
-    new UiLabel("PLAYER REPLICATION: IDLE")
-    {
-        FontSize = 13.0f
-    };
 
-        stack.AddChild(
-            _playerReplicationStatus);
-
-        _networkStatus =
-    new UiLabel("NETWORK: IDLE")
-    {
-        FontSize = 13.0f
-    };
-        _multiplayerStatus = new UiLabel(
-    "MULTIPLAYER ROLE: OFF")
-        {
-            FontSize = 13.0f
-        };
-
-        _multiplayerReplicationStatus = new UiLabel(
-    "MULTIPLAYER REPLICATION: OFF")
-        {
-            FontSize = 13.0f
-        };
-
-        _networkReplicationStatus =
-    new UiLabel("NETWORK REPLICATION: IDLE")
-    {
-        FontSize = 13.0f
-    };
-        _multiplayerPlayerStatus = new UiLabel(
-    "PLAYER STREAM: OFF")
-        {
-            FontSize = 13.0f
-        };
-
-        stack.AddChild(_multiplayerPlayerStatus);
-        stack.AddChild(
-            _networkReplicationStatus);
-        stack.AddChild(
-            _networkStatus);
-        stack.AddChild(_multiplayerStatus);
-        stack.AddChild(_multiplayerReplicationStatus);
+        
 
         stack.AddChild(
             new UiLabel(
@@ -187,23 +139,12 @@ public sealed class SandboxHud :
         AddChild(panel);
     }
 
-    public void SetMultiplayerReplicationStatus(string status)
-    {
-        _multiplayerReplicationStatus.Text = status;
-    }
 
     public void SetPerformance(
     string text)
     {
         _performance.Text =
             text;
-    }
-
-    public void SetNetworkReplicationStatus(
-    string status)
-    {
-        _networkReplicationStatus.Text =
-            status;
     }
 
     public void SetInteraction(
@@ -214,11 +155,6 @@ public sealed class SandboxHud :
 
         _interaction.Visible =
             !string.IsNullOrEmpty(text);
-    }
-
-    public void SetMultiplayerPlayerStatus(string status)
-    {
-        _multiplayerPlayerStatus.Text = status;
     }
 
     public void SetIntegrationStatus(
@@ -234,24 +170,6 @@ public sealed class SandboxHud :
         _mode.Text =
             $"SCENARIO: {mode}";
     }
-
-    public void SetPlayerReplicationStatus(
-    string status)
-    {
-        _playerReplicationStatus.Text = status;
-    }
-
-    public void SetNetworkStatus(
-    string status)
-    {
-        _networkStatus.Text = status;
-    }
-
-    public void SetMultiplayerStatus(string status)
-    {
-        _multiplayerStatus.Text = status;
-    }
-
     public void SetStatus(
         string status)
     {

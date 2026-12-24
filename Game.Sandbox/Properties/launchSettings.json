@@ -10,14 +10,6 @@
     "EngineGame Probe": {
       "commandName": "Project",
       "commandLineArgs": "--engine-game-probe"
-    },
-    "Multiplayer Server": {
-      "commandName": "Project",
-      "commandLineArgs": "--server --bind 127.0.0.1 --port 27015"
-    },
-    "Multiplayer Client": {
-      "commandName": "Project",
-      "commandLineArgs": "--client --host 127.0.0.1 --port 27015 --local-port 27016"
     }
   }
 }

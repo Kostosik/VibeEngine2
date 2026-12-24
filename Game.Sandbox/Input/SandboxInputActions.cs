@@ -26,15 +26,6 @@ public sealed class SandboxInputActions
         ToggleUiShowcase = new InputAction("ToggleUiShowcase");
         PlayAudio = new InputAction("PlayAudio");
 
-        NetworkTest = new InputAction("NetworkTest");
-        NetworkReplicationTest =
-            new InputAction("NetworkReplicationTest");
-
-        // Сохраняем прежнее имя действия:
-        // его идентификатор не меняется.
-        PlayerReplicationTest =
-            new InputAction("PlayerReplication");
-
         ConsoleScroll = new InputAction("ConsoleScroll");
 
         ToggleLocale = new InputAction("ToggleLocale");
@@ -56,10 +47,6 @@ public sealed class SandboxInputActions
         Bind(Load, "Keyboard.F7");
         Bind(ToggleUiShowcase, "Keyboard.F8");
         Bind(PlayAudio, "Keyboard.F9");
-
-        Bind(NetworkTest, "Keyboard.F10");
-        Bind(NetworkReplicationTest, "Keyboard.F11");
-        Bind(PlayerReplicationTest, "Keyboard.F12");
 
         Bind(Force, "Keyboard.Space");
         Bind(ToggleTrigger, "Keyboard.T");
@@ -88,11 +75,6 @@ public sealed class SandboxInputActions
 
     public InputAction ToggleUiShowcase { get; }
     public InputAction PlayAudio { get; }
-
-    public InputAction NetworkTest { get; }
-    public InputAction NetworkReplicationTest { get; }
-    public InputAction PlayerReplicationTest { get; }
-
     public InputAction ConsoleScroll { get; }
 
     private void Bind(

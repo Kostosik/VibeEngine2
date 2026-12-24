@@ -70,6 +70,86 @@ public sealed class ClientReplicationServiceTests
     }
 
     [Fact]
+    public void WorldRestore_InvalidatesStreamWithoutDestroyingRestoredEntities()
+    {
+        using var fixture = new Fixture();
+
+        fixture.StartSnapshotWithReplica();
+
+        Assert.True(
+            fixture.Map.TryGetEntity(
+                new NetworkEntityId(100),
+                out var replica));
+
+        var snapshot = fixture.World.CreateSnapshot();
+
+        var previousVersion =
+            fixture.World.StateRestoreVersion;
+
+        fixture.Enqueue(
+            4,
+            ReplicationStreamOperation.Update,
+            CreateState(100, 99),
+            tick: 11);
+
+        fixture.World.RestoreSnapshot(snapshot);
+
+        Assert.True(
+            fixture.World.StateRestoreVersion >
+            previousVersion);
+
+        fixture.Service.Update();
+
+        Assert.Equal(
+            ClientReplicationState.Faulted,
+            fixture.Service.State);
+
+        Assert.Equal(0, fixture.Service.ReplicaCount);
+
+        Assert.Equal(0, fixture.Service.PendingPackets);
+
+        Assert.False(
+            fixture.Service.HasPendingSnapshotConfirmation);
+
+        Assert.True(fixture.World.Exists(replica));
+
+        Assert.Equal(
+            42,
+            fixture.World.GetReadOnly<TestComponent>(
+                replica).Value);
+
+        Assert.Equal(0, fixture.Map.Count);
+
+        fixture.Service.Disconnect();
+
+        Assert.Equal(
+            ClientReplicationState.Disconnected,
+            fixture.Service.State);
+
+        Assert.True(fixture.World.Exists(replica));
+    }
+
+    [Fact]
+    public void Begin_AfterDisconnectedWorldRestore_StartsNewStream()
+    {
+        using var fixture = new Fixture();
+
+        var local = fixture.World.CreateEntity();
+
+        var snapshot = fixture.World.CreateSnapshot();
+
+        fixture.World.RestoreSnapshot(snapshot);
+
+        fixture.StartEmptySnapshot();
+
+        Assert.True(fixture.Service.IsReady);
+
+        Assert.True(fixture.World.Exists(local));
+
+        Assert.Equal(0, fixture.Service.ReplicaCount);
+    }
+
+    [Fact]
     public void Snapshot_AppliesOnlyDuringUpdate()
     {
         using var fixture = new Fixture();

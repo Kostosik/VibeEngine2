@@ -2,7 +2,11 @@
 using Engine.ECS;
 using Engine.ECS.Entities;
 using Engine.Networking.Connections;
+using Engine.Networking.Packets;
+using Engine.Networking.Protocol;
 using Engine.Networking.Replication;
+using Engine.Networking.Sessions;
+using Engine.Networking.Transport;
 using Engine.Serialization.Binary;
 
 namespace Engine.Tests.Networking.Replication;
@@ -261,6 +265,267 @@ public sealed class InitialSyncIntegrationTests
 
         fixture.AssertPeerState(
             ServerReplicationPeerState.Ready);
+    }
+
+    [Fact]
+    public void WorldRestore_InvalidatesPeersAndPreservesEpochMonotonicity()
+    {
+        using var fixture = new Fixture();
+
+        fixture.StartEmptySnapshot();
+
+        Assert.True(fixture.Confirm());
+
+        var previousEpoch = fixture.Client.Epoch;
+
+        var snapshot =
+            fixture.ServerWorld.CreateSnapshot();
+
+        fixture.Server.CaptureCompletedState(
+            new Tick(11));
+
+        fixture.ServerWorld.RestoreSnapshot(snapshot);
+
+        Assert.False(
+            fixture.Server.IsWorldStateCurrent);
+
+        Assert.Throws<InvalidOperationException>(
+            () => fixture.Server.CaptureCompletedState(
+                new Tick(12)));
+
+        Assert.Throws<InvalidOperationException>(
+            () => fixture.Server.Update(
+                fixture.Deliver));
+
+        Assert.Throws<InvalidOperationException>(
+            () => fixture.Server.TryAddPeer(
+                new ConnectionId(2),
+                1));
+
+        Assert.True(
+            fixture.Server.ResetAfterWorldRestore());
+
+        Assert.True(
+            fixture.Server.IsWorldStateCurrent);
+
+        Assert.False(
+            fixture.Server.HasActivePublication);
+
+        Assert.False(
+            fixture.Server.HasActiveInitialSnapshot);
+
+        Assert.False(
+            fixture.Server.HasPendingFrame);
+
+        fixture.AssertPeerState(
+            ServerReplicationPeerState.Faulted);
+
+        Assert.False(
+            fixture.Server.ResetAfterWorldRestore());
+
+        fixture.Client.Disconnect();
+
+        Assert.True(
+            fixture.Server.RemovePeer(
+                fixture.Connection));
+
+        // Restored simulation may resume at an earlier tick.
+        fixture.Server.CaptureCompletedState(
+            new Tick(5));
+
+        fixture.Client.Begin();
+
+        Assert.True(
+            fixture.Server.TryAddPeer(
+                fixture.Connection,
+                2));
+
+        fixture.Pump(1);
+
+        Assert.True(fixture.Client.IsReady);
+
+        Assert.True(
+            fixture.Client.Epoch > previousEpoch);
+
+        Assert.Equal(
+            new Tick(5),
+            fixture.Client.LastServerTick);
+
+        Assert.True(
+            fixture.Client.TrySendSnapshotConfirmation(
+                payload =>
+                    fixture.Server.TryAcceptSnapshotConfirmation(
+                        fixture.Connection,
+                        2,
+                        payload.Span)));
+
+        fixture.AssertPeerState(
+            ServerReplicationPeerState.Ready);
+    }
+
+    [Fact]
+    public void NetworkChannels_RequireAdmissionAndDeferWorldMutation()
+    {
+        using var fixture = new Fixture();
+
+        var identity = new NetworkProtocolIdentity(
+            1,
+            new Guid("12345678-1234-5678-9abc-123456789abc"),
+            3);
+
+        using var server = new NetworkSession(
+            new LoopbackTransport(),
+            new NetworkProtocolOptions(
+                NetworkProtocolRole.Server,
+                identity));
+
+        using var client = new NetworkSession(
+            new LoopbackTransport(),
+            new NetworkProtocolOptions(
+                NetworkProtocolRole.Client,
+                identity));
+
+        ulong bindingVersion = 0;
+
+        using var serverChannel =
+            new ServerReplicationChannel(
+                server,
+                fixture.Server,
+                _ => bindingVersion);
+
+        using var clientChannel =
+            new ClientReplicationChannel(
+                client,
+                fixture.Client);
+
+        var endpoint = new NetworkListenEndpoint(
+            "replication-stream-server",
+            28261);
+
+        server.Start(endpoint);
+
+        client.Start(
+            new NetworkListenEndpoint(
+                "replication-stream-client",
+                28262));
+
+        var outbound = client.Connect(
+            new NetworkEndpoint(
+                endpoint.Host,
+                endpoint.Port));
+
+        Assert.False(
+            clientChannel.TryBindAuthority(
+                outbound.Id));
+
+        server.Update();
+
+        var inbound = Assert.Single(
+            server.Connections);
+
+        Assert.False(
+            serverChannel.TryRegisterPeer(
+                inbound.Id));
+
+        for (var i = 0; i < 10; i++)
+        {
+            client.Update();
+
+            server.Update();
+        }
+
+        Assert.Equal(
+            NetworkPeerState.Admitted,
+            Assert.Single(server.Protocol!.Peers).State);
+
+        Assert.Equal(
+            NetworkPeerState.Admitted,
+            Assert.Single(client.Protocol!.Peers).State);
+
+        // Protocol admission alone is not game admission.
+        Assert.False(
+            serverChannel.TryRegisterPeer(
+                inbound.Id));
+
+        bindingVersion = 1;
+
+        Assert.True(
+            serverChannel.TryRegisterPeer(
+                inbound.Id));
+
+        Assert.True(
+            clientChannel.TryBindAuthority(
+                outbound.Id));
+
+        // A different packet ID must not enter replication.
+        Assert.True(
+            server.Send(
+                inbound.Id,
+                new NetworkPacket(
+                    new PacketId(71),
+                    NetworkChannel.Reliable,
+                    new byte[] { 255 })));
+
+        client.Update();
+
+        Assert.Equal(0, fixture.Client.PendingPackets);
+
+        fixture.CreateEntity(100, 42);
+
+        fixture.Server.CaptureCompletedState(
+            new Tick(10));
+
+        Assert.Equal(3, serverChannel.Update());
+
+        client.Update();
+
+        // Network callback only queues packets.
+        Assert.Equal(3, fixture.Client.PendingPackets);
+
+        Assert.Equal(0, fixture.Client.ReplicaCount);
+
+        Assert.Equal(0, fixture.ClientMap.Count);
+
+        Assert.Equal(3, clientChannel.Update());
+
+        Assert.True(fixture.Client.IsReady);
+
+        Assert.Equal(42, fixture.GetClientValue(100));
+
+        server.Update();
+
+        Assert.True(
+            fixture.Server.TryGetPeerState(
+                inbound.Id,
+                out var state));
+
+        Assert.Equal(
+            ServerReplicationPeerState.Ready,
+            state);
+
+        server.Stop();
+
+        client.Update();
+
+        // Disconnect callback must not destroy replicas.
+        Assert.Equal(1, fixture.Client.ReplicaCount);
+
+        clientChannel.Update();
+
+        serverChannel.Update();
+
+        Assert.Equal(0, fixture.Client.ReplicaCount);
+
+        Assert.Equal(0, fixture.ClientMap.Count);
+
+        Assert.Equal(0, fixture.Server.PeerCount);
+
+        Assert.False(
+            clientChannel.AuthorityConnection.IsValid);
+
+        Assert.Equal(
+            ClientReplicationState.Disconnected,
+            fixture.Client.State);
     }
 
     [Fact]

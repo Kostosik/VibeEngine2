@@ -111,53 +111,36 @@ Unloaded -> Loading -> Loaded -> Unloading -> Unloaded
 
 Streaming API находится в namespace `Engine.Worlds.Chunks`.
 
-Основные типы:
-
-- `ChunkStreamingInterest` — координата центрального чанка, вокруг которого рассчитывается интерес.
-- `ChunkStreamingPolicy` — радиусы предварительной загрузки и представления.
-- `ChunkStreamingRequest` — рассчитанные списки чанков для residency и presentation.
-- `ChunkStreamingService` — применение request к World с асинхронной загрузкой.
-
-### Два независимых радиуса
-
-Политика создаётся через:
+- `ChunkStreamingInterest` — центр и необязательная индивидуальная политика.
+- `ChunkInterestRange` — квадратная область с enter/retain радиусами; `Disabled` отключает область.
+- `ChunkInterestPolicy` — отдельные Residency, Simulation, Presentation. Радиусы Simulation и Presentation не могут превышать соответствующие радиусы Residency.
+- `ChunkStreamingPolicy` — вычисление объединения областей.
+- `ChunkStreamingRequest` — read-only списки ResidentChunks, SimulationChunks, PresentationChunks, без дубликатов, в порядке Y/X.
 
 ~~~csharp
 var policy = new ChunkStreamingPolicy(
     preloadRadius: 2,
     presentationRadius: 1);
+
+var serverPolicy = new ChunkInterestPolicy(
+    residency: new ChunkInterestRange(4, 5),
+    simulation: new ChunkInterestRange(3, 4),
+    presentation: ChunkInterestRange.Disabled);
+
+var interests = new[]
+{
+    new ChunkStreamingInterest(new ChunkPosition(10, 20), serverPolicy),
+    new ChunkStreamingInterest(new ChunkPosition(15, 20), serverPolicy)
+};
+
+var request = policy.Evaluate(interests);
 ~~~
 
-Оба радиуса должны быть неотрицательными. `presentationRadius` не может превышать `preloadRadius`.
+Радиусы неотрицательны, retainRadius не меньше enterRadius. Области квадратные, не евклидовы. Без индивидуальной политики Residency и Simulation вычисляются по preloadRadius, Presentation — по presentationRadius (не больше preloadRadius).
 
-`Evaluate(ChunkStreamingInterest)` строит две квадратные области с центром в интересующем чанке:
+`Evaluate(interests, pinnedChunks, previousRequest)` объединяет области всех источников и закреплённые позиции. Pinning влияет только на Residency; вызывающий код передаёт полный актуальный набор закреплений. Hysteresis сохраняет позиции из предыдущего общего request внутри retain-областей активных источников, независимо для каждой характеристики. Это не история отдельных наблюдателей. Без источников и закреплений результат пуст. Сервис самостоятельно передаёт предыдущий request при Update.
 
-- `ResidentChunks` — квадрат `(2 * preloadRadius + 1)²`.
-- `PresentationChunks` — квадрат `(2 * presentationRadius + 1)²`.
-
-Presentation-область всегда содержится внутри residency-области. Это квадратная область, а не круг с евклидовым радиусом.
-
-Например, при `preloadRadius = 2` и `presentationRadius = 1` request содержит 25 resident-позиций и 9 presentation-позиций.
-
-~~~csharp
-var interest = new ChunkStreamingInterest(
-    new ChunkPosition(10, 20));
-
-ChunkStreamingRequest request =
-    policy.Evaluate(interest);
-
-foreach (var position in request.ResidentChunks)
-{
-    // Данные этой области должны быть резидентны.
-}
-
-foreach (var position in request.PresentationChunks)
-{
-    // Эта область актуальна для представления.
-}
-~~~
-
-Политика только вычисляет request. Она не читает камеру, не создаёт чанки и не управляет симуляцией.
+Политика не читает камеру, не создаёт чанки и не определяет сетевую релевантность.
 
 ## 5. ChunkStreamingService
 
@@ -197,15 +180,17 @@ public interface IChunkLoader
 
 `Update(ChunkStreamingInterest)` выполняет последовательность действий:
 
-1. Проверяет завершившиеся ранее jobs и присоединяет успешно загруженные чанки.
-2. Рассчитывает новый request через `ChunkStreamingPolicy`.
+1. Рассчитывает и сохраняет новый request через `ChunkStreamingPolicy` с учётом предыдущего.
+2. Проверяет завершившиеся ранее jobs и присоединяет успешно загруженные чанки.
 3. Для каждой позиции из `ResidentChunks` проверяет наличие записи и запускает загрузку при необходимости.
-4. Обновляет `Presentation` у загруженных чанков в соответствии с `PresentationChunks`.
+4. Обновляет `Presentation` и, при явной политике Simulation, состояние `Simulation` у загруженных чанков.
 5. Пытается выгрузить загруженные чанки за пределами residency-области.
 
 Метод возвращает `ChunkStreamingRequest` и не ожидает завершения всех новых загрузок. Число текущих загрузок доступно через `PendingLoadCount`.
 
 Если для resident-позиции нет записи, сервис регистрирует её как unloaded и переводит в loading. Если запись уже загружена, повторная загрузка не нужна. Запись в промежуточном состоянии, которое не допускает новую загрузку, приводит к `InvalidOperationException`.
+
+Overload `Update(IEnumerable<ChunkStreamingInterest> interests, IEnumerable<ChunkPosition> pinnedChunks)` принимает полный набор источников и закреплений; overload без закреплений использует пустой набор. Оба применяют Simulation из request. Одиночный `Update(ChunkStreamingInterest)` применяет Simulation только при наличии индивидуальной политики; иначе сохраняет прежнее поведение.
 
 ### Отложенное завершение загрузок
 
@@ -221,7 +206,7 @@ streaming.FlushLoads();
 // Завершившиеся результаты теперь присоединены к World.
 ~~~
 
-`FlushLoads` ожидает все зарегистрированные pending jobs и завершает их обработку. Ошибка загрузчика передаётся вызывающему коду после обработки завершившихся jobs. Неуспешная загрузка очищает временные данные и переводит запись обратно в unloaded; запись, созданная только для этой неудачной загрузки, удаляется.
+`FlushLoads` ожидает все зарегистрированные pending jobs, завершает их обработку и повторно применяет последний request, включая выгрузку ненужных чанков. Устаревшие jobs пока не отменяются (WORLD-04). Ошибка загрузчика передаётся вызывающему коду после обработки завершившихся jobs. Неуспешная загрузка очищает временные данные и переводит запись обратно в unloaded; запись, созданная только для этой неудачной загрузки, удаляется.
 
 Если мир или запись были удалены до завершения job, результат не присоединяется и временные данные освобождаются.
 
@@ -231,7 +216,7 @@ streaming.FlushLoads();
 
 Только если сохранённого состояния нет, вызывается `IChunkLoader.Load()`. Таким образом, пользовательский loader предоставляет исходные данные для ещё не сохранённых чанков; сохранённое состояние имеет приоритет.
 
-**Следствие для Simulation:** `World.UnloadChunk()` сохраняет выгружаемый чанк с `Simulation = Suspended`. При следующей загрузке из persistence это значение применяется обратно: чанк становится `Loaded`, но остаётся `Suspended`. Сам streaming не возобновляет симуляцию ранее сохранённого чанка. Если игровой логике нужно продолжить его обновление, после загрузки она должна явно установить `record.Lifecycle.SetSimulation(ChunkSimulationState.Simulating)`. Для нового чанка без сохранённого состояния результат загрузчика по умолчанию остаётся `Simulating`.
+**Следствие для Simulation:** сохранённое состояние применяется при присоединении, затем явная политика Simulation из актуального request может возобновить или приостановить чанк. Старый одиночный overload без индивидуальной политики сохраняет восстановленное состояние; новый чанк без persistence по умолчанию Simulating.
 
 ### Выгрузка за пределами residency-области
 
@@ -243,14 +228,7 @@ Streaming service не предоставляет отдельного меха�
 
 ### Simulation и Presentation не следуют из residency автоматически
 
-Streaming policy не определяет, какие игровые системы должны обновлять загруженный чанк. Новая загрузка без сохранённого состояния завершается в состоянии `Simulating`, а `Presentation` по умолчанию устанавливается как `Irrelevant` и затем корректируется на основании request при следующем применении presentation.
-
-Поэтому:
-
-- resident не означает обязательно simulating;
-- resident не означает обязательно presentation relevant;
-- presentation irrelevant не означает, что чанк выгружен;
-- policy не управляет симуляцией игрового содержимого.
+Residency не означает обязательную симуляцию или представление. Явная политика устанавливает lifecycle-метки, но не исключает сущности из ECS-систем и не управляет отрисовкой автоматически. Населённый чанк вне interest может оставаться Loaded/Suspended/Irrelevant. Реальная приостановка систем — WORLD-03. В authoritative/lockstep сценариях Simulation должна определяться согласованной игровой политикой, а не локальной камерой: World.AddToHash учитывает Simulation.
 
 `ChunkStreamingService` не владеет переданным `JobScheduler` и не реализует `IDisposable`. Планировщик создаётся и освобождается вызывающим кодом; перед завершением владельца следует обработать необходимые pending jobs через `FlushLoads()`.
 
@@ -370,7 +348,7 @@ WorldPersistence.Restore(world, loaded);
 - Не удаляй запись чанка, если нужно сохранить возможность повторной загрузки.
 - Для освобождения памяти с сохранением данных используй `World.UnloadChunk`; для окончательного удаления — `World.RemoveChunk`.
 - Не выгружай чанки, пока в spatial index остаются сущности.
-- Помни, что preload и presentation — квадратные области, вычисляемые независимо от симуляции.
+- Передавай полный набор источников и закреплений; не вызывай Update последовательно для отдельных наблюдателей. Residency, Simulation и Presentation — квадратные области с независимыми enter/retain радиусами в пределах Residency.
 - Перед завершением владельца streaming jobs заверши нужные загрузки через `FlushLoads()`.
 - Для долговременной сохранности используй внешний persistence provider или сериализацию полного `WorldSaveState`; стандартное `MemoryChunkPersistence` хранит данные только в памяти.
 - Регистрируй serializers всех пользовательских ECS-компонентов, которые должны входить в сохранение World.

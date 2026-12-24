@@ -55,6 +55,7 @@
     <ProjectReference Include="..\Engine.World\Engine.Worlds.csproj" />
     <ProjectReference Include="..\Game.Sandbox\Game.Sandbox.csproj" />
     <ProjectReference Include="..\BuildTools\BuildTools.Core\BuildTools.Core.csproj" />
+    <ProjectReference Include="..\Engine.Networking.GameSessions\Engine.Networking.GameSessions.csproj" />
   </ItemGroup>
 
   <ItemGroup>

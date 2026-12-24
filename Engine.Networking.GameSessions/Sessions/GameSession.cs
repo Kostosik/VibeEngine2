@@ -1,0 +1,278 @@
+﻿using System.Diagnostics.CodeAnalysis;
+using Engine.Networking.GameSessions.Participants;
+using Engine.Networking.Protocol;
+using Engine.ECS.Entities;
+using Engine.Networking.GameSessions.Ownership;
+
+namespace Engine.Networking.GameSessions.Sessions;
+
+/// <summary>
+/// Manages participants and their network bindings
+/// within a single game session.
+/// All operations must run on the owning application thread.
+/// </summary>
+public sealed class GameSession : IDisposable
+{
+    private readonly Dictionary<ParticipantId, GameSessionParticipant>
+        _participants = new();
+
+    private readonly Dictionary<NetworkClientId, GameSessionParticipant>
+        _clientBindings = new();
+    private readonly EntityOwnershipRegistry
+    _ownership = new();
+    private ulong _lastParticipantId;
+    private bool _disposed;
+    public int OwnedEntityCount =>
+    _ownership.Count;
+    public int ParticipantCount =>
+        _participants.Count;
+
+    public int BoundClientCount =>
+        _clientBindings.Count;
+
+    public bool IsDisposed =>
+        _disposed;
+
+    public GameSessionParticipant AddLocalParticipant()
+    {
+        ThrowIfDisposed();
+
+        return AddParticipant(
+            ParticipantKind.Local,
+            NetworkClientId.Invalid);
+    }
+
+    /// <summary>
+    /// Adds a remote participant after the application
+    /// has approved game session admission.
+    /// </summary>
+    public GameSessionParticipant AddRemoteParticipant(
+        NetworkClientId clientId)
+    {
+        ThrowIfDisposed();
+
+        if (!clientId.IsValid)
+        {
+            throw new ArgumentException(
+                "Network client ID must be valid.",
+                nameof(clientId));
+        }
+
+        if (_clientBindings.ContainsKey(clientId))
+        {
+            throw new InvalidOperationException(
+                "Network client is already bound to a participant.");
+        }
+
+        return AddParticipant(
+            ParticipantKind.Remote,
+            clientId);
+    }
+
+    public bool TryGetParticipant(
+        ParticipantId participantId,
+        [NotNullWhen(true)] out GameSessionParticipant? participant)
+    {
+        ThrowIfDisposed();
+
+        return _participants.TryGetValue(
+            participantId,
+            out participant);
+    }
+
+    public bool TryGetParticipantByClient(
+        NetworkClientId clientId,
+        [NotNullWhen(true)] out GameSessionParticipant? participant)
+    {
+        ThrowIfDisposed();
+
+        return _clientBindings.TryGetValue(
+            clientId,
+            out participant);
+    }
+    public bool GrantOwnership(
+    ParticipantId participantId,
+    EntityId entity)
+    {
+        ThrowIfDisposed();
+
+        if (!entity.IsValid ||
+            !_participants.ContainsKey(participantId))
+        {
+            return false;
+        }
+
+        return _ownership.Grant(
+            participantId,
+            entity);
+    }
+
+    public bool RevokeOwnership(
+        EntityId entity)
+    {
+        ThrowIfDisposed();
+
+        return _ownership.Revoke(entity);
+    }
+
+    public bool TransferOwnership(
+        EntityId entity,
+        ParticipantId newOwner)
+    {
+        ThrowIfDisposed();
+
+        if (!_participants.ContainsKey(newOwner))
+        {
+            return false;
+        }
+
+        return _ownership.Transfer(
+            entity,
+            newOwner);
+    }
+
+    public bool IsOwner(
+        ParticipantId participantId,
+        EntityId entity)
+    {
+        ThrowIfDisposed();
+
+        return _ownership.IsOwner(
+            participantId,
+            entity);
+    }
+
+    public bool TryGetOwner(
+        EntityId entity,
+        out ParticipantId participantId)
+    {
+        ThrowIfDisposed();
+
+        return _ownership.TryGetOwner(
+            entity,
+            out participantId);
+    }
+
+    public int GetOwnedEntityCount(
+        ParticipantId participantId)
+    {
+        ThrowIfDisposed();
+
+        return _ownership.GetOwnedEntityCount(
+            participantId);
+    }
+
+    /// <summary>
+    /// Appends owned entities to the destination collection.
+    /// The destination is not cleared and ordering is unspecified.
+    /// </summary>
+    public void CopyOwnedEntities(
+        ParticipantId participantId,
+        ICollection<EntityId> destination)
+    {
+        ThrowIfDisposed();
+
+        ArgumentNullException.ThrowIfNull(destination);
+
+        _ownership.CopyOwnedEntities(
+            participantId,
+            destination);
+    }
+    public bool RemoveParticipant(
+    ParticipantId participantId)
+    {
+        ThrowIfDisposed();
+
+        if (!_participants.Remove(
+                participantId,
+                out var participant))
+        {
+            return false;
+        }
+
+        _ownership.RevokeAll(participantId);
+
+        MarkRemoved(participant);
+
+        return true;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+
+        foreach (var participant in _participants.Values)
+        {
+            participant.ClientId = NetworkClientId.Invalid;
+            participant.State = ParticipantState.Removed;
+        }
+
+        _ownership.Clear();
+        _clientBindings.Clear();
+        _participants.Clear();
+    }
+
+    private GameSessionParticipant AddParticipant(
+        ParticipantKind kind,
+        NetworkClientId clientId)
+    {
+        var participantId = AllocateParticipantId();
+
+        var participant = new GameSessionParticipant(
+            participantId,
+            kind,
+            clientId);
+
+        _participants.Add(participantId, participant);
+
+        try
+        {
+            if (clientId.IsValid)
+            {
+                _clientBindings.Add(clientId, participant);
+            }
+        }
+        catch
+        {
+            _participants.Remove(participantId);
+            throw;
+        }
+
+        return participant;
+    }
+
+    private ParticipantId AllocateParticipantId()
+    {
+        if (_lastParticipantId == ulong.MaxValue)
+        {
+            throw new InvalidOperationException(
+                "Participant ID space has been exhausted.");
+        }
+
+        return new ParticipantId(++_lastParticipantId);
+    }
+
+    private void MarkRemoved(
+        GameSessionParticipant participant)
+    {
+        if (participant.ClientId.IsValid)
+        {
+            _clientBindings.Remove(participant.ClientId);
+        }
+
+        participant.ClientId = NetworkClientId.Invalid;
+        participant.State = ParticipantState.Removed;
+    }
+
+    private void ThrowIfDisposed()
+    {
+        ObjectDisposedException.ThrowIf(
+            _disposed,
+            this);
+    }
+}

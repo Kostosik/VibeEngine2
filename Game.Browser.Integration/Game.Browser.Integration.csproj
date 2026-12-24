@@ -9,10 +9,6 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-	  <Content Remove="wwwroot\Assets\Fonts\DejaVuSans.ttf" />
-	</ItemGroup>
-
-	<ItemGroup>
 		<PackageReference Include="StbTrueTypeSharp" Version="1.26.13" />
 		<ProjectReference Include="..\Engine.Core\Engine.Core.csproj" />
 		<ProjectReference Include="..\Engine.Camera\Engine.Camera.csproj" />
@@ -26,11 +22,6 @@
 
 	<ItemGroup>
 		<ProjectReference Include="..\Engine.Content.Browser\Engine.Content.Browser.csproj" />
-	</ItemGroup>
-
-	<ItemGroup>
-	  <None Include="wwwroot\Assets\Fonts\DejaVuSans.ttf">
-	    <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-	  </None>
+		<ProjectReference Include="..\Engine.UI\Engine.UI.csproj" />
 	</ItemGroup>
 </Project>

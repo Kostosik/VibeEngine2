@@ -33,7 +33,7 @@ internal sealed class WebGLTextureRenderer : IDisposable
     private readonly WebGLShaderProgram _shader = null!;
     private readonly JSObject _vertexArray = null!;
     private readonly GraphicsBufferHandle _vertexBuffer;
-
+    private readonly TextureHandle _whiteTexture;
     private readonly float[] _vertices =
         new float[MaxVertexCount * FloatsPerVertex];
     private readonly UiPolygonClipWorkspace _clipWorkspace = new();
@@ -67,7 +67,7 @@ internal sealed class WebGLTextureRenderer : IDisposable
         WebGLShaderProgram? shader = null;
         JSObject? vertexArray = null;
         var vertexBuffer = GraphicsBufferHandle.Invalid;
-
+        var whiteTexture = TextureHandle.Invalid;
         try
         {
             var nativeProgram = _api.CreateProgram(
@@ -117,10 +117,16 @@ internal sealed class WebGLTextureRenderer : IDisposable
             {
                 shader.StopUsing();
             }
-
+            whiteTexture = _textures.Create(
+                new TextureData(
+                    1,
+                    1,
+                    TextureFormat.Rgba8,
+                    new byte[] { 255, 255, 255, 255 }));
             _shader = shader;
             _vertexArray = vertexArray;
             _vertexBuffer = vertexBuffer;
+            _whiteTexture = whiteTexture;
         }
         catch
         {
@@ -132,7 +138,17 @@ internal sealed class WebGLTextureRenderer : IDisposable
             {
                 // Сохраняем исходную ошибку конструктора.
             }
-
+            if (whiteTexture.IsValid)
+            {
+                try
+                {
+                    _textures.Destroy(whiteTexture);
+                }
+                catch
+                {
+                    // Сохраняем исходную ошибку конструктора.
+                }
+            }
             if (vertexArray is not null)
             {
                 try
@@ -248,7 +264,52 @@ internal sealed class WebGLTextureRenderer : IDisposable
             clipRegion,
             command.EffectiveTint);
     }
+    public void Draw(DrawUiRectangleCommand command)
+    {
+        ThrowIfDisposed();
+        EnsureFrameActive();
 
+        if (command.Size.X <= 0.0f ||
+            command.Size.Y <= 0.0f)
+        {
+            return;
+        }
+
+        var bounds = new Rectangle(
+            command.Position.X,
+            command.Position.Y,
+            command.Size.X,
+            command.Size.Y);
+
+        var rotationOrigin = new Vector2(
+            bounds.X + bounds.Width * 0.5f,
+            bounds.Y + bounds.Height * 0.5f);
+
+        var clipRegion = ResolveClipRegion(
+            command.ClipRect,
+            command.ClipRegion);
+
+        if (command.Filled)
+        {
+            AddUiQuad(
+                _whiteTexture,
+                bounds,
+                new Rectangle(0.0f, 0.0f, 1.0f, 1.0f),
+                rotationOrigin,
+                command.RotationDegrees,
+                clipRegion,
+                command.Color);
+
+            return;
+        }
+
+        AddUiRectangleOutline(
+            bounds,
+            rotationOrigin,
+            command.RotationDegrees,
+            clipRegion,
+            command.Color);
+    }
     public void Draw(DrawUiTextCommand command)
     {
         ThrowIfDisposed();
@@ -361,7 +422,92 @@ internal sealed class WebGLTextureRenderer : IDisposable
             ? ClipRegion.FromRectangle(clipRect.Value)
             : null;
     }
+    private void AddUiRectangleOutline(
+    Rectangle bounds,
+    Vector2 rotationOrigin,
+    float rotationDegrees,
+    ClipRegion? clipRegion,
+    UiColor color)
+    {
+        const float thickness = 1.0f;
 
+        var uv = new Rectangle(
+            0.0f, 0.0f, 1.0f, 1.0f);
+
+        if (bounds.Width <= thickness * 2.0f ||
+            bounds.Height <= thickness * 2.0f)
+        {
+            AddUiQuad(
+                _whiteTexture,
+                bounds,
+                uv,
+                rotationOrigin,
+                rotationDegrees,
+                clipRegion,
+                color);
+
+            return;
+        }
+
+        var innerHeight =
+            bounds.Height - thickness * 2.0f;
+
+        // Top
+        AddUiQuad(
+            _whiteTexture,
+            new Rectangle(
+                bounds.X,
+                bounds.Y,
+                bounds.Width,
+                thickness),
+            uv,
+            rotationOrigin,
+            rotationDegrees,
+            clipRegion,
+            color);
+
+        // Bottom
+        AddUiQuad(
+            _whiteTexture,
+            new Rectangle(
+                bounds.X,
+                bounds.Y + bounds.Height - thickness,
+                bounds.Width,
+                thickness),
+            uv,
+            rotationOrigin,
+            rotationDegrees,
+            clipRegion,
+            color);
+
+        // Left
+        AddUiQuad(
+            _whiteTexture,
+            new Rectangle(
+                bounds.X,
+                bounds.Y + thickness,
+                thickness,
+                innerHeight),
+            uv,
+            rotationOrigin,
+            rotationDegrees,
+            clipRegion,
+            color);
+
+        // Right
+        AddUiQuad(
+            _whiteTexture,
+            new Rectangle(
+                bounds.X + bounds.Width - thickness,
+                bounds.Y + thickness,
+                thickness,
+                innerHeight),
+            uv,
+            rotationOrigin,
+            rotationDegrees,
+            clipRegion,
+            color);
+    }
     private void AddUiQuad(
     TextureHandle texture,
     Rectangle bounds,
@@ -737,7 +883,14 @@ internal sealed class WebGLTextureRenderer : IDisposable
         {
             errors.Add(exception);
         }
-
+        try
+        {
+            _textures.Destroy(_whiteTexture);
+        }
+        catch (Exception exception)
+        {
+            errors.Add(exception);
+        }
         try
         {
             _shader.Dispose();

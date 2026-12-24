@@ -1,6 +1,7 @@
 ﻿using Engine.Core.Math;
 using Engine.Core.Time;
 using Engine.Graphics.Commands;
+using Engine.Graphics.Fonts;
 using Engine.Graphics.Resources;
 using Engine.Input;
 using Engine.Networking.Connections;
@@ -8,7 +9,9 @@ using Engine.Networking.Packets;
 using Engine.Networking.Sessions;
 using Engine.Networking.Transport;
 using Engine.Runtime;
-using Engine.Graphics.Fonts;
+using Engine.UI.Controls;
+using Engine.UI.Core;
+using Engine.UI.Styling;
 
 namespace Game.Browser.Integration;
 
@@ -25,6 +28,7 @@ public sealed class BrowserIntegrationGame : EngineGame
     private readonly ReadOnlyMemory<byte> _fontData;
 
     private FontHandle _font;
+    private UiSystem? _ui;
     private static readonly TextInputKey[] TextKeys =
         Enum.GetValues<TextInputKey>();
 
@@ -98,6 +102,10 @@ public sealed class BrowserIntegrationGame : EngineGame
                 _fontData,
                 new FontDescription(32));
         }
+        if (_font.IsValid)
+        {
+            InitializeUi();
+        }
         var transport = new WebSocketTransport();
 
         _networkSession = new NetworkSession(
@@ -137,6 +145,68 @@ public sealed class BrowserIntegrationGame : EngineGame
                     : "Connected; send failed";
     }
 
+    private void InitializeUi()
+    {
+        var services = Runtime.Services;
+        var viewport = services.Camera.ViewportSize;
+
+        _ui = new UiSystem(
+            services.Graphics,
+            (int)viewport.X,
+            (int)viewport.Y,
+            pointer: services.PointerInput,
+            textInput: services.TextInput,
+            theme: new UiTheme
+            {
+                DefaultFont = _font
+            });
+
+        var label = new UiLabel("Проверка Engine.UI — WebGL")
+        {
+            FontSize = 24.0f
+        };
+
+        _ui.Root.AddChild(label);
+        _ui.Root.SetPosition(
+            label,
+            new Vector2(20.0f, 20.0f));
+
+        var button = new UiButton("Нажми меня")
+        {
+            Width = 240.0f,
+            Height = 48.0f,
+            FontSize = 20.0f,
+            Icon = _texture,
+            IconSize = new Vector2(20.0f, 20.0f)
+        };
+
+        var clickCount = 0;
+
+        button.Clicked += () =>
+        {
+            clickCount++;
+            label.Text = $"Нажатий: {clickCount}";
+        };
+
+        _ui.Root.AddChild(button);
+        _ui.Root.SetPosition(
+            button,
+            new Vector2(20.0f, 65.0f));
+
+        var rotatedButton = new UiButton("Rotation / Clipping")
+        {
+            Width = 160.0f,
+            Height = 48.0f,
+            FontSize = 20.0f,
+            RotationDegrees = 12.0f
+        };
+
+        _ui.Root.AddChild(rotatedButton);
+        _ui.Root.SetPosition(
+            rotatedButton,
+            new Vector2(40.0f, 145.0f));
+    }
+
     private void OnNetworkConnectionFailed(
         NetworkConnection connection,
         NetworkConnectionFailureReason reason)
@@ -174,6 +244,21 @@ public sealed class BrowserIntegrationGame : EngineGame
         if (deltaSeconds <= 0.0f)
         {
             return;
+        }
+
+        if (_ui is not null)
+        {
+            var viewport = Runtime.Services.Camera.ViewportSize;
+
+            if (viewport.X >= 1.0f &&
+                viewport.Y >= 1.0f)
+            {
+                _ui.Resize(
+                    (int)viewport.X,
+                    (int)viewport.Y);
+
+                _ui.Update(deltaSeconds);
+            }
         }
 
         var input = Runtime.Services.Input;
@@ -301,16 +386,7 @@ public sealed class BrowserIntegrationGame : EngineGame
                     _position.Y - halfSize),
                 new Vector2(_objectSize, _objectSize),
                 new Rectangle(0.0f, 0.0f, 1.0f, 1.0f)));
-        if (_font.IsValid)
-        {
-            Runtime.Services.Graphics.Submit(
-                new DrawUiTextCommand(
-                    "VibeEngine2 — WebGL\nHello, world!\nПривет, мир!",
-                    _font,
-                    new Vector2(20.0f, 20.0f),
-                    24.0f,
-                    new UiColor(255, 255, 255, 255)));
-        }
+        _ui?.Render();
     }
 
     protected override void OnShutdown()
@@ -327,7 +403,7 @@ public sealed class BrowserIntegrationGame : EngineGame
         {
             return;
         }
-
+        _ui = null;
         Runtime.Services.Graphics.Textures.Destroy(_texture);
         _texture = TextureHandle.Invalid;
     }

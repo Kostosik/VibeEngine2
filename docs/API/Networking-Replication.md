@@ -302,6 +302,10 @@ replicationChannel.SendUpdate(
 
 Клиентский input, команды игрока и запросы на изменение мира не отправляются через этот канал: текущая реализация разрешает отправку репликационных сообщений только authority. Для клиентских команд требуется отдельный прикладной протокол и отдельные правила проверки authority.
 
+## 8.1. Явный допуск к репликации (NET-04)
+
+Существующий конструктор сохраняет автоматический initial sync. Для Game Session используйте overload с `manualInitialSync: true`, `canReplicate` и `bindingVersion`. Последний возвращает ненулевую версию текущей игровой привязки либо 0 при её отсутствии. После обработки admission приложение вызывает `TryInitialSync(connection)`; публичные SendSpawn/SendUpdate/SendDespawn запрещены до завершения initial sync и при смене/отзыве привязки. Повторный sync той же версии возвращает false. Ready означает успешную отправку baseline, не подтверждение применения клиентом. См. [Game Sessions API](Networking-GameSessions.md).
+
 ## 9. Ограничения текущей реализации
 
 1. Репликация ориентирована на authority-to-client; клиент не может через `ReplicationChannel` отправлять Spawn, Update или Despawn на сервер.
@@ -312,7 +316,7 @@ replicationChannel.SendUpdate(
 6. Нет встроенной аутентификации peer или шифрования. Проверка endpoint authority в `ReplicationChannel` не должна рассматриваться как механизм безопасности.
 7. Authority и его назначение задаются внешней сетевой архитектурой; автоматической выборки нового authority или migration здесь нет.
 8. `NetworkIdentityMapSynchronizer.Reconcile()` нужно вызывать явно. Уничтожение сущности очищает карту через событие World сразу, но изменение компонента identity обнаруживается при следующем Reconcile.
-9. Начальная синхронизация отправляет Spawn одним burst для текущих записей карты при `ApplicationConnectionReady`. Если начальная отправка не помещается в transport limits, соединение закрывается; snapshot scheduling, дробление, transactional apply и очистка replica World остаются будущими задачами. Успешная отправка не означает доставку или обработку всех Spawn. Последующие SendSpawn/SendUpdate/SendDespawn возвращают результат отправки: приложение обрабатывает false самостоятельно.
+9. Начальная синхронизация отправляет Spawn одним burst для текущих записей карты при `ApplicationConnectionReady` в автоматическом режиме или при явном `TryInitialSync` в ручном режиме. Если начальная отправка не помещается в transport limits, соединение закрывается; snapshot scheduling, дробление, transactional apply и очистка replica World остаются будущими задачами. Успешная отправка не означает доставку или обработку всех Spawn. Последующие SendSpawn/SendUpdate/SendDespawn возвращают результат отправки: приложение обрабатывает false самостоятельно.
 10. До использования с недоверенными данными требуется отдельная проверка deserialization budgets: текущий ReplicationMessageSerializer ограничивает component count через SerializationContext, но выделяет массив до чтения элементов. Лимит размера transport packet сам по себе не ограничивает такие выделения; задавай контекст под реальные сетевые схемы и проверяй count относительно доступных данных в сериализаторах.
 
 ## 10. Проверки реализации

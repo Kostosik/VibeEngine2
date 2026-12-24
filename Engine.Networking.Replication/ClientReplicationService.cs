@@ -19,7 +19,7 @@ public sealed class ClientReplicationService : IDisposable
     private readonly ClientReplicaRegistry _replicas;
 
     private readonly ClientReplicationStream _stream;
-
+    private ReplicationEnvelope? _pendingSnapshotConfirmation;
     private Exception? _fault;
 
     private bool _updating;
@@ -85,7 +85,8 @@ public sealed class ClientReplicationService : IDisposable
 
     public bool IsReady =>
         State == ClientReplicationState.Ready;
-
+    public bool HasPendingSnapshotConfirmation =>
+    _pendingSnapshotConfirmation.HasValue;
     public void Begin()
     {
         EnsureAvailable();
@@ -96,7 +97,12 @@ public sealed class ClientReplicationService : IDisposable
                 "Faulted replication must be disconnected " +
                 "before starting a new stream.");
         }
-
+        if (_stream.State ==
+        ClientReplicationState.Disconnected &&
+    !_replicas.IsWorldStateCurrent)
+        {
+            _stream.Disconnect();
+        }
         _stream.Begin();
     }
 
@@ -186,7 +192,15 @@ public sealed class ClientReplicationService : IDisposable
                     var envelope =
                         _serializer.Deserialize(payload.Span);
 
-                    _stream.Apply(envelope);
+                    if (_stream.Apply(envelope))
+                    {
+                        _pendingSnapshotConfirmation =
+                            new ReplicationEnvelope(
+                                envelope.Epoch,
+                                envelope.Sequence,
+                                envelope.ServerTick,
+                                ReplicationStreamOperation.SnapshotApplied);
+                    }
                 }
                 catch (Exception exception)
                 {
@@ -209,16 +223,82 @@ public sealed class ClientReplicationService : IDisposable
             _updating = false;
         }
     }
+    /// <summary>
+    /// Sends the pending snapshot confirmation.
+    /// Must be called on the owning application thread.
+    /// </summary>
+    public bool TrySendSnapshotConfirmation(
+        ReplicationConfirmationSender sender)
+    {
+        EnsureAvailable();
 
+        ArgumentNullException.ThrowIfNull(sender);
+
+        if (!_replicas.IsWorldStateCurrent)
+        {
+            SetFault(
+                new InvalidOperationException(
+                    "World state was restored."));
+
+            return false;
+        }
+
+        if (!IsReady ||
+            _pendingSnapshotConfirmation is not { } confirmation)
+        {
+            return false;
+        }
+
+        _updating = true;
+
+        try
+        {
+            var payload =
+                _serializer.Serialize(confirmation);
+
+            if (!sender(payload))
+            {
+                SetFault(
+                    new InvalidOperationException(
+                        "Snapshot confirmation was rejected."));
+
+                return false;
+            }
+
+            _pendingSnapshotConfirmation = null;
+
+            return true;
+        }
+        catch (Exception exception)
+        {
+            SetFault(exception);
+
+            throw;
+        }
+        finally
+        {
+            _updating = false;
+        }
+    }
     public void Disconnect()
     {
         EnsureAvailable();
 
-        DisconnectCore();
+        _updating = true;
+
+        try
+        {
+            DisconnectCore();
+        }
+        finally
+        {
+            _updating = false;
+        }
     }
 
     private void DisconnectCore()
     {
+        _pendingSnapshotConfirmation = null;
         _queue.Clear();
 
         try
@@ -239,20 +319,16 @@ public sealed class ClientReplicationService : IDisposable
     {
         _fault ??= exception;
 
+        _pendingSnapshotConfirmation = null;
+
         _queue.Clear();
     }
 
     private void CleanupFaultedStream()
     {
-        if (!_replicas.IsWorldStateCurrent)
-        {
-            // Old entity IDs cannot safely be used
-            // after restoring World.
-            return;
-        }
-
         if (_stream.State ==
-            ClientReplicationState.Disconnected)
+                ClientReplicationState.Disconnected &&
+            _replicas.IsWorldStateCurrent)
         {
             return;
         }
@@ -292,6 +368,8 @@ public sealed class ClientReplicationService : IDisposable
 
         EnsureAvailable();
 
+        _updating = true;
+
         try
         {
             DisconnectCore();
@@ -299,6 +377,8 @@ public sealed class ClientReplicationService : IDisposable
         finally
         {
             _disposed = true;
+
+            _updating = false;
         }
     }
 }

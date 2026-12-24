@@ -11,6 +11,11 @@ internal sealed class ReplicationPeerState
 {
     private readonly HashSet<NetworkEntityId>
         _knownEntities = new();
+    private int _expectedSnapshotEntityCount;
+    public long InitialSyncStartedAt { get; set; }
+    public ReplicationPeerSnapshot Snapshot { get; } =
+        new();
+
     public ReplicationPeerPublication Publication { get; } =
     new();
     public ReplicationPeerState(
@@ -53,7 +58,7 @@ internal sealed class ReplicationPeerState
     public ulong LastSequence { get; private set; }
 
     public Tick LastServerTick { get; private set; }
-
+    public Tick? LastPublicationTick { get; private set; }
     public ServerReplicationPeerState State
     {
         get;
@@ -67,6 +72,28 @@ internal sealed class ReplicationPeerState
         NetworkEntityId networkId)
     {
         return _knownEntities.Contains(networkId);
+    }
+
+    public bool NeedsPublication(Tick serverTick)
+    {
+        if (State != ServerReplicationPeerState.Ready ||
+            Publication.IsActive)
+        {
+            return false;
+        }
+
+        if (serverTick.Value <= LastServerTick.Value)
+        {
+            return false;
+        }
+
+        return LastPublicationTick is not { } lastTick ||
+            serverTick.Value > lastTick.Value;
+    }
+
+    public void MarkPublicationScheduled(Tick serverTick)
+    {
+        LastPublicationTick = serverTick;
     }
 
     public void CopyKnownEntitiesTo(
@@ -106,9 +133,11 @@ internal sealed class ReplicationPeerState
         {
             case ReplicationStreamOperation.SnapshotBegin:
 
+                _expectedSnapshotEntityCount =
+                    envelope.SnapshotEntityCount;
+
                 State =
-                    ServerReplicationPeerState
-                        .SendingSnapshot;
+                    ServerReplicationPeerState.SendingSnapshot;
 
                 break;
 
@@ -173,6 +202,8 @@ internal sealed class ReplicationPeerState
     {
         Publication.Clear();
 
+        Snapshot.Clear();
+
         State = ServerReplicationPeerState.Faulted;
     }
 
@@ -226,15 +257,17 @@ internal sealed class ReplicationPeerState
     {
         if (envelope.Operation !=
                 ReplicationStreamOperation.SnapshotBegin ||
+            envelope.SnapshotEntityCount < 0 ||
+            envelope.State is not null ||
             _knownEntities.Count != 0)
         {
             throw new InvalidOperationException(
-                "Expected outgoing SnapshotBegin.");
+                "Invalid outgoing SnapshotBegin.");
         }
     }
 
     private void ValidateSnapshotOperation(
-        ReplicationEnvelope envelope)
+    ReplicationEnvelope envelope)
     {
         if (envelope.ServerTick != LastServerTick)
         {
@@ -246,14 +279,24 @@ internal sealed class ReplicationPeerState
         {
             case ReplicationStreamOperation.Spawn:
 
+                if (_knownEntities.Count >=
+                    _expectedSnapshotEntityCount)
+                {
+                    throw new InvalidOperationException(
+                        "Snapshot entity count exceeded.");
+                }
+
                 ValidateSpawn(envelope);
 
                 break;
 
             case ReplicationStreamOperation.SnapshotEnd:
 
-                if (envelope.SnapshotEntityCount !=
-                    _knownEntities.Count)
+                if (envelope.State is not null ||
+                    envelope.SnapshotEntityCount !=
+                        _expectedSnapshotEntityCount ||
+                    _knownEntities.Count !=
+                        _expectedSnapshotEntityCount)
                 {
                     throw new InvalidOperationException(
                         "Outgoing snapshot count mismatch.");

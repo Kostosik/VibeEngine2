@@ -1,0 +1,43 @@
+﻿using Engine.Core.Time;
+
+namespace Engine.Networking.Replication;
+
+/// <summary>
+/// Immutable initial replication state shared
+/// by a group of synchronizing peers.
+/// </summary>
+internal sealed class ReplicationSnapshot
+{
+    private readonly ReplicatedEntityState[] _states;
+
+    public ReplicationSnapshot(
+        CapturedReplicationFrame frame)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+
+        ServerTick = frame.ServerTick;
+
+        StateRestoreVersion =
+            frame.StateRestoreVersion;
+
+        EncodedBytes = frame.EncodedBytes;
+
+        _states =
+            new ReplicatedEntityState[frame.Count];
+
+        frame.States.CopyTo(_states, 0);
+    }
+
+    public Tick ServerTick { get; }
+
+    public ulong StateRestoreVersion { get; }
+
+    public int EncodedBytes { get; }
+
+    public int Count => _states.Length;
+
+    public ReplicatedEntityState GetState(int index)
+    {
+        return _states[index];
+    }
+}

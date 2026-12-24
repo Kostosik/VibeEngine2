@@ -1,0 +1,549 @@
+﻿using Engine.Core.Time;
+using Engine.ECS;
+using Engine.ECS.Entities;
+using Engine.Networking.Connections;
+using Engine.Networking.Replication;
+using Engine.Serialization.Binary;
+
+namespace Engine.Tests.Networking.Replication;
+
+public sealed class InitialSyncIntegrationTests
+{
+    [Fact]
+    public void Snapshot_RequiresClientConfirmation()
+    {
+        using var fixture = new Fixture();
+
+        fixture.CreateEntity(100, 42);
+
+        fixture.Server.CaptureCompletedState(
+            new Tick(10));
+
+        fixture.Connect();
+
+        Assert.Equal(
+            3,
+            fixture.Server.Update(fixture.Deliver));
+
+        fixture.AssertPeerState(
+            ServerReplicationPeerState.AwaitingConfirmation);
+
+        Assert.Equal(0, fixture.Client.ReplicaCount);
+
+        Assert.False(
+            fixture.Client.HasPendingSnapshotConfirmation);
+
+        Assert.Equal(3, fixture.Client.Update());
+
+        Assert.True(fixture.Client.IsReady);
+
+        Assert.Equal(42, fixture.GetClientValue(100));
+
+        Assert.True(
+            fixture.Client.HasPendingSnapshotConfirmation);
+
+        fixture.AssertPeerState(
+            ServerReplicationPeerState.AwaitingConfirmation);
+
+        Assert.True(fixture.Confirm());
+
+        fixture.AssertPeerState(
+            ServerReplicationPeerState.Ready);
+
+        Assert.False(
+            fixture.Client.HasPendingSnapshotConfirmation);
+
+        Assert.False(fixture.Confirm());
+
+        // No redundant publication of the snapshot tick.
+        Assert.Equal(
+            0,
+            fixture.Server.Update(fixture.Deliver));
+    }
+
+    [Fact]
+    public void Snapshot_CatchesUpToLatestCapturedState()
+    {
+        using var fixture = new Fixture(
+            new ServerReplicationOptions
+            {
+                MaxPacketsPerPeerPerUpdate = 1
+            });
+
+        var removed = fixture.CreateEntity(100, 10);
+
+        var updated = fixture.CreateEntity(200, 20);
+
+        fixture.Server.CaptureCompletedState(
+            new Tick(10));
+
+        fixture.Connect();
+
+        // Send SnapshotBegin only.
+        Assert.Equal(
+            1,
+            fixture.Server.Update(fixture.Deliver));
+
+        fixture.Client.Update();
+
+        // Modify authoritative World during transfer.
+        fixture.ServerWorld.DestroyEntity(removed);
+
+        fixture.ServerMap.Unregister(removed);
+
+        fixture.ServerWorld.Get<TestComponent>(
+            updated) = new TestComponent(50);
+
+        fixture.CreateEntity(300, 30);
+
+        fixture.Server.CaptureCompletedState(
+            new Tick(11));
+
+        fixture.Pump(3);
+
+        Assert.True(fixture.Client.IsReady);
+
+        // Snapshot must still represent tick 10.
+        Assert.Equal(10, fixture.GetClientValue(100));
+
+        Assert.Equal(20, fixture.GetClientValue(200));
+
+        Assert.False(fixture.HasClientEntity(300));
+
+        Assert.True(fixture.Confirm());
+
+        // Despawn 100, Spawn 300, Update 200.
+        fixture.Pump(3);
+
+        Assert.False(fixture.HasClientEntity(100));
+
+        Assert.Equal(50, fixture.GetClientValue(200));
+
+        Assert.Equal(30, fixture.GetClientValue(300));
+
+        Assert.Equal(2, fixture.Client.ReplicaCount);
+
+        Assert.Equal(
+            new Tick(11),
+            fixture.Client.LastServerTick);
+
+        Assert.Equal(
+            0,
+            fixture.Server.Update(fixture.Deliver));
+
+        Assert.False(
+            fixture.Server.HasActivePublication);
+
+        Assert.False(
+            fixture.Server.HasActiveInitialSnapshot);
+    }
+
+    [Fact]
+    public void Snapshot_RespectsGlobalSendBudget()
+    {
+        using var fixture = new Fixture(
+            new ServerReplicationOptions
+            {
+                MaxPacketsPerPeerPerUpdate = 1,
+                MaxPacketsPerUpdate = 1,
+
+                MaxBytesPerPeerPerUpdate = 16 * 1024,
+                MaxBytesPerUpdate = 16 * 1024
+            });
+
+        fixture.CreateEntity(100, 42);
+
+        fixture.Server.CaptureCompletedState(
+            new Tick(10));
+
+        fixture.Connect();
+
+        var second = new ConnectionId(2);
+
+        Assert.True(
+            fixture.Server.TryAddPeer(second, 1));
+
+        var firstPackets = 0;
+
+        var secondPackets = 0;
+
+        bool Send(
+            ConnectionId connectionId,
+            ReadOnlyMemory<byte> payload)
+        {
+            if (connectionId == fixture.Connection)
+            {
+                firstPackets++;
+
+                return fixture.Deliver(
+                    connectionId,
+                    payload);
+            }
+
+            Assert.Equal(second, connectionId);
+
+            secondPackets++;
+
+            return true;
+        }
+
+        for (var i = 0; i < 6; i++)
+        {
+            Assert.Equal(
+                1,
+                fixture.Server.Update(Send));
+
+            fixture.Client.Update();
+        }
+
+        Assert.Equal(3, firstPackets);
+
+        Assert.Equal(3, secondPackets);
+
+        fixture.AssertPeerState(
+            ServerReplicationPeerState.AwaitingConfirmation);
+
+        Assert.True(
+            fixture.Server.TryGetPeerState(
+                second,
+                out var secondState));
+
+        Assert.Equal(
+            ServerReplicationPeerState.AwaitingConfirmation,
+            secondState);
+
+        Assert.False(
+            fixture.Server.HasActiveInitialSnapshot);
+
+        Assert.True(fixture.Confirm());
+    }
+
+    [Fact]
+    public void InvalidConfirmation_FaultsPeer()
+    {
+        using var fixture = new Fixture();
+
+        fixture.StartEmptySnapshot();
+
+        var serializer =
+            new ReplicationEnvelopeSerializer();
+
+        var payload = serializer.Serialize(
+            new ReplicationEnvelope(
+                fixture.Client.Epoch,
+                fixture.Client.LastSequence + 1,
+                fixture.Client.LastServerTick,
+                ReplicationStreamOperation.SnapshotApplied));
+
+        Assert.False(
+            fixture.Server.TryAcceptSnapshotConfirmation(
+                fixture.Connection,
+                1,
+                payload));
+
+        fixture.AssertPeerState(
+            ServerReplicationPeerState.Faulted);
+    }
+
+    [Fact]
+    public void StaleBinding_DoesNotFaultCurrentPeer()
+    {
+        using var fixture = new Fixture();
+
+        fixture.StartEmptySnapshot();
+
+        var serializer =
+            new ReplicationEnvelopeSerializer();
+
+        var payload = serializer.Serialize(
+            new ReplicationEnvelope(
+                fixture.Client.Epoch,
+                fixture.Client.LastSequence,
+                fixture.Client.LastServerTick,
+                ReplicationStreamOperation.SnapshotApplied));
+
+        Assert.False(
+            fixture.Server.TryAcceptSnapshotConfirmation(
+                fixture.Connection,
+                2,
+                payload));
+
+        fixture.AssertPeerState(
+            ServerReplicationPeerState.AwaitingConfirmation);
+
+        Assert.True(fixture.Confirm());
+
+        fixture.AssertPeerState(
+            ServerReplicationPeerState.Ready);
+    }
+
+    [Fact]
+    public void RejectedSend_FaultsPeerAndReleasesSnapshot()
+    {
+        using var fixture = new Fixture();
+
+        fixture.CreateEntity(100, 42);
+
+        fixture.Server.CaptureCompletedState(
+            new Tick(10));
+
+        fixture.Connect();
+
+        Assert.Equal(
+            0,
+            fixture.Server.Update(
+                (_, _) => false));
+
+        fixture.AssertPeerState(
+            ServerReplicationPeerState.Faulted);
+
+        Assert.False(
+            fixture.Server.HasActiveInitialSnapshot);
+
+        Assert.Equal(
+            0,
+            fixture.Server.Update(
+                (_, _) => throw new InvalidOperationException(
+                    "Faulted peer must not send packets.")));
+    }
+
+    [Fact]
+    public void InitialSyncTimeout_FaultsUnconfirmedPeer()
+    {
+        var time = new ManualTimeProvider();
+
+        using var fixture = new Fixture(
+            new ServerReplicationOptions
+            {
+                InitialSyncTimeout =
+                    TimeSpan.FromSeconds(5)
+            },
+            time);
+
+        fixture.StartEmptySnapshot();
+
+        time.Advance(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(
+            0,
+            fixture.Server.Update(fixture.Deliver));
+
+        fixture.AssertPeerState(
+            ServerReplicationPeerState.Faulted);
+
+        Assert.False(fixture.Confirm());
+
+        Assert.False(
+            fixture.Server.HasActiveInitialSnapshot);
+    }
+
+    private readonly record struct TestComponent(
+        int Value);
+
+    private sealed class TestComponentSerializer :
+        IBinarySerializer<TestComponent>
+    {
+        public void Serialize(
+            ref SerializationWriter writer,
+            TestComponent value)
+        {
+            writer.WriteInt32(value.Value);
+        }
+
+        public TestComponent Deserialize(
+            ref SerializationReader reader)
+        {
+            return new TestComponent(
+                reader.ReadInt32());
+        }
+    }
+
+    private sealed class ManualTimeProvider : TimeProvider
+    {
+        private long _timestamp;
+
+        public override long TimestampFrequency =>
+            TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp()
+        {
+            return _timestamp;
+        }
+
+        public void Advance(TimeSpan duration)
+        {
+            _timestamp += duration.Ticks;
+        }
+    }
+
+    private sealed class Fixture : IDisposable
+    {
+        public Fixture(
+            ServerReplicationOptions? options = null,
+            TimeProvider? timeProvider = null)
+        {
+            ServerWorld = new World();
+
+            ClientWorld = new World();
+
+            ServerMap = new NetworkEntityMap(ServerWorld);
+
+            ClientMap = new NetworkEntityMap(ClientWorld);
+
+            var registry =
+                new ReplicatedComponentRegistry();
+
+            registry.Register(
+                "test.component",
+                new TestComponentSerializer());
+
+            var stateService =
+                new ReplicationStateService(registry);
+
+            Server = new ServerReplicationService(
+                ServerWorld,
+                ServerMap,
+                stateService,
+                SerializationContext.Default,
+                options,
+                timeProvider: timeProvider);
+
+            Client = new ClientReplicationService(
+                ClientWorld,
+                ClientMap,
+                new ReplicationEntityService(stateService),
+                SerializationContext.Default);
+        }
+
+        public ConnectionId Connection { get; } =
+            new(1);
+
+        public World ServerWorld { get; }
+
+        public World ClientWorld { get; }
+
+        public NetworkEntityMap ServerMap { get; }
+
+        public NetworkEntityMap ClientMap { get; }
+
+        public ServerReplicationService Server { get; }
+
+        public ClientReplicationService Client { get; }
+
+        public EntityId CreateEntity(
+            ulong id,
+            int value)
+        {
+            var entity = ServerWorld.CreateEntity();
+
+            var networkId = new NetworkEntityId(id);
+
+            ServerWorld.Add(
+                entity,
+                new NetworkIdentity(networkId));
+
+            ServerWorld.Add(
+                entity,
+                new TestComponent(value));
+
+            ServerMap.Register(entity, networkId);
+
+            return entity;
+        }
+
+        public void Connect()
+        {
+            Client.Begin();
+
+            Assert.True(
+                Server.TryAddPeer(Connection, 1));
+        }
+
+        public bool Deliver(
+            ConnectionId connectionId,
+            ReadOnlyMemory<byte> payload)
+        {
+            Assert.Equal(Connection, connectionId);
+
+            return Client.EnqueuePacket(payload.Span);
+        }
+
+        public bool Confirm()
+        {
+            return Client.TrySendSnapshotConfirmation(
+                payload =>
+                    Server.TryAcceptSnapshotConfirmation(
+                        Connection,
+                        1,
+                        payload.Span));
+        }
+
+        public void Pump(int updates)
+        {
+            for (var i = 0; i < updates; i++)
+            {
+                Server.Update(Deliver);
+
+                Client.Update();
+            }
+        }
+
+        public void StartEmptySnapshot()
+        {
+            Server.CaptureCompletedState(
+                new Tick(10));
+
+            Connect();
+
+            Assert.Equal(2, Server.Update(Deliver));
+
+            Assert.Equal(2, Client.Update());
+
+            Assert.True(Client.IsReady);
+
+            AssertPeerState(
+                ServerReplicationPeerState.AwaitingConfirmation);
+        }
+
+        public bool HasClientEntity(ulong id)
+        {
+            return ClientMap.TryGetEntity(
+                new NetworkEntityId(id),
+                out _);
+        }
+
+        public int GetClientValue(ulong id)
+        {
+            Assert.True(
+                ClientMap.TryGetEntity(
+                    new NetworkEntityId(id),
+                    out var entity));
+
+            return ClientWorld
+                .GetReadOnly<TestComponent>(entity)
+                .Value;
+        }
+
+        public void AssertPeerState(
+            ServerReplicationPeerState expected)
+        {
+            Assert.True(
+                Server.TryGetPeerState(
+                    Connection,
+                    out var actual));
+
+            Assert.Equal(expected, actual);
+        }
+
+        public void Dispose()
+        {
+            Client.Dispose();
+
+            Server.Dispose();
+
+            ClientWorld.Dispose();
+
+            ServerWorld.Dispose();
+        }
+    }
+}

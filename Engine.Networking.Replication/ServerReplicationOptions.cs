@@ -2,6 +2,11 @@
 
 public sealed class ServerReplicationOptions
 {
+    public int MaxConcurrentInitialSyncs { get; init; } =
+    8;
+
+    public TimeSpan InitialSyncTimeout { get; init; } =
+        TimeSpan.FromSeconds(30);
     public TimeSpan PublicationTimeout { get; init; } =
     TimeSpan.FromSeconds(10);
     public int MaxReplicatedEntities { get; init; } =
@@ -52,7 +57,14 @@ public sealed class ServerReplicationOptions
 
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(
             MaxBytesPerUpdate);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(
+    MaxConcurrentInitialSyncs);
 
+        if (InitialSyncTimeout <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(InitialSyncTimeout));
+        }
         if (MaxReplicatedEntities >
             protocolLimits.MaxSnapshotEntities)
         {

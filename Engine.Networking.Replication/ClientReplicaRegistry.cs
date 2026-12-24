@@ -120,21 +120,39 @@ internal sealed class ClientReplicaRegistry
     {
         if (!IsWorldStateCurrent)
         {
-            throw new InvalidOperationException(
-                "Cannot clear replicas after World restore " +
-                "without resetting the replication stream.");
+            ResetAfterWorldRestore();
+
+            return;
         }
 
         foreach (var replica in _replicas)
         {
+            if (!IsWorldStateCurrent)
+            {
+                break;
+            }
+
             DestroyOwnedEntity(
                 replica.Key,
                 replica.Value);
         }
 
+        if (!IsWorldStateCurrent)
+        {
+            ResetAfterWorldRestore();
+
+            return;
+        }
+
         _replicas.Clear();
     }
+    private void ResetAfterWorldRestore()
+    {
+        _replicas.Clear();
 
+        _observedStateRestoreVersion =
+            _world.StateRestoreVersion;
+    }
     private EntityId RequireReplica(
         NetworkEntityId networkId)
     {
@@ -179,9 +197,19 @@ internal sealed class ClientReplicaRegistry
         NetworkEntityId networkId,
         EntityId entity)
     {
+        if (!IsWorldStateCurrent)
+        {
+            return;
+        }
+
         if (_world.Exists(entity))
         {
             _world.DestroyEntity(entity);
+        }
+
+        if (!IsWorldStateCurrent)
+        {
+            return;
         }
 
         if (_entityMap.TryGetEntity(

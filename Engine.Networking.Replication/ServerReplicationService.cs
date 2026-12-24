@@ -11,6 +11,11 @@ namespace Engine.Networking.Replication;
 /// </summary>
 public sealed class ServerReplicationService : IDisposable
 {
+    private ReplicationSnapshot? _initialSnapshot;
+
+    private bool _prioritizeInitialSync = true;
+
+    private int _nextSnapshotPeerIndex;
     private readonly ReplicationEnvelopeSerializer
     _serializer;
 
@@ -41,7 +46,7 @@ public sealed class ServerReplicationService : IDisposable
     private CapturedReplicationFrame? _activeFrame;
 
     private CapturedReplicationFrame? _latestFrame;
-
+    private Tick? _lastStartedPublicationTick;
     private ulong _lastEpoch;
 
     private ulong _observedStateRestoreVersion;
@@ -51,6 +56,30 @@ public sealed class ServerReplicationService : IDisposable
     private bool _hasCapturedFrame;
 
     private bool _disposed;
+
+    public bool IsWorldStateCurrent =>
+    _observedStateRestoreVersion ==
+    _world.StateRestoreVersion;
+    public int InitialSyncPeerCount
+    {
+        get
+        {
+            var count = 0;
+
+            foreach (var peer in _peers.Values)
+            {
+                if (peer.State is
+                    ServerReplicationPeerState.SendingSnapshot or
+                    ServerReplicationPeerState.AwaitingConfirmation ||
+                    peer.Snapshot.IsActive)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+    }
 
     public ServerReplicationService(
         World world,
@@ -94,10 +123,42 @@ public sealed class ServerReplicationService : IDisposable
     public int PeerCount => _peers.Count;
 
     public bool HasActivePublication =>
+        IsWorldStateCurrent &&
         _activeFrame is not null;
 
-    public bool HasPendingFrame =>
-        _latestFrame is not null;
+    public bool HasActiveInitialSnapshot =>
+        IsWorldStateCurrent &&
+        _initialSnapshot is not null;
+
+    public bool HasPendingFrame
+    {
+        get
+        {
+            if (!IsWorldStateCurrent)
+            {
+                return false;
+            }
+            if (_latestFrame is not { } frame)
+            {
+                return false;
+            }
+
+            if (_lastStartedPublicationTick != frame.ServerTick)
+            {
+                return true;
+            }
+
+            foreach (var peer in _peers.Values)
+            {
+                if (peer.NeedsPublication(frame.ServerTick))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
 
     public Tick LastCapturedTick =>
         _lastCapturedTick;
@@ -132,7 +193,11 @@ public sealed class ServerReplicationService : IDisposable
         var peer = new ReplicationPeerState(
             connectionId,
             bindingVersion,
-            epoch);
+            epoch)
+        {
+            InitialSyncStartedAt =
+                _timeProvider.GetTimestamp()
+        };
 
         _peers.Add(connectionId, peer);
 
@@ -154,7 +219,9 @@ public sealed class ServerReplicationService : IDisposable
         }
 
         peer.Publication.Clear();
+        peer.Snapshot.Clear();
 
+        ReleaseInitialSnapshotIfFinished();
         CompletePublicationIfFinished();
 
         return true;
@@ -176,6 +243,72 @@ public sealed class ServerReplicationService : IDisposable
         }
 
         state = peer.State;
+
+        return true;
+    }
+
+    /// <summary>
+    /// Processes a snapshot confirmation from the
+    /// currently admitted peer binding.
+    /// Must be called on the owning application thread.
+    /// </summary>
+    public bool TryAcceptSnapshotConfirmation(
+        ConnectionId connectionId,
+        ulong bindingVersion,
+        ReadOnlySpan<byte> payload)
+    {
+        EnsureAvailable();
+
+        if (!_peers.TryGetValue(
+                connectionId,
+                out var peer))
+        {
+            return false;
+        }
+
+        if (bindingVersion == 0 ||
+            peer.BindingVersion != bindingVersion)
+        {
+            return false;
+        }
+
+        if (peer.State !=
+            ServerReplicationPeerState.AwaitingConfirmation)
+        {
+            return false;
+        }
+
+        var elapsed =
+            _timeProvider.GetElapsedTime(
+                peer.InitialSyncStartedAt);
+
+        if (elapsed >= _options.InitialSyncTimeout)
+        {
+            peer.MarkFaulted();
+
+            return false;
+        }
+
+        ReplicationEnvelope envelope;
+
+        try
+        {
+            envelope =
+                _serializer.Deserialize(payload);
+        }
+        catch (InvalidDataException)
+        {
+            peer.MarkFaulted();
+
+            return false;
+        }
+
+        if (!peer.TryConfirmSnapshot(envelope))
+        {
+            peer.MarkFaulted();
+
+            return false;
+        }
 
         return true;
     }
@@ -208,37 +341,18 @@ public sealed class ServerReplicationService : IDisposable
     private bool TryBeginPublication()
     {
         if (_activeFrame is not null ||
-            _latestFrame is null)
+            _latestFrame is not { } frame)
         {
             return false;
         }
 
-        var hasReadyPeers = false;
-
-        foreach (var peer in _peers.Values)
-        {
-            if (peer.State ==
-                ServerReplicationPeerState.Ready)
-            {
-                hasReadyPeers = true;
-
-                break;
-            }
-        }
-
-        if (!hasReadyPeers)
-        {
-            return false;
-        }
-
-        var frame = _latestFrame;
+        var hasParticipants = false;
 
         try
         {
             foreach (var peer in _peers.Values)
             {
-                if (peer.State !=
-                    ServerReplicationPeerState.Ready)
+                if (!peer.NeedsPublication(frame.ServerTick))
                 {
                     continue;
                 }
@@ -247,6 +361,8 @@ public sealed class ServerReplicationService : IDisposable
                     frame,
                     peer,
                     _planner);
+
+                hasParticipants = true;
             }
         }
         catch
@@ -259,9 +375,23 @@ public sealed class ServerReplicationService : IDisposable
             throw;
         }
 
+        if (!hasParticipants)
+        {
+            return false;
+        }
+
+        foreach (var peer in _peers.Values)
+        {
+            if (peer.Publication.IsActive)
+            {
+                peer.MarkPublicationScheduled(
+                    frame.ServerTick);
+            }
+        }
+
         _activeFrame = frame;
 
-        _latestFrame = null;
+        _lastStartedPublicationTick = frame.ServerTick;
 
         _publicationStartedAt =
             _timeProvider.GetTimestamp();
@@ -283,68 +413,46 @@ public sealed class ServerReplicationService : IDisposable
 
         try
         {
+            ExpireInitialSyncs();
+
             ExpirePublication();
 
             CompletePublicationIfFinished();
 
-            TryBeginPublication();
+            TryBeginInitialSync();
 
-            if (_activeFrame is null)
-            {
-                return 0;
-            }
+            TryBeginPublication();
 
             var globalBudget =
                 new ReplicationSendBudget(
                     _options.MaxPacketsPerUpdate,
                     _options.MaxBytesPerUpdate);
 
-            CollectSendPeers();
-
-            if (_sendPeers.Count == 0)
-            {
-                CompletePublicationIfFinished();
-
-                return 0;
-            }
-
             var sentPackets = 0;
 
-            var startIndex =
-                _nextPeerIndex % _sendPeers.Count;
-
-            for (var i = 0; i < _sendPeers.Count; i++)
+            if (_prioritizeInitialSync)
             {
-                var index =
-                    (startIndex + i) % _sendPeers.Count;
-
-                var peer = _sendPeers[index];
-
-                sentPackets += SendPeerOperations(
-                    peer,
+                sentPackets += SendInitialSnapshots(
                     sender,
                     ref globalBudget);
 
-                _nextPeerIndex =
-                    (index + 1) % _sendPeers.Count;
-
-                if (globalBudget.RemainingPackets == 0 ||
-                    globalBudget.RemainingBytes <
-                        ReplicationEnvelopeSerializer.HeaderSize)
-                {
-                    break;
-                }
+                sentPackets += SendLivePublications(
+                    sender,
+                    ref globalBudget);
             }
-
-            // Rotate the starting peer even when all peers
-            // were visited but some packets did not fit.
-            if (_nextPeerIndex == startIndex)
+            else
             {
-                _nextPeerIndex =
-                    (startIndex + 1) % _sendPeers.Count;
+                sentPackets += SendLivePublications(
+                    sender,
+                    ref globalBudget);
+
+                sentPackets += SendInitialSnapshots(
+                    sender,
+                    ref globalBudget);
             }
 
-            CompletePublicationIfFinished();
+            _prioritizeInitialSync =
+                !_prioritizeInitialSync;
 
             return sentPackets;
         }
@@ -402,62 +510,224 @@ public sealed class ServerReplicationService : IDisposable
                 operation.Operation,
                 operation.State);
 
-            peer.ValidateOutgoing(envelope);
-
-            var size =
-                _serializer.GetEncodedSize(envelope);
-
-            if (!peerBudget.CanSend(size) ||
-                !globalBudget.CanSend(size))
+            if (!TrySendEnvelope(
+                    peer,
+                    envelope,
+                    sender,
+                    ref peerBudget,
+                    ref globalBudget))
             {
                 break;
             }
 
-            var payload =
-                _serializer.Serialize(envelope);
-
-            // Charge attempted sends, including failures.
-            peerBudget.Consume(size);
-
-            globalBudget.Consume(size);
-
-            bool accepted;
-
-            try
-            {
-                accepted = sender(
-                    peer.ConnectionId,
-                    payload);
-            }
-            catch
-            {
-                peer.MarkFaulted();
-
-                throw;
-            }
-
-            if (!accepted)
-            {
-                peer.MarkFaulted();
-
-                break;
-            }
-
-            try
-            {
-                peer.CommitSent(envelope);
-
-                peer.Publication.Advance();
-            }
-            catch
-            {
-                peer.MarkFaulted();
-
-                throw;
-            }
+            peer.Publication.Advance();
 
             sentPackets++;
         }
+
+        return sentPackets;
+    }
+
+    private int SendPeerSnapshot(
+    ReplicationPeerState peer,
+    ReplicationPacketSender sender,
+    ref ReplicationSendBudget globalBudget)
+    {
+        var peerBudget =
+            new ReplicationSendBudget(
+                _options.MaxPacketsPerPeerPerUpdate,
+                _options.MaxBytesPerPeerPerUpdate);
+
+        var sentPackets = 0;
+
+        while (peerBudget.RemainingPackets > 0 &&
+               globalBudget.RemainingPackets > 0 &&
+               peer.Snapshot.TryPeek(
+                   peer,
+                   out var envelope))
+        {
+            if (!TrySendEnvelope(
+                    peer,
+                    envelope,
+                    sender,
+                    ref peerBudget,
+                    ref globalBudget))
+            {
+                break;
+            }
+
+            peer.Snapshot.Advance();
+
+            sentPackets++;
+
+            if (peer.Snapshot.IsCompleted)
+            {
+                peer.Snapshot.Clear();
+
+                break;
+            }
+        }
+
+        return sentPackets;
+    }
+
+    private void ReleaseInitialSnapshotIfFinished()
+    {
+        if (_initialSnapshot is null)
+        {
+            return;
+        }
+
+        foreach (var peer in _peers.Values)
+        {
+            if (peer.Snapshot.IsActive)
+            {
+                return;
+            }
+        }
+
+        _initialSnapshot = null;
+    }
+
+    private void ExpireInitialSyncs()
+    {
+        foreach (var peer in _peers.Values)
+        {
+            if (peer.State is
+                ServerReplicationPeerState.Ready or
+                ServerReplicationPeerState.Faulted)
+            {
+                continue;
+            }
+
+            var elapsed =
+                _timeProvider.GetElapsedTime(
+                    peer.InitialSyncStartedAt);
+
+            if (elapsed >= _options.InitialSyncTimeout)
+            {
+                peer.MarkFaulted();
+            }
+        }
+
+        ReleaseInitialSnapshotIfFinished();
+    }
+
+    private int SendInitialSnapshots(
+    ReplicationPacketSender sender,
+    ref ReplicationSendBudget globalBudget)
+    {
+        _sendPeers.Clear();
+
+        foreach (var peer in _peers.Values)
+        {
+            if (peer.Snapshot.IsActive)
+            {
+                _sendPeers.Add(peer);
+            }
+        }
+
+        if (_sendPeers.Count == 0)
+        {
+            return 0;
+        }
+
+        var sentPackets = 0;
+
+        var startIndex =
+            _nextSnapshotPeerIndex % _sendPeers.Count;
+
+        for (var i = 0; i < _sendPeers.Count; i++)
+        {
+            var index =
+                (startIndex + i) % _sendPeers.Count;
+
+            var peer = _sendPeers[index];
+
+            sentPackets += SendPeerSnapshot(
+                peer,
+                sender,
+                ref globalBudget);
+
+            _nextSnapshotPeerIndex =
+                (index + 1) % _sendPeers.Count;
+
+            if (globalBudget.RemainingPackets == 0 ||
+                globalBudget.RemainingBytes <
+                    ReplicationEnvelopeSerializer.HeaderSize)
+            {
+                break;
+            }
+        }
+
+        if (_nextSnapshotPeerIndex == startIndex)
+        {
+            _nextSnapshotPeerIndex =
+                (startIndex + 1) % _sendPeers.Count;
+        }
+
+        _sendPeers.Clear();
+
+        ReleaseInitialSnapshotIfFinished();
+
+        return sentPackets;
+    }
+
+    private int SendLivePublications(
+    ReplicationPacketSender sender,
+    ref ReplicationSendBudget globalBudget)
+    {
+        if (_activeFrame is null)
+        {
+            return 0;
+        }
+
+        CollectSendPeers();
+
+        if (_sendPeers.Count == 0)
+        {
+            CompletePublicationIfFinished();
+
+            return 0;
+        }
+
+        var sentPackets = 0;
+
+        var startIndex =
+            _nextPeerIndex % _sendPeers.Count;
+
+        for (var i = 0; i < _sendPeers.Count; i++)
+        {
+            var index =
+                (startIndex + i) % _sendPeers.Count;
+
+            var peer = _sendPeers[index];
+
+            sentPackets += SendPeerOperations(
+                peer,
+                sender,
+                ref globalBudget);
+
+            _nextPeerIndex =
+                (index + 1) % _sendPeers.Count;
+
+            if (globalBudget.RemainingPackets == 0 ||
+                globalBudget.RemainingBytes <
+                    ReplicationEnvelopeSerializer.HeaderSize)
+            {
+                break;
+            }
+        }
+
+        if (_nextPeerIndex == startIndex)
+        {
+            _nextPeerIndex =
+                (startIndex + 1) % _sendPeers.Count;
+        }
+
+        _sendPeers.Clear();
+
+        CompletePublicationIfFinished();
 
         return sentPackets;
     }
@@ -490,6 +760,53 @@ public sealed class ServerReplicationService : IDisposable
         }
     }
 
+    private bool TrySendEnvelope(
+    ReplicationPeerState peer,
+    ReplicationEnvelope envelope,
+    ReplicationPacketSender sender,
+    ref ReplicationSendBudget peerBudget,
+    ref ReplicationSendBudget globalBudget)
+    {
+        EnsureWorldStateCurrent();
+        peer.ValidateOutgoing(envelope);
+
+        var size =
+            _serializer.GetEncodedSize(envelope);
+
+        if (!peerBudget.CanSend(size) ||
+            !globalBudget.CanSend(size))
+        {
+            return false;
+        }
+
+        var payload =
+            _serializer.Serialize(envelope);
+
+        peerBudget.Consume(size);
+
+        globalBudget.Consume(size);
+
+        try
+        {
+            if (!sender(peer.ConnectionId, payload))
+            {
+                peer.MarkFaulted();
+
+                return false;
+            }
+            EnsureWorldStateCurrent();
+            peer.CommitSent(envelope);
+
+            return true;
+        }
+        catch
+        {
+            peer.MarkFaulted();
+
+            throw;
+        }
+    }
+
     private void CompletePublicationIfFinished()
     {
         if (_activeFrame is null)
@@ -514,24 +831,115 @@ public sealed class ServerReplicationService : IDisposable
         _activeFrame = null;
     }
 
+    private void TryBeginInitialSync()
+    {
+        if (_initialSnapshot is not null ||
+            _latestFrame is null)
+        {
+            return;
+        }
+
+        var availableSlots =
+            _options.MaxConcurrentInitialSyncs -
+            InitialSyncPeerCount;
+
+        if (availableSlots <= 0)
+        {
+            return;
+        }
+
+        foreach (var peer in _peers.Values)
+        {
+            if (peer.State !=
+                    ServerReplicationPeerState.AwaitingSnapshot ||
+                peer.Snapshot.IsActive)
+            {
+                continue;
+            }
+
+            _initialSnapshot ??=
+                new ReplicationSnapshot(_latestFrame);
+
+            peer.Snapshot.Begin(_initialSnapshot);
+
+            availableSlots--;
+
+            if (availableSlots == 0)
+            {
+                break;
+            }
+        }
+    }
+
     private void EnsureAvailable()
     {
         ObjectDisposedException.ThrowIf(
             _disposed,
             this);
+
         if (_updating)
         {
             throw new InvalidOperationException(
                 "Server replication operations " +
                 "cannot be reentrant.");
         }
-        if (_world.StateRestoreVersion !=
-            _observedStateRestoreVersion)
+    }
+    private void EnsureWorldStateCurrent()
+    {
+        if (!IsWorldStateCurrent)
         {
             throw new InvalidOperationException(
                 "World was restored during " +
                 "server replication.");
         }
+    }
+
+    /// <summary>
+    /// Invalidates replication streams and captured state
+    /// after restoring the authoritative World.
+    /// Existing peers must be removed before starting
+    /// new replication streams.
+    /// </summary>
+    public bool ResetAfterWorldRestore()
+    {
+        EnsureAvailable();
+
+        if (IsWorldStateCurrent)
+        {
+            return false;
+        }
+
+        foreach (var peer in _peers.Values)
+        {
+            peer.MarkFaulted();
+        }
+
+        _activeFrame = null;
+
+        _latestFrame = null;
+
+        _initialSnapshot = null;
+
+        _lastStartedPublicationTick = null;
+
+        _lastCapturedTick = default;
+
+        _hasCapturedFrame = false;
+
+        _publicationStartedAt = 0;
+
+        _nextPeerIndex = 0;
+
+        _nextSnapshotPeerIndex = 0;
+
+        _prioritizeInitialSync = true;
+
+        _sendPeers.Clear();
+
+        _observedStateRestoreVersion =
+            _world.StateRestoreVersion;
+
+        return true;
     }
 
     public void Dispose()
@@ -549,14 +957,16 @@ public sealed class ServerReplicationService : IDisposable
         foreach (var peer in _peers.Values)
         {
             peer.Publication.Clear();
+
+            peer.Snapshot.Clear();
         }
 
         _peers.Clear();
 
         _activeFrame = null;
-
+        _lastStartedPublicationTick = null;
         _latestFrame = null;
-
+        _initialSnapshot = null;
         _disposed = true;
     }
 }

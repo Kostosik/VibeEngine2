@@ -98,45 +98,49 @@ public sealed class PeerMembershipAdapter : IDisposable
                     continue;
                 }
 
-                bool approved;
-                ParticipantId resume = default;
                 try
                 {
-                    approved = _approve(peer);
+                    var approved = _approve(peer);
+                    var resume = ParticipantId.Invalid;
                     if (approved && !_disposed && IsCurrent(peer, client))
                     {
                         resume = _resolveResume?.Invoke(peer) ?? ParticipantId.Invalid;
                     }
-                }
-                catch
-                {
-                    if (IsCurrent(peer, client))
+
+                    if (!IsCurrent(peer, client))
                     {
-                        _network.Disconnect(peer.ConnectionId);
+                        continue;
                     }
 
-                    throw;
-                }
+                    if (_disposed || _game.IsDisposed || !approved)
+                    {
+                        RejectAdmission(peer, client);
+                        continue;
+                    }
 
-                if (_disposed || !IsCurrent(peer, client))
-                {
-                    continue;
-                }
-
-                if (approved)
-                {
                     if (!resume.IsValid)
                     {
                         _game.AddRemoteParticipant(client);
                     }
                     else if (!_game.TryResumeParticipant(resume, client))
                     {
-                        _network.Disconnect(peer.ConnectionId);
+                        RejectAdmission(peer, client);
                     }
                 }
-                else
+                catch (Exception admissionError)
                 {
-                    _network.Disconnect(peer.ConnectionId);
+                    try
+                    {
+                        RejectAdmission(peer, client);
+                    }
+                    catch (Exception cleanupError)
+                    {
+                        throw new AggregateException(
+                            "Game admission and cleanup failed.",
+                            admissionError, cleanupError);
+                    }
+
+                    throw;
                 }
             }
         }
@@ -151,7 +155,8 @@ public sealed class PeerMembershipAdapter : IDisposable
         [NotNullWhen(true)] out GameSessionParticipant? participant)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_protocol.TryGetClientId(connection, out var client) &&
+        if (!_game.IsDisposed &&
+            _protocol.TryGetClientId(connection, out var client) &&
             _game.TryGetParticipantByClient(client, out participant) &&
             participant.HasNetworkBinding)
         {
@@ -160,6 +165,26 @@ public sealed class PeerMembershipAdapter : IDisposable
 
         participant = null;
         return false;
+    }
+
+    private void RejectAdmission(NetworkPeer peer, NetworkClientId client)
+    {
+        try
+        {
+            if (!_game.IsDisposed &&
+                _game.TryGetParticipantByClient(client, out var participant))
+            {
+                _game.DisconnectParticipant(client);
+                _game.RemoveParticipant(participant.Id);
+            }
+        }
+        finally
+        {
+            if (IsCurrent(peer, client))
+            {
+                _network.Disconnect(peer.ConnectionId);
+            }
+        }
     }
 
     private bool IsCurrent(NetworkPeer peer, NetworkClientId client) =>

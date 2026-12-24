@@ -5,6 +5,7 @@ namespace Engine.Graphics.Fonts;
 
 internal sealed class FontResource : IDisposable
 {
+    private bool _disposed;
     public FontResource(
         FontHandle handle,
         FontDescription description,
@@ -39,6 +40,13 @@ internal sealed class FontResource : IDisposable
 
     public void Dispose()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+
         FontInfo.Dispose();
     }
 }

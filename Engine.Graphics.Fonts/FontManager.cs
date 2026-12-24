@@ -14,7 +14,8 @@ public sealed class FontManager :
     private bool _disposed;
     private const int CyrillicFirstCodepoint = 0x0400;
     private const int CyrillicCodepointCount = 256;
-
+    private const int MaxAtlasDimension = 4096;
+    private const int FallbackCodepoint = '?';
     private readonly ITextureManager _textures;
 
     private readonly Dictionary<
@@ -39,8 +40,8 @@ public sealed class FontManager :
 
 
     public FontHandle Create(
-        ReadOnlyMemory<byte> data,
-        FontDescription description)
+    ReadOnlyMemory<byte> data,
+    FontDescription description)
     {
         ThrowIfDisposed();
 
@@ -53,8 +54,23 @@ public sealed class FontManager :
 
         description.Validate();
 
+        if (description.AtlasWidth > MaxAtlasDimension ||
+            description.AtlasHeight > MaxAtlasDimension)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(description),
+                $"Font atlas dimensions cannot exceed " +
+                $"{MaxAtlasDimension} pixels.");
+        }
+
         var fontData =
             data.ToArray();
+
+        var glyphs =
+            new Dictionary<int, FontGlyph>();
+
+        var textures =
+            new List<TextureHandle>();
 
         var fontInfo =
             StbTrueType.CreateFont(
@@ -67,12 +83,6 @@ public sealed class FontManager :
                 "Font data is not a valid TrueType/OpenType font.",
                 nameof(data));
         }
-
-        var glyphs =
-            new Dictionary<int, FontGlyph>();
-
-        var textures =
-            new List<TextureHandle>();
 
         try
         {
@@ -146,51 +156,66 @@ public sealed class FontManager :
                         textures);
                 }
             }
+
+            var handle =
+                new FontHandle(
+                    _nextId++);
+
+            var metrics =
+                CreateMetrics(
+                    fontInfo,
+                    description.PixelHeight);
+
+            var font =
+                new FontResource(
+                    handle,
+                    description,
+                    metrics,
+                    glyphs,
+                    textures,
+                    fontInfo,
+                    stbtt_ScaleForPixelHeight(
+                        fontInfo,
+                        description.PixelHeight));
+
+            _fonts.Add(
+                handle,
+                font);
+
+            return handle;
         }
-        catch
+        catch (Exception creationException)
         {
+            var errors = new List<Exception>();
+
+            ReleaseTextures(
+                textures,
+                errors);
+
             try
-            {
-                foreach (var texture in textures)
-                {
-                    _textures.Destroy(texture);
-                }
-            }
-            finally
             {
                 fontInfo.Dispose();
             }
+            catch (Exception exception)
+            {
+                errors.Add(exception);
+            }
 
-            throw;
+            if (errors.Count == 0)
+            {
+                throw;
+            }
+
+            errors.Insert(
+                0,
+                creationException);
+
+            throw new AggregateException(
+                "Font creation and resource cleanup failed.",
+                errors);
         }
-
-        var handle =
-            new FontHandle(
-                _nextId++);
-
-        var metrics =
-            CreateMetrics(
-                fontInfo,
-                description.PixelHeight);
-
-        var font =
-            new FontResource(
-                handle,
-                description,
-                metrics,
-                glyphs,
-                textures,
-                fontInfo,
-                stbtt_ScaleForPixelHeight(
-                    fontInfo,
-                    description.PixelHeight));
-
-        _fonts.Add(
-            handle,
-            font);
-
-        return handle;
     }
+
 
 
     public bool Exists(
@@ -200,42 +225,26 @@ public sealed class FontManager :
         return font.IsValid &&
                _fonts.ContainsKey(font);
     }
-
-    public FontGlyph GetGlyph(
-        FontHandle font,
-        int codepoint)
+    private static int ResolveCodepoint(
+    FontResource resource,
+    int codepoint)
     {
-        ThrowIfDisposed();
-        if (!Exists(font))
+        if (resource.Glyphs.ContainsKey(codepoint))
         {
-            throw new KeyNotFoundException(
-                $"Font '{font.Id}' does not exist.");
+            return codepoint;
         }
 
-        var resource =
-            _fonts[font];
-
-        if (resource.Glyphs.TryGetValue(
-                codepoint,
-                out var glyph))
+        if (resource.Glyphs.ContainsKey(FallbackCodepoint))
         {
-            return glyph;
+            return FallbackCodepoint;
         }
 
-        if (resource.Glyphs.TryGetValue(
-                '?',
-                out var fallback))
-        {
-            return fallback;
-        }
-
-        return default;
+        return -1;
     }
 
-    public float GetKerning(
-        FontHandle font,
-        int leftCodepoint,
-        int rightCodepoint)
+    public FontGlyph GetGlyph(
+    FontHandle font,
+    int codepoint)
     {
         ThrowIfDisposed();
 
@@ -247,27 +256,53 @@ public sealed class FontManager :
                 $"Font '{font.Id}' does not exist.");
         }
 
-        if (!resource.Glyphs.ContainsKey(leftCodepoint))
+        var resolvedCodepoint =
+            ResolveCodepoint(
+                resource,
+                codepoint);
+
+        return resolvedCodepoint >= 0
+            ? resource.Glyphs[resolvedCodepoint]
+            : default;
+    }
+
+
+    public float GetKerning(
+    FontHandle font,
+    int leftCodepoint,
+    int rightCodepoint)
+    {
+        ThrowIfDisposed();
+
+        if (!_fonts.TryGetValue(
+                font,
+                out var resource))
         {
-            leftCodepoint = '?';
+            throw new KeyNotFoundException(
+                $"Font '{font.Id}' does not exist.");
         }
 
-        if (!resource.Glyphs.ContainsKey(rightCodepoint))
-        {
-            rightCodepoint = '?';
-        }
+        var left =
+            ResolveCodepoint(
+                resource,
+                leftCodepoint);
 
-        if (!resource.Glyphs.ContainsKey(leftCodepoint) ||
-            !resource.Glyphs.ContainsKey(rightCodepoint))
+        var right =
+            ResolveCodepoint(
+                resource,
+                rightCodepoint);
+
+        if (left < 0 || right < 0)
         {
             return 0.0f;
         }
 
         return stbtt_GetCodepointKernAdvance(
             resource.FontInfo,
-            leftCodepoint,
-            rightCodepoint) * resource.Scale;
+            left,
+            right) * resource.Scale;
     }
+
 
 
     public FontMetrics GetMetrics(
@@ -282,6 +317,43 @@ public sealed class FontManager :
 
         return _fonts[font].Metrics;
     }
+
+    private void ReleaseTextures(
+    IReadOnlyList<TextureHandle> textures,
+    List<Exception> errors)
+    {
+        foreach (var texture in textures)
+        {
+            try
+            {
+                _textures.Destroy(texture);
+            }
+            catch (Exception exception)
+            {
+                errors.Add(exception);
+            }
+        }
+    }
+
+    private void ReleaseFont(
+    FontResource resource,
+    List<Exception> errors)
+    {
+        ReleaseTextures(
+            resource.Textures,
+            errors);
+
+        try
+        {
+            resource.Dispose();
+        }
+        catch (Exception exception)
+        {
+            errors.Add(exception);
+        }
+    }
+
+
 
     public void Destroy(
     FontHandle font)
@@ -329,33 +401,18 @@ public sealed class FontManager :
             return;
         }
 
+        _disposed = true;
+
         var errors = new List<Exception>();
 
         foreach (var font in _fonts.Values)
         {
-            foreach (var texture in font.Textures)
-            {
-                try
-                {
-                    _textures.Destroy(texture);
-                }
-                catch (Exception exception)
-                {
-                    errors.Add(exception);
-                }
-            }
-            try
-            {
-                font.Dispose();
-            }
-            catch (Exception exception)
-            {
-                errors.Add(exception);
-            }
+            ReleaseFont(
+                font,
+                errors);
         }
 
         _fonts.Clear();
-        _disposed = true;
 
         if (errors.Count > 0)
         {
@@ -364,6 +421,7 @@ public sealed class FontManager :
                 errors);
         }
     }
+
 
 
     private void ThrowIfDisposed()
@@ -401,30 +459,24 @@ public sealed class FontManager :
 
 
     private void BakeRange(
-        byte[] fontData,
-        stbtt_fontinfo fontInfo,
-        FontDescription description,
-        int firstCodepoint,
-        int codepointCount,
-        Dictionary<int, FontGlyph> glyphs,
-        List<TextureHandle> textures)
+    byte[] fontData,
+    stbtt_fontinfo fontInfo,
+    FontDescription description,
+    int firstCodepoint,
+    int codepointCount,
+    Dictionary<int, FontGlyph> glyphs,
+    List<TextureHandle> textures)
     {
-        var width =
-            description.AtlasWidth;
+        var width = description.AtlasWidth;
+        var height = description.AtlasHeight;
 
-        var height =
-            description.AtlasHeight;
+        var bakedChars =
+            new stbtt_bakedchar[codepointCount];
 
         while (true)
         {
             var bitmap =
-                new byte[
-                    width *
-                    height];
-
-            var bakedChars =
-                new StbTrueType.stbtt_bakedchar[
-                    codepointCount];
+                new byte[checked(width * height)];
 
             var result =
                 StbTrueType.stbtt_BakeFontBitmap(
@@ -453,8 +505,8 @@ public sealed class FontManager :
                 return;
             }
 
-            if (width >= 4096 &&
-                height >= 4096)
+            if (width >= MaxAtlasDimension &&
+                height >= MaxAtlasDimension)
             {
                 throw new InvalidOperationException(
                     $"Font atlas is too small for " +
@@ -462,16 +514,23 @@ public sealed class FontManager :
                     $"{firstCodepoint + codepointCount - 1:X4}.");
             }
 
-            if (width <= height)
+            if (width < MaxAtlasDimension &&
+                (width <= height ||
+                 height >= MaxAtlasDimension))
             {
-                width *= 2;
+                width = System.Math.Min(
+                    width * 2,
+                    MaxAtlasDimension);
             }
             else
             {
-                height *= 2;
+                height = System.Math.Min(
+                    height * 2,
+                    MaxAtlasDimension);
             }
         }
     }
+
 
     public FontTextMetrics MeasureText(
     FontHandle font,
@@ -653,7 +712,7 @@ public sealed class FontManager :
     {
         var rgba =
             new byte[
-                bitmap.Length * 4];
+                checked(bitmap.Length * 4)];
 
         for (var i = 0;
              i < bitmap.Length;

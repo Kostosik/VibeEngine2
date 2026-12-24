@@ -358,6 +358,8 @@ internal sealed class OpenGLFontRenderer :
         var x =
             command.Position.X;
 
+        var previousCodepoint = -1;
+
         ClipRegion? clipRegion = null;
 
         if (command.ClipRegion is not null)
@@ -376,12 +378,22 @@ internal sealed class OpenGLFontRenderer :
                 baseline +=
                     metrics.LineHeight * scale;
 
+                previousCodepoint = -1;
+
                 continue;
             }
 
             if (rune.Value == '\r')
             {
                 continue;
+            }
+
+            if (previousCodepoint >= 0)
+            {
+                x += _fonts.GetKerning(
+                    command.Font,
+                    previousCodepoint,
+                    rune.Value) * scale;
             }
 
             var glyph =
@@ -456,6 +468,8 @@ internal sealed class OpenGLFontRenderer :
             }
 
             x += glyph.Advance * scale;
+
+            previousCodepoint = rune.Value;
         }
 
         Flush();

@@ -28,5 +28,12 @@ public readonly record struct FontCodepointRange(
                 nameof(CodepointCount),
                 "The range exceeds the Unicode codepoint limit.");
         }
+        if (FirstCodepoint <= 0xDFFF &&
+    lastCodepoint >= 0xD800)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(CodepointCount),
+                "The range intersects Unicode surrogate codepoints.");
+        }
     }
 }

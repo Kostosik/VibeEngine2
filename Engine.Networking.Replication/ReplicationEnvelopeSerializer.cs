@@ -21,12 +21,18 @@ public sealed class ReplicationEnvelopeSerializer
         _limits.Validate();
     }
 
-    public byte[] Serialize(
-        ReplicationEnvelope envelope)
+    internal int GetEncodedSize(
+    ReplicationEnvelope envelope)
     {
         ValidateEnvelope(envelope);
 
-        var size = GetSerializedSize(envelope);
+        return GetSerializedSize(envelope);
+    }
+
+    public byte[] Serialize(
+        ReplicationEnvelope envelope)
+    {
+        var size = GetEncodedSize(envelope);
 
         var result = new byte[size];
 

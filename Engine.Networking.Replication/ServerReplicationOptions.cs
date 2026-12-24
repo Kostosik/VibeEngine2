@@ -1,0 +1,94 @@
+﻿namespace Engine.Networking.Replication;
+
+public sealed class ServerReplicationOptions
+{
+    public int MaxReplicatedEntities { get; init; } =
+        16384;
+
+    public int MaxCapturedBytes { get; init; } =
+        32 * 1024 * 1024;
+
+    public int MaxPeers { get; init; } =
+        256;
+
+    public int MaxPacketsPerPeerPerUpdate { get; init; } =
+        128;
+
+    public int MaxBytesPerPeerPerUpdate { get; init; } =
+        256 * 1024;
+
+    public int MaxPacketsPerUpdate { get; init; } =
+        4096;
+
+    public int MaxBytesPerUpdate { get; init; } =
+        4 * 1024 * 1024;
+
+    internal void Validate(
+        ReplicationProtocolLimits protocolLimits)
+    {
+        ArgumentNullException.ThrowIfNull(protocolLimits);
+
+        protocolLimits.Validate();
+
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(
+            MaxReplicatedEntities);
+
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(
+            MaxCapturedBytes);
+
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(
+            MaxPeers);
+
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(
+            MaxPacketsPerPeerPerUpdate);
+
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(
+            MaxBytesPerPeerPerUpdate);
+
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(
+            MaxPacketsPerUpdate);
+
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(
+            MaxBytesPerUpdate);
+
+        if (MaxReplicatedEntities >
+            protocolLimits.MaxSnapshotEntities)
+        {
+            throw new ArgumentException(
+                "Replicated entity limit cannot exceed " +
+                "the protocol snapshot entity limit.");
+        }
+
+        if (MaxCapturedBytes <
+            protocolLimits.MaxPacketBytes)
+        {
+            throw new ArgumentException(
+                "Capture budget must allow at least " +
+                "one maximum-sized packet.");
+        }
+
+        if (MaxPacketsPerPeerPerUpdate >
+            MaxPacketsPerUpdate)
+        {
+            throw new ArgumentException(
+                "Peer packet budget cannot exceed " +
+                "the global packet budget.");
+        }
+
+        if (MaxBytesPerPeerPerUpdate >
+            MaxBytesPerUpdate)
+        {
+            throw new ArgumentException(
+                "Peer byte budget cannot exceed " +
+                "the global byte budget.");
+        }
+
+        if (MaxBytesPerPeerPerUpdate <
+            protocolLimits.MaxPacketBytes)
+        {
+            throw new ArgumentException(
+                "Peer byte budget must allow at least " +
+                "one maximum-sized packet.");
+        }
+    }
+}

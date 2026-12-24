@@ -108,13 +108,24 @@ public sealed class CommandDispatcher : IDisposable
 
                 var command = entry.Command;
 
-                if (entry.Guard is not null)
+                if (entry.HasGuard)
                 {
                     _queue.TryDequeueEntry(out _);
 
                     processedCount++;
 
-                    if (!entry.Guard(command))
+                    bool authorized;
+
+                    try
+                    {
+                        authorized = entry.EvaluateGuard();
+                    }
+                    finally
+                    {
+                        entry.ReleaseGuard();
+                    }
+
+                    if (!authorized)
                     {
                         continue;
                     }
@@ -131,7 +142,7 @@ public sealed class CommandDispatcher : IDisposable
                         $"'{commandType.Name}'.");
                 }
 
-                if (entry.Guard is null)
+                if (!entry.HasGuard)
                 {
                     _queue.TryDequeueEntry(out _);
 

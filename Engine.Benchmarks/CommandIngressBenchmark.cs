@@ -35,8 +35,98 @@ internal static class CommandIngressBenchmark
         Measure(100, 1);
         Measure(100, 4);
         Measure(500, 2);
-    }
 
+        Console.WriteLine("Plain Command Dispatch");
+        Console.WriteLine();
+
+        MeasurePlainDispatch(100);
+        MeasurePlainDispatch(1000);
+        MeasurePlainDispatch(10000);
+    }
+    private static void MeasurePlainDispatch(
+    int commandsPerTick)
+    {
+        var queue = new CommandQueue();
+
+        using var dispatcher =
+            new CommandDispatcher(queue);
+
+        var handler = new BenchmarkHandler();
+
+        using var registration =
+            dispatcher.Register(handler);
+
+        var command = new BenchmarkCommand();
+
+        void ProcessTick()
+        {
+            for (var i = 0; i < commandsPerTick; i++)
+            {
+                queue.Enqueue(command);
+            }
+
+            dispatcher.DispatchPending();
+        }
+
+        for (var i = 0; i < WarmupTicks; i++)
+        {
+            ProcessTick();
+        }
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        var initialCount = handler.Count;
+
+        var allocatedBefore =
+            GC.GetAllocatedBytesForCurrentThread();
+
+        var started = Stopwatch.GetTimestamp();
+
+        for (var i = 0; i < MeasurementTicks; i++)
+        {
+            ProcessTick();
+        }
+
+        var elapsed =
+            Stopwatch.GetElapsedTime(started);
+
+        var allocated =
+            GC.GetAllocatedBytesForCurrentThread() -
+            allocatedBefore;
+
+        var expectedCommands =
+            (long)commandsPerTick * MeasurementTicks;
+
+        if (handler.Count - initialCount != expectedCommands ||
+            queue.Count != 0)
+        {
+            throw new InvalidOperationException(
+                "Unexpected command dispatch result.");
+        }
+
+        var nsPerTick =
+            elapsed.TotalNanoseconds / MeasurementTicks;
+
+        var bytesPerTick =
+            (double)allocated / MeasurementTicks;
+
+        Console.WriteLine(
+            $"Plain Dispatch: {commandsPerTick} commands/tick");
+
+        Console.WriteLine(
+            $"  Time/tick: {nsPerTick:N1} ns");
+
+        Console.WriteLine(
+            $"  Alloc/tick: {bytesPerTick:N1} B");
+
+        Console.WriteLine(
+            $"  Time/command: " +
+            $"{nsPerTick / commandsPerTick:N1} ns");
+
+        Console.WriteLine();
+    }
     private static void Measure(
         int participantCount,
         int commandsPerParticipant)

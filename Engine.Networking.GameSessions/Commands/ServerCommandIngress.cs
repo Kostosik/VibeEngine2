@@ -17,7 +17,8 @@ public sealed class ServerCommandIngress : IDisposable
     private readonly record struct SequenceState(
         ulong BindingVersion,
         ulong LastSequence);
-
+    private readonly record struct AuthorizationState(CommandContext Context,ulong StateRestoreVersion);
+    private readonly CommandGuard<AuthorizationState> _commandGuard;
     private readonly GameSession _gameSession;
 
     private readonly PeerMembershipAdapter _membership;
@@ -57,7 +58,9 @@ public sealed class ServerCommandIngress : IDisposable
         _membership = membership;
         _commandQueue = commandQueue;
         _authorize = authorize;
-
+        _commandGuard =
+            new CommandGuard<AuthorizationState>(
+                EvaluateAuthorization);
         _pending = new PendingCommandQueue(
             options ?? new ServerCommandIngressOptions(),
             initialTick);
@@ -217,23 +220,32 @@ public sealed class ServerCommandIngress : IDisposable
     }
 
     private void SubmitGuardedCommand(
-        CommandContext context,
-        ICommand command)
+    CommandContext context,
+    ICommand command)
     {
         if (!IsCurrentParticipant(context))
         {
             return;
         }
 
-        var stateRestoreVersion =
-            _observedStateRestoreVersion;
+        var state = new AuthorizationState(
+            context,
+            _observedStateRestoreVersion);
 
         _commandQueue.Enqueue(
             command,
-            currentCommand => Authorize(
-                context,
-                stateRestoreVersion,
-                currentCommand));
+            _commandGuard,
+            in state);
+    }
+
+    private bool EvaluateAuthorization(
+    in AuthorizationState state,
+    ICommand command)
+    {
+        return Authorize(
+            state.Context,
+            state.StateRestoreVersion,
+            command);
     }
 
     private bool Authorize(

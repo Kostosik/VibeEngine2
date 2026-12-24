@@ -119,6 +119,96 @@ public sealed class NetworkCommandReceiverTests
     }
 
     [Fact]
+    public void Receive_EnforcesGlobalByteBudgetAcrossClients()
+    {
+        using var fixture = new Fixture(
+            new NetworkCommandRateLimits
+            {
+                MaxBytesPerSecondPerConnection = 512,
+                MaxBytesPerSecond = 768
+            });
+
+        fixture.ConnectSecondClient();
+
+        fixture.Admit();
+
+        // Exhaust the shared byte budget using
+        // packets from two different connections.
+
+        fixture.SendRaw(new byte[512]);
+
+        fixture.SendSecondRaw(new byte[256]);
+
+        Assert.Equal(
+            0,
+            fixture.Ingress.PendingCommandCount);
+
+        // The second connection still has individual
+        // capacity, but the global budget is exhausted.
+
+        fixture.SendSecond(1);
+
+        Assert.Equal(
+            0,
+            fixture.Ingress.PendingCommandCount);
+
+        fixture.Clock.Advance(
+            TimeSpan.FromSeconds(1));
+
+        fixture.SendSecond(1);
+
+        Assert.Equal(
+            1,
+            fixture.Ingress.PendingCommandCount);
+    }
+
+    [Fact]
+    public void Receive_EnforcesGlobalPacketBudgetAcrossClients()
+    {
+        using var fixture = new Fixture(
+            new NetworkCommandRateLimits
+            {
+                MaxPacketsPerSecondPerConnection = 2,
+                MaxPacketsPerSecond = 3
+            });
+
+        fixture.ConnectSecondClient();
+
+        fixture.Admit();
+
+        fixture.Send(1);
+        fixture.Send(2);
+
+        Assert.Equal(
+            2,
+            fixture.Ingress.PendingCommandCount);
+
+        fixture.SendSecond(1);
+
+        Assert.Equal(
+            3,
+            fixture.Ingress.PendingCommandCount);
+
+        // Second client still has individual capacity,
+        // but the global packet budget is exhausted.
+
+        fixture.SendSecond(2);
+
+        Assert.Equal(
+            3,
+            fixture.Ingress.PendingCommandCount);
+
+        fixture.Clock.Advance(
+            TimeSpan.FromSeconds(1));
+
+        fixture.SendSecond(2);
+
+        Assert.Equal(
+            4,
+            fixture.Ingress.PendingCommandCount);
+    }
+
+    [Fact]
     public void Receive_EnforcesByteBudget()
     {
         using var fixture = new Fixture(
@@ -196,7 +286,15 @@ public sealed class NetworkCommandReceiverTests
         private readonly NetworkCommandSender _sender;
 
         private readonly ConnectionId _connection;
+        private readonly ReplayCommandRegistry _registry;
 
+        private readonly string _address;
+
+        private NetworkSession? _secondClient;
+
+        private NetworkCommandSender? _secondSender;
+
+        private ConnectionId _secondConnection;
         public Fixture(
             NetworkCommandRateLimits? rateLimits = null)
         {
@@ -228,35 +326,35 @@ public sealed class NetworkCommandReceiverTests
                 AllowCommand,
                 new Tick(10));
 
-            var registry = new ReplayCommandRegistry();
+            _registry = new ReplayCommandRegistry();
 
-            registry.Register<TestCommand>("test");
+            _registry.Register<TestCommand>("test");
 
             Receiver = new NetworkCommandReceiver(
                 _server,
                 _membership,
                 Ingress,
-                registry,
+                _registry,
                 rateLimits: rateLimits,
                 timeProvider: Clock);
 
             _sender = new NetworkCommandSender(
                 _client,
-                registry);
+                _registry);
 
-            var address = Guid.NewGuid().ToString("N");
+            _address = Guid.NewGuid().ToString("N");
 
             _server.Start(
-                new NetworkListenEndpoint(address, 28501));
+                new NetworkListenEndpoint(_address, 28501));
 
             _client.Start(
                 new NetworkListenEndpoint(
-                    address + "-client",
+                    _address + "-client",
                     28502));
 
             _connection = _client.Connect(
                 new NetworkEndpoint(
-                    address,
+                    _address,
                     28501)).Id;
 
             Pump();
@@ -269,6 +367,70 @@ public sealed class NetworkCommandReceiverTests
         public ServerCommandIngress Ingress { get; }
 
         public NetworkCommandReceiver Receiver { get; }
+
+        public void ConnectSecondClient()
+        {
+            if (_secondClient is not null)
+            {
+                throw new InvalidOperationException(
+                    "Second client is already connected.");
+            }
+
+            _secondClient = new NetworkSession(
+                new LoopbackTransport(),
+                new NetworkProtocolOptions(
+                    NetworkProtocolRole.Client,
+                    Identity));
+
+            _secondSender = new NetworkCommandSender(
+                _secondClient,
+                _registry);
+
+            _secondClient.Start(
+                new NetworkListenEndpoint(
+                    _address + "-second-client",
+                    28503));
+
+            _secondConnection = _secondClient.Connect(
+                new NetworkEndpoint(
+                    _address,
+                    28501)).Id;
+
+            Pump();
+        }
+
+        public void SendSecond(ulong sequence)
+        {
+            Assert.NotNull(_secondSender);
+
+            Assert.True(
+                _secondSender.Send(
+                    _secondConnection,
+                    new NetworkCommandEnvelope(
+                        sequence,
+                        new Tick(10),
+                        new ICommand[]
+                        {
+                    new TestCommand(1)
+                        })));
+
+            Pump();
+        }
+
+        public void SendSecondRaw(byte[] payload)
+        {
+            Assert.NotNull(_secondClient);
+
+            Assert.True(
+                _secondClient.Send(
+                    _secondConnection,
+                    new NetworkPacket(
+                        NetworkCommandSender.EnvelopePacketId,
+                        NetworkChannel.Reliable,
+                        payload)));
+
+            Pump();
+        }
 
         public void Admit()
         {
@@ -316,6 +478,9 @@ public sealed class NetworkCommandReceiverTests
             for (var i = 0; i < 10; i++)
             {
                 _client.Update();
+
+                _secondClient?.Update();
+
                 _server.Update();
             }
         }
@@ -326,7 +491,7 @@ public sealed class NetworkCommandReceiverTests
             Ingress.Dispose();
 
             Queue.Clear();
-
+            _secondClient?.Dispose();
             _client.Dispose();
             _server.Dispose();
 

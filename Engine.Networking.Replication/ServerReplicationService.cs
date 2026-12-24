@@ -167,6 +167,7 @@ public sealed class ServerReplicationService : IDisposable
         ConnectionId connectionId,
         ulong bindingVersion)
     {
+        EnsureWorldStateCurrent();
         EnsureAvailable();
 
         if (!connectionId.IsValid)
@@ -246,7 +247,46 @@ public sealed class ServerReplicationService : IDisposable
 
         return true;
     }
+    public bool IsPeerBindingCurrent(
+    ConnectionId connectionId,
+    ulong bindingVersion)
+    {
+        EnsureAvailable();
 
+        return IsWorldStateCurrent &&
+            bindingVersion != 0 &&
+            _peers.TryGetValue(
+                connectionId,
+                out var peer) &&
+            peer.BindingVersion == bindingVersion &&
+            peer.State !=
+                ServerReplicationPeerState.Faulted;
+    }
+
+    public bool TryGetPeerBindingVersion(
+    ConnectionId connectionId,
+    out ulong bindingVersion)
+    {
+        ObjectDisposedException.ThrowIf(
+            _disposed,
+            this);
+
+        if (IsWorldStateCurrent &&
+            _peers.TryGetValue(
+                connectionId,
+                out var peer) &&
+            peer.State !=
+                ServerReplicationPeerState.Faulted)
+        {
+            bindingVersion = peer.BindingVersion;
+
+            return true;
+        }
+
+        bindingVersion = 0;
+
+        return false;
+    }
     /// <summary>
     /// Processes a snapshot confirmation from the
     /// currently admitted peer binding.
@@ -257,6 +297,7 @@ public sealed class ServerReplicationService : IDisposable
         ulong bindingVersion,
         ReadOnlySpan<byte> payload)
     {
+        EnsureWorldStateCurrent();
         EnsureAvailable();
 
         if (!_peers.TryGetValue(
@@ -320,6 +361,7 @@ public sealed class ServerReplicationService : IDisposable
     public void CaptureCompletedState(
         Tick serverTick)
     {
+        EnsureWorldStateCurrent();
         EnsureAvailable();
 
         if (_hasCapturedFrame &&
@@ -405,6 +447,7 @@ public sealed class ServerReplicationService : IDisposable
     /// </summary>
     public int Update(ReplicationPacketSender sender)
     {
+        EnsureWorldStateCurrent();
         EnsureAvailable();
 
         ArgumentNullException.ThrowIfNull(sender);

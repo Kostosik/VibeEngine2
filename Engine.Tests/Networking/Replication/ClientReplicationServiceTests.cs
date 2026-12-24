@@ -8,6 +8,68 @@ namespace Engine.Tests.Networking.Replication;
 public sealed class ClientReplicationServiceTests
 {
     [Fact]
+    public void Disconnect_ClearsPendingStreamState()
+    {
+        using var fixture = new Fixture();
+
+        fixture.StartSnapshotWithReplica();
+
+        var local = fixture.World.CreateEntity();
+
+        fixture.Enqueue(
+            4,
+            ReplicationStreamOperation.Update,
+            CreateState(100, 99),
+            tick: 11);
+
+        Assert.True(
+            fixture.Service.HasPendingSnapshotConfirmation);
+
+        Assert.Equal(1, fixture.Service.PendingPackets);
+
+        fixture.Service.Disconnect();
+
+        Assert.Equal(
+            ClientReplicationState.Disconnected,
+            fixture.Service.State);
+
+        Assert.Equal(0, fixture.Service.ReplicaCount);
+
+        Assert.Equal(0, fixture.Service.PendingPackets);
+
+        Assert.Equal(0, fixture.Service.PendingBytes);
+
+        Assert.Equal(0UL, fixture.Service.Epoch);
+
+        Assert.Equal(0UL, fixture.Service.LastSequence);
+
+        Assert.False(
+            fixture.Service.HasPendingSnapshotConfirmation);
+
+        Assert.True(fixture.World.Exists(local));
+
+        fixture.Service.Begin();
+
+        fixture.Enqueue(
+            1,
+            ReplicationStreamOperation.SnapshotBegin,
+            epoch: 2);
+
+        fixture.Enqueue(
+            2,
+            ReplicationStreamOperation.SnapshotEnd,
+            epoch: 2);
+
+        Assert.Equal(2, fixture.Service.Update());
+
+        Assert.True(fixture.Service.IsReady);
+
+        Assert.Equal(2UL, fixture.Service.Epoch);
+
+        Assert.True(fixture.World.Exists(local));
+    }
+
+    [Fact]
     public void Snapshot_AppliesOnlyDuringUpdate()
     {
         using var fixture = new Fixture();

@@ -139,6 +139,131 @@ public sealed class InitialSyncIntegrationTests
     }
 
     [Fact]
+    public void Reconnect_CreatesNewEpochAndSnapshot()
+    {
+        using var fixture = new Fixture();
+
+        var entity = fixture.CreateEntity(100, 42);
+
+        fixture.Server.CaptureCompletedState(
+            new Tick(10));
+
+        fixture.Connect();
+
+        fixture.Pump(1);
+
+        Assert.True(fixture.Confirm());
+
+        var previousEpoch = fixture.Client.Epoch;
+
+        fixture.Client.Disconnect();
+
+        Assert.True(
+            fixture.Server.RemovePeer(
+                fixture.Connection));
+
+        Assert.Equal(
+            ClientReplicationState.Disconnected,
+            fixture.Client.State);
+
+        Assert.Equal(0, fixture.Client.ReplicaCount);
+
+        Assert.Equal(0, fixture.Client.PendingPackets);
+
+        Assert.Equal(0, fixture.ClientMap.Count);
+
+        fixture.ServerWorld.Get<TestComponent>(
+            entity) = new TestComponent(99);
+
+        fixture.Server.CaptureCompletedState(
+            new Tick(11));
+
+        fixture.Client.Begin();
+
+        Assert.True(
+            fixture.Server.TryAddPeer(
+                fixture.Connection,
+                2));
+
+        fixture.Pump(1);
+
+        Assert.True(fixture.Client.IsReady);
+
+        Assert.True(
+            fixture.Client.Epoch > previousEpoch);
+
+        Assert.Equal(99, fixture.GetClientValue(100));
+
+        Assert.Equal(1, fixture.Client.ReplicaCount);
+
+        Assert.True(
+            fixture.Client.TrySendSnapshotConfirmation(
+                payload =>
+                    fixture.Server.TryAcceptSnapshotConfirmation(
+                        fixture.Connection,
+                        2,
+                        payload.Span)));
+
+        fixture.AssertPeerState(
+            ServerReplicationPeerState.Ready);
+    }
+
+    [Fact]
+    public void Reconnect_RejectsPreviousBindingConfirmation()
+    {
+        using var fixture = new Fixture();
+
+        fixture.StartEmptySnapshot();
+
+        var serializer =
+            new ReplicationEnvelopeSerializer();
+
+        var oldConfirmation = serializer.Serialize(
+            new ReplicationEnvelope(
+                fixture.Client.Epoch,
+                fixture.Client.LastSequence,
+                fixture.Client.LastServerTick,
+                ReplicationStreamOperation.SnapshotApplied));
+
+        fixture.Client.Disconnect();
+
+        Assert.True(
+            fixture.Server.RemovePeer(
+                fixture.Connection));
+
+        fixture.Client.Begin();
+
+        Assert.True(
+            fixture.Server.TryAddPeer(
+                fixture.Connection,
+                2));
+
+        fixture.Pump(1);
+
+        Assert.True(fixture.Client.IsReady);
+
+        Assert.False(
+            fixture.Server.TryAcceptSnapshotConfirmation(
+                fixture.Connection,
+                1,
+                oldConfirmation));
+
+        fixture.AssertPeerState(
+            ServerReplicationPeerState.AwaitingConfirmation);
+
+        Assert.True(
+            fixture.Client.TrySendSnapshotConfirmation(
+                payload =>
+                    fixture.Server.TryAcceptSnapshotConfirmation(
+                        fixture.Connection,
+                        2,
+                        payload.Span)));
+
+        fixture.AssertPeerState(
+            ServerReplicationPeerState.Ready);
+    }
+
+    [Fact]
     public void Snapshot_RespectsGlobalSendBudget()
     {
         using var fixture = new Fixture(

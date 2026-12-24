@@ -1,4 +1,5 @@
-﻿using Engine.Networking.GameSessions.Participants;
+using Engine.ECS;
+using Engine.Networking.GameSessions.Participants;
 using Engine.Networking.GameSessions.Sessions;
 using Engine.Networking.Protocol;
 
@@ -9,7 +10,8 @@ public sealed class GameSessionTests
     [Fact]
     public void AddParticipants_CreatesLocalAndRemoteParticipants()
     {
-        using var session = new GameSession();
+        using var world = new World();
+        using var session = new GameSession(world);
 
         var clientId = new NetworkClientId(10);
 
@@ -45,7 +47,8 @@ public sealed class GameSessionTests
     [Fact]
     public void AddRemoteParticipant_RejectsInvalidAndDuplicateClient()
     {
-        using var session = new GameSession();
+        using var world = new World();
+        using var session = new GameSession(world);
 
         var clientId = new NetworkClientId(10);
         var participant = session.AddRemoteParticipant(clientId);
@@ -68,7 +71,8 @@ public sealed class GameSessionTests
     [Fact]
     public void RemoveParticipant_ReleasesBindingWithoutReusingIdentity()
     {
-        using var session = new GameSession();
+        using var world = new World();
+        using var session = new GameSession(world);
 
         var clientId = new NetworkClientId(10);
         var participant = session.AddRemoteParticipant(clientId);
@@ -98,7 +102,8 @@ public sealed class GameSessionTests
     [Fact]
     public void Dispose_RemovesParticipantsAndRejectsFurtherOperations()
     {
-        var session = new GameSession();
+        using var world = new World();
+        using var session = new GameSession(world);
 
         var local = session.AddLocalParticipant();
         var remote = session.AddRemoteParticipant(

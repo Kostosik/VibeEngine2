@@ -45,6 +45,8 @@ public sealed class GameSessionParticipant
         State = ParticipantState.Active;
     }
 
+    public ulong BindingVersion { get; internal set; }
+
     public ParticipantId Id { get; }
 
     public ParticipantKind Kind { get; }

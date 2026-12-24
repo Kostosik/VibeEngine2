@@ -22,12 +22,14 @@ public sealed class UiLayoutContext
     public UiTheme Theme { get; }
 
     public Vector2 MeasureText(
-        string text,
-        float fontSize)
+    string text,
+    float fontSize)
     {
         if (string.IsNullOrEmpty(text) ||
+            !float.IsFinite(fontSize) ||
             fontSize <= 0.0f ||
-            !Theme.DefaultFont.IsValid)
+            !Theme.DefaultFont.IsValid ||
+            !_fonts.Exists(Theme.DefaultFont))
         {
             return Vector2.Zero;
         }
@@ -37,7 +39,8 @@ public sealed class UiLayoutContext
                 Theme.DefaultFont,
                 text);
 
-        if (metrics.LineHeight <= 0.0f)
+        if (!float.IsFinite(metrics.LineHeight) ||
+            metrics.LineHeight <= 0.0f)
         {
             return Vector2.Zero;
         }
@@ -50,4 +53,5 @@ public sealed class UiLayoutContext
             metrics.Width * scale,
             metrics.Height * scale);
     }
+
 }

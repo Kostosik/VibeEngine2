@@ -9,6 +9,7 @@
 	</PropertyGroup>
 
 	<ItemGroup>
+		<ProjectReference Include="..\Engine.Graphics.Fonts\Engine.Graphics.Fonts.csproj" />
 		<ProjectReference Include="..\Engine.Graphics\Engine.Graphics.csproj" />
 		<ProjectReference Include="..\Engine.Graphics.2D\Engine.Graphics2D.csproj" />
 		<ProjectReference Include="..\Engine.Graphics3D\Engine.Graphics3D.csproj" />

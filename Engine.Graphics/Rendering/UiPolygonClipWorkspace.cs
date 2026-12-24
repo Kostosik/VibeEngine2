@@ -1,15 +1,14 @@
 ﻿
 using Engine.Core.Math;
-using Engine.Graphics.Rendering;
 
-namespace Engine.Graphics.OpenGL.Rendering;
+namespace Engine.Graphics.Rendering;
 
 /// <summary>
 /// Reusable buffers for clipping convex polygons.
 /// The returned list is temporary and must be consumed
 /// before the next call to ClipPolygon.
 /// </summary>
-internal sealed class UiPolygonClipWorkspace
+public sealed class UiPolygonClipWorkspace
 {
     private readonly List<UiClipVertex> _first = new(8);
     private readonly List<UiClipVertex> _second = new(8);
@@ -33,7 +32,11 @@ internal sealed class UiPolygonClipWorkspace
         var orientation = MathF.Sign(SignedArea(clipVertices));
 
         if (orientation == 0.0f)
+        {
+            _first.Clear();
+
             return _first;
+        }
 
         var current = _first;
         var next = _second;

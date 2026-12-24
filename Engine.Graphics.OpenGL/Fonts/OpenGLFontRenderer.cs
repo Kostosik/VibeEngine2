@@ -27,7 +27,8 @@ internal sealed class OpenGLFontRenderer :
 
     private readonly List<float> _vertices =
         new(4096);
-
+    private readonly List<PositionedGlyph> _glyphs =
+    new(256);
     private float _width;
     private float _height;
 
@@ -316,30 +317,23 @@ internal sealed class OpenGLFontRenderer :
 
 
     public void Draw(
-        DrawUiTextCommand command)
+    DrawUiTextCommand command)
     {
         ThrowIfDisposed();
         EnsureFrameActive();
 
-        if (string.IsNullOrEmpty(command.Text) ||
-            command.FontSize <= 0.0f ||
-            !_fonts.Exists(command.Font))
+        TextGlyphLayout.Build(
+            _fonts,
+            command.Font,
+            command.Text,
+            command.FontSize,
+            command.Position,
+            _glyphs);
+
+        if (_glyphs.Count == 0)
         {
             return;
         }
-
-        var metrics =
-            _fonts.GetMetrics(
-                command.Font);
-
-        if (metrics.LineHeight <= 0.0f)
-        {
-            return;
-        }
-
-        var scale =
-            command.FontSize /
-            metrics.LineHeight;
 
         _gl.Uniform4(
             _colorLocation,
@@ -351,15 +345,6 @@ internal sealed class OpenGLFontRenderer :
                 command.Color.B / 255.0f),
             command.Color.A / 255.0f);
 
-        var baseline =
-            command.Position.Y +
-            metrics.Ascent * scale;
-
-        var x =
-            command.Position.X;
-
-        var previousCodepoint = -1;
-
         ClipRegion? clipRegion = null;
 
         if (command.ClipRegion is not null)
@@ -369,111 +354,65 @@ internal sealed class OpenGLFontRenderer :
                 command.ClipRect);
         }
 
-        foreach (var rune in command.Text.EnumerateRunes())
+        foreach (var glyph in _glyphs)
         {
-            if (rune.Value == '\n')
-            {
-                x = command.Position.X;
-
-                baseline +=
-                    metrics.LineHeight * scale;
-
-                previousCodepoint = -1;
-
-                continue;
-            }
-
-            if (rune.Value == '\r')
-            {
-                continue;
-            }
-
-            if (previousCodepoint >= 0)
-            {
-                x += _fonts.GetKerning(
-                    command.Font,
-                    previousCodepoint,
-                    rune.Value) * scale;
-            }
-
-            var glyph =
-                _fonts.GetGlyph(
-                    command.Font,
-                    rune.Value);
-
-            if (glyph.Texture.IsValid &&
-                glyph.Size.X > 0.0f &&
-                glyph.Size.Y > 0.0f &&
-                _textures.TryGetNativeHandle(
+            if (!_textures.TryGetNativeHandle(
                     glyph.Texture,
                     out var texture))
             {
-
-                if (_currentTexture != 0 &&
-                    _currentTexture != texture)
-                {
-                    Flush();
-                }
-
-                _currentTexture =
-                    texture;
-
-                var glyphX =
-                    x + glyph.Bearing.X * scale;
-
-                var glyphY =
-                    baseline + glyph.Bearing.Y * scale;
-
-                var glyphWidth =
-                    glyph.Size.X * scale;
-
-                var glyphHeight =
-                    glyph.Size.Y * scale;
-
-                if (clipRegion is not null)
-                {
-                    AddRegionClippedGlyph(
-                        glyphX,
-                        glyphY,
-                        glyphWidth,
-                        glyphHeight,
-                        glyph.UV,
-                        clipRegion,
-                        command.RotationDegrees,
-                        command.Position);
-                }
-                else if (command.ClipRect.HasValue)
-                {
-                    AddClippedQuad(
-                        glyphX,
-                        glyphY,
-                        glyphWidth,
-                        glyphHeight,
-                        glyph.UV,
-                        command.ClipRect.Value,
-                        command.RotationDegrees,
-                        command.Position);
-                }
-                else
-                {
-                    AddQuad(
-                        glyphX,
-                        glyphY,
-                        glyphWidth,
-                        glyphHeight,
-                        glyph.UV,
-                        command.RotationDegrees,
-                        command.Position);
-                }
+                continue;
             }
 
-            x += glyph.Advance * scale;
+            if (_currentTexture != 0 &&
+                _currentTexture != texture)
+            {
+                Flush();
+            }
 
-            previousCodepoint = rune.Value;
+            _currentTexture = texture;
+
+            var bounds = glyph.Bounds;
+
+            if (clipRegion is not null)
+            {
+                AddRegionClippedGlyph(
+                    bounds.X,
+                    bounds.Y,
+                    bounds.Width,
+                    bounds.Height,
+                    glyph.UV,
+                    clipRegion,
+                    command.RotationDegrees,
+                    command.Position);
+            }
+            else if (command.ClipRect.HasValue)
+            {
+                AddClippedQuad(
+                    bounds.X,
+                    bounds.Y,
+                    bounds.Width,
+                    bounds.Height,
+                    glyph.UV,
+                    command.ClipRect.Value,
+                    command.RotationDegrees,
+                    command.Position);
+            }
+            else
+            {
+                AddQuad(
+                    bounds.X,
+                    bounds.Y,
+                    bounds.Width,
+                    bounds.Height,
+                    glyph.UV,
+                    command.RotationDegrees,
+                    command.Position);
+            }
         }
 
         Flush();
     }
+
 
 
 

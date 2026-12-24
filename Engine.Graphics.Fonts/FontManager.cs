@@ -354,13 +354,12 @@ public sealed class FontManager :
     }
 
 
-
     public void Destroy(
-    FontHandle font)
+        FontHandle font)
     {
         ThrowIfDisposed();
 
-        if (!_fonts.TryGetValue(
+        if (!_fonts.Remove(
                 font,
                 out var resource))
         {
@@ -369,18 +368,9 @@ public sealed class FontManager :
 
         var errors = new List<Exception>();
 
-        foreach (var texture in resource.Textures)
-        {
-            try
-            {
-                _textures.Destroy(
-                    texture);
-            }
-            catch (Exception exception)
-            {
-                errors.Add(exception);
-            }
-        }
+        ReleaseFont(
+            resource,
+            errors);
 
         if (errors.Count > 0)
         {
@@ -388,11 +378,7 @@ public sealed class FontManager :
                 $"Font '{font.Id}' could not be fully released.",
                 errors);
         }
-        resource.Dispose();
-        _fonts.Remove(
-            font);
     }
-
 
     public void Dispose()
     {

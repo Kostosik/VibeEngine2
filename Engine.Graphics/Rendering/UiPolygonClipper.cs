@@ -1,14 +1,12 @@
-﻿
-using Engine.Core.Math;
-using Engine.Graphics.Rendering;
+﻿using Engine.Core.Math;
 
-namespace Engine.Graphics.OpenGL.Rendering;
+namespace Engine.Graphics.Rendering;
 
-internal readonly record struct UiClipVertex(
+public readonly record struct UiClipVertex(
     Vector2 Position,
     Vector2 UV);
 
-internal static class UiPolygonClipper
+public static class UiPolygonClipper
 {
     private const float Epsilon = 0.0001f;
 

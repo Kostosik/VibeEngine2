@@ -15,6 +15,7 @@ namespace Engine.Graphics.WebGL;
 public sealed class WebGLGraphicsDevice : IGraphicsDevice
 {
     private readonly WebGLTextureManager _textureManager;
+    private readonly FontManager _fontManager;
     private readonly WebGLGraphicsBufferManager _bufferManager;
     private readonly WebGLShaderManager _shaderManager;
     private readonly WebGLRenderTargetManager _renderTargetManager;
@@ -54,14 +55,8 @@ public sealed class WebGLGraphicsDevice : IGraphicsDevice
     public IRenderGraphExtensionRegistry RenderGraphExtensions =>
         _renderPipelineGraphBuilder.Extensions;
 
-    /// <summary>
-    /// Font management is not implemented by the current WebGL backend.
-    /// Accessing this property fails explicitly instead of returning a
-    /// non-functional font manager.
-    /// </summary>
     public IFontManager Fonts =>
-        throw new NotSupportedException(
-            "WebGL font management has not been implemented yet.");
+        _fontManager;
 
     public WebGLGraphicsDevice(
         WebGLGraphicsDeviceContext context,
@@ -80,6 +75,7 @@ public sealed class WebGLGraphicsDevice : IGraphicsDevice
         _logicalHeight = logicalHeight;
 
         WebGLTextureManager? textures = null;
+        FontManager? fonts = null;
         WebGLGraphicsBufferManager? buffers = null;
         WebGLShaderManager? shaders = null;
         WebGLRenderTargetManager? renderTargets = null;
@@ -91,7 +87,7 @@ public sealed class WebGLGraphicsDevice : IGraphicsDevice
         try
         {
             textures = new WebGLTextureManager(context);
-
+            fonts = new FontManager(textures);
             buffers = new WebGLGraphicsBufferManager(context);
 
             shaders = new WebGLShaderManager(context);
@@ -149,6 +145,7 @@ public sealed class WebGLGraphicsDevice : IGraphicsDevice
             // Передаём владение ресурсами устройству только после того,
             // как вся начальная композиция успешно создана.
             _textureManager = textures;
+            _fontManager = fonts;
             _bufferManager = buffers;
             _shaderManager = shaders;
             _renderTargetManager = renderTargets;
@@ -180,6 +177,7 @@ public sealed class WebGLGraphicsDevice : IGraphicsDevice
 
             TryDispose(fullscreenRenderer);
             TryDispose(renderTargets);
+            TryDispose(fonts);
             TryDispose(textures);
             TryDispose(buffers);
             TryDispose(shaders);
@@ -328,6 +326,7 @@ public sealed class WebGLGraphicsDevice : IGraphicsDevice
         DisposeResource(_dispatcher, errors);
         DisposeResource(_fullscreenRenderer, errors);
         DisposeResource(_renderTargetManager, errors);
+        DisposeResource(_fontManager, errors);
         DisposeResource(_textureManager, errors);
         DisposeResource(_bufferManager, errors);
         DisposeResource(_shaderManager, errors);

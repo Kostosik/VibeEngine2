@@ -290,7 +290,15 @@ Authoritative для индекса — ECS WorldPositionComponent. Доступ
 
 Подробности математики и иерархии см. в [Transform API](ECS/Transforms.md).
 
-## 8. Практические правила
+## 8. Области интереса и streaming
+
+WORLD-02 предоставляет multi-interest, объединение областей, residency-only pinning и hysteresis через `ChunkStreamingPolicy` и `ChunkStreamingService` в `Engine.Worlds.Chunks`. Игровой код задаёт полный набор источников интереса и закреплений; пространственный World не зависит от камер, игроков или сетевых peers.
+
+Residency, Simulation и Presentation — отдельные lifecycle-характеристики. Метка Suspended пока не исключает сущности из ECS-систем, а Irrelevant не скрывает содержимое автоматически. Населённые чанки защищены от выгрузки. Сетевой interest принадлежит Networking/Replication.
+
+Контракты, примеры и ограничения: [Chunk Lifecycle, Streaming и Persistence](Chunk-Lifecycle-Streaming-Persistence.md).
+
+## 9. Практические правила
 
 - Используй `Engine.ECS.World` для ECS-данных и `Engine.Worlds.World` для пространственной структуры.
 - Размещай сущности через `SpatialEntities`, чтобы позиционный компонент и индекс оставались согласованными.

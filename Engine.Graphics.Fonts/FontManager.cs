@@ -1,12 +1,11 @@
 ﻿using Engine.Core.Math;
-using Engine.Graphics.Fonts;
 using Engine.Graphics.Resources;
 using StbTrueTypeSharp;
 using static StbTrueTypeSharp.StbTrueType;
 
-namespace Engine.Graphics.OpenGL.Fonts;
+namespace Engine.Graphics.Fonts;
 
-internal sealed class OpenGLFontManager :
+public sealed class FontManager :
     IFontManager,
     IDisposable
 {
@@ -20,11 +19,11 @@ internal sealed class OpenGLFontManager :
 
     private readonly Dictionary<
         FontHandle,
-        OpenGLFont> _fonts = new();
+        FontResource> _fonts = new();
 
     private uint _nextId = 1;
 
-    public OpenGLFontManager(
+    public FontManager(
         ITextureManager textures)
     {
         ArgumentNullException.ThrowIfNull(
@@ -57,7 +56,7 @@ internal sealed class OpenGLFontManager :
         var fontData =
             data.ToArray();
 
-        using var fontInfo =
+        var fontInfo =
             StbTrueType.CreateFont(
                 fontData,
                 0);
@@ -150,9 +149,16 @@ internal sealed class OpenGLFontManager :
         }
         catch
         {
-            foreach (var texture in textures)
+            try
             {
-                _textures.Destroy(texture);
+                foreach (var texture in textures)
+                {
+                    _textures.Destroy(texture);
+                }
+            }
+            finally
+            {
+                fontInfo.Dispose();
             }
 
             throw;
@@ -163,19 +169,21 @@ internal sealed class OpenGLFontManager :
                 _nextId++);
 
         var metrics =
-            new FontMetrics(
-                description.PixelHeight * 0.8f,
-                -description.PixelHeight * 0.2f,
-                0.0f,
+            CreateMetrics(
+                fontInfo,
                 description.PixelHeight);
 
         var font =
-            new OpenGLFont(
+            new FontResource(
                 handle,
                 description,
                 metrics,
                 glyphs,
-                textures);
+                textures,
+                fontInfo,
+                stbtt_ScaleForPixelHeight(
+                    fontInfo,
+                    description.PixelHeight));
 
         _fonts.Add(
             handle,
@@ -230,14 +238,37 @@ internal sealed class OpenGLFontManager :
         int rightCodepoint)
     {
         ThrowIfDisposed();
-        if (!Exists(font))
+
+        if (!_fonts.TryGetValue(
+                font,
+                out var resource))
         {
             throw new KeyNotFoundException(
                 $"Font '{font.Id}' does not exist.");
         }
 
-        return 0.0f;
+        if (!resource.Glyphs.ContainsKey(leftCodepoint))
+        {
+            leftCodepoint = '?';
+        }
+
+        if (!resource.Glyphs.ContainsKey(rightCodepoint))
+        {
+            rightCodepoint = '?';
+        }
+
+        if (!resource.Glyphs.ContainsKey(leftCodepoint) ||
+            !resource.Glyphs.ContainsKey(rightCodepoint))
+        {
+            return 0.0f;
+        }
+
+        return stbtt_GetCodepointKernAdvance(
+            resource.FontInfo,
+            leftCodepoint,
+            rightCodepoint) * resource.Scale;
     }
+
 
     public FontMetrics GetMetrics(
         FontHandle font)
@@ -253,7 +284,7 @@ internal sealed class OpenGLFontManager :
     }
 
     public void Destroy(
-        FontHandle font)
+    FontHandle font)
     {
         ThrowIfDisposed();
 
@@ -279,25 +310,17 @@ internal sealed class OpenGLFontManager :
             }
         }
 
-        try
-        {
-            resource.Dispose();
-        }
-        catch (Exception exception)
-        {
-            errors.Add(exception);
-        }
-
         if (errors.Count > 0)
         {
             throw new AggregateException(
                 $"Font '{font.Id}' could not be fully released.",
                 errors);
         }
-
+        resource.Dispose();
         _fonts.Remove(
             font);
     }
+
 
     public void Dispose()
     {
@@ -321,7 +344,6 @@ internal sealed class OpenGLFontManager :
                     errors.Add(exception);
                 }
             }
-
             try
             {
                 font.Dispose();
@@ -338,10 +360,11 @@ internal sealed class OpenGLFontManager :
         if (errors.Count > 0)
         {
             throw new AggregateException(
-                "One or more OpenGL font resources could not be released.",
+                "One or more font resources could not be released.",
                 errors);
         }
     }
+
 
     private void ThrowIfDisposed()
     {
@@ -349,6 +372,33 @@ internal sealed class OpenGLFontManager :
             _disposed,
             this);
     }
+
+    private static unsafe FontMetrics CreateMetrics(
+    stbtt_fontinfo fontInfo,
+    int pixelHeight)
+    {
+        var ascent = 0;
+        var descent = 0;
+        var lineGap = 0;
+
+        stbtt_GetFontVMetrics(
+            fontInfo,
+            &ascent,
+            &descent,
+            &lineGap);
+
+        var scale =
+            stbtt_ScaleForPixelHeight(
+                fontInfo,
+                pixelHeight);
+
+        return new FontMetrics(
+            ascent * scale,
+            descent * scale,
+            lineGap * scale,
+            (ascent - descent + lineGap) * scale);
+    }
+
 
     private void BakeRange(
         byte[] fontData,

@@ -36,7 +36,7 @@ public sealed class OpenGLGraphicsDevice
     private readonly OpenGLTextureManager _textureManager;
     private readonly OpenGLTextureRenderer _textureRenderer;
 
-    private readonly OpenGLFontManager _fontManager;
+    private readonly FontManager _fontManager;
     private readonly OpenGLFontRenderer _fontRenderer;
 
     private readonly OpenGLGraphicsBufferManager _bufferManager;
@@ -143,7 +143,7 @@ public sealed class OpenGLGraphicsDevice
                     camera);
 
             _fontManager =
-                new OpenGLFontManager(
+                new FontManager(
                     _textureManager);
 
             _fontRenderer = new OpenGLFontRenderer(

@@ -21,7 +21,7 @@ public sealed class OpenGLFontManagerTests
             ThrowOnCreateCall = 2
         };
 
-        using var fonts = new OpenGLFontManager(textures);
+        using var fonts = new FontManager(textures);
 
         Assert.Throws<InvalidOperationException>(
             () => fonts.Create(
@@ -43,7 +43,7 @@ public sealed class OpenGLFontManagerTests
 
         var textures = new TestTextureManager();
 
-        using var fonts = new OpenGLFontManager(textures);
+        using var fonts = new FontManager(textures);
 
         var font = fonts.Create(
             fontData,
@@ -83,7 +83,7 @@ public sealed class OpenGLFontManagerTests
 
         var textures = new TestTextureManager();
 
-        using var fonts = new OpenGLFontManager(textures);
+        using var fonts = new FontManager(textures);
 
         var font = fonts.Create(
             fontData,

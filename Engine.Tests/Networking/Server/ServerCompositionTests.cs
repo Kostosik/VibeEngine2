@@ -836,7 +836,9 @@ public sealed class ServerCompositionTests
                     serverNode,
                     SerializationContext.Default,
                     manualInitialSync: true,
-                    canReplicate: connection => _membership?.TryGetParticipant(connection, out _) == true);
+                    canReplicate: connection => _membership?.TryGetParticipant(connection, out _) == true,
+                    bindingVersion: connection => _membership?.TryGetParticipant(connection, out var participant) == true
+                        ? participant!.BindingVersion : 0);
 
                 _replicationWorld = world;
                 _entityMap = entityMap;

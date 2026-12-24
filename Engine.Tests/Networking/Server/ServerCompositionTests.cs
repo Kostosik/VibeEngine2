@@ -1,6 +1,9 @@
 ﻿using Engine.Core.Replays;
 using Engine.Networking.Connections;
 using Engine.Networking.Protocol;
+using Engine.Networking.GameSessions.Integration;
+using Engine.Networking.GameSessions.Participants;
+using Engine.Networking.GameSessions.Sessions;
 using Engine.Networking.Sessions;
 using Engine.Networking.Simulation;
 using Engine.Networking.Transport;
@@ -449,6 +452,15 @@ public sealed class ServerCompositionTests
             Assert.Single(server.Protocol.Peers)
                 .ClientId.IsValid);
 
+        var remotePeer = Assert.Single(server.Protocol.Peers);
+        var membership = Assert.IsType<GameSession>(server.Membership);
+        Assert.True(membership.TryGetParticipantByClient(remotePeer.ClientId, out var remote));
+        var local = Assert.IsType<GameSessionParticipant>(server.LocalParticipant);
+        Assert.NotEqual(local.Id, remote.Id);
+        Assert.True(membership.GrantOwnership(remote.Id, game.ReplicatedEntity));
+        Assert.False(membership.IsOwner(local.Id, game.ReplicatedEntity));
+        Assert.True(membership.IsOwner(remote.Id, game.ReplicatedEntity));
+
         var tick = new Tick(1);
 
         var batch = new NetworkCommandBatch(tick);
@@ -537,6 +549,7 @@ public sealed class ServerCompositionTests
         }
         protected override void OnInitialize()
         {
+            _server.ConfigureMembership(Runtime.EcsWorld);
             HasGraphics = Runtime.Services.HasGraphics;
             HasInput = Runtime.Services.HasInput;
             HasAudio = Runtime.Services.HasAudio;
@@ -591,7 +604,10 @@ public sealed class ServerCompositionTests
 
         public void SubmitLocalCommand(ICommand command)
         {
-            SubmitCommand(command);
+            if (_server.LocalParticipant?.IsActive == true)
+            {
+                SubmitCommand(command);
+            }
         }
 
         private void SubmitCommand(ICommand command)
@@ -666,6 +682,10 @@ public sealed class ServerCompositionTests
         private readonly NetworkCommandChannel _commands;
 
         private bool _disposed;
+        private GameSession? _gameSession;
+        private PeerMembershipAdapter? _membership;
+        public GameSessionParticipant? LocalParticipant { get; private set; }
+        public GameSession? Membership => _gameSession;
 
         public NetworkPeerProtocol Protocol =>
             _session.Protocol!;
@@ -725,6 +745,27 @@ public sealed class ServerCompositionTests
                 throw;
             }
         }
+        public void ConfigureMembership(World world, Func<NetworkPeer, bool>? approve = null)
+        {
+            if (_session.IsStarted || _gameSession is not null)
+            {
+                throw new InvalidOperationException("Membership must be configured once before start.");
+            }
+
+            var game = new GameSession(world);
+            try
+            {
+                LocalParticipant = game.AddLocalParticipant();
+                _membership = new PeerMembershipAdapter(_session, game, approve ?? (_ => true));
+                _gameSession = game;
+            }
+            catch
+            {
+                game.Dispose();
+                throw;
+            }
+        }
+
         public void ConfigureReplication(
     World world,
     NetworkNode serverNode,
@@ -781,7 +822,9 @@ public sealed class ServerCompositionTests
                     entityService,
                     authority,
                     serverNode,
-                    SerializationContext.Default);
+                    SerializationContext.Default,
+                    manualInitialSync: true,
+                    canReplicate: connection => _membership?.TryGetParticipant(connection, out _) == true);
 
                 _replicationWorld = world;
                 _entityMap = entityMap;
@@ -820,6 +863,17 @@ public sealed class ServerCompositionTests
                 this);
 
             _session.Update();
+            _membership?.ProcessPendingAdmissions();
+            if (_replication is not null)
+            {
+                foreach (var peer in Protocol.Peers.ToArray())
+                {
+                    if (_membership?.TryGetParticipant(peer.ConnectionId, out _) == true)
+                    {
+                        _replication.TryInitialSync(peer.ConnectionId);
+                    }
+                }
+            }
         }
 
         public void CollectRemoteCommands(
@@ -834,7 +888,7 @@ public sealed class ServerCompositionTests
 
             foreach (var peer in Protocol.Peers)
             {
-                if (peer.State != NetworkPeerState.Admitted)
+                if (_membership?.TryGetParticipant(peer.ConnectionId, out _) != true)
                 {
                     continue;
                 }
@@ -886,7 +940,7 @@ public sealed class ServerCompositionTests
 
             foreach (var peer in Protocol.Peers)
             {
-                if (peer.State != NetworkPeerState.Admitted)
+                if (_membership?.TryGetParticipant(peer.ConnectionId, out _) != true)
                 {
                     continue;
                 }
@@ -933,6 +987,8 @@ public sealed class ServerCompositionTests
             Release(_identitySynchronizer);
             Release(_commands);
             Release(_session);
+            Release(_membership);
+            Release(_gameSession);
 
             _replication = null;
             _identitySynchronizer = null;

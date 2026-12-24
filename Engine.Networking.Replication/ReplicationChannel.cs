@@ -25,6 +25,12 @@ public sealed class ReplicationChannel :
     private readonly NetworkSession _session;
     private readonly ReplicationStateService _stateService;
 
+    private readonly Func<ConnectionId, bool>? _canReplicate;
+    private readonly bool _manualInitialSync;
+    private readonly Dictionary<ConnectionId, ulong> _ready = new();
+    private readonly HashSet<ConnectionId> _inProgress = new();
+    private readonly Func<ConnectionId, ulong>? _bindingVersion;
+
     public ReplicationChannel(
         NetworkSession session,
         World world,
@@ -34,7 +40,37 @@ public sealed class ReplicationChannel :
         INetworkAuthority authority,
         NetworkNode authorityNode,
         SerializationContext context)
+        : this(session, world, entityMap, stateService, entityService,
+            authority, authorityNode, context, false, null)
     {
+    }
+
+    public ReplicationChannel(
+        NetworkSession session,
+        World world,
+        NetworkEntityMap entityMap,
+        ReplicationStateService stateService,
+        ReplicationEntityService entityService,
+        INetworkAuthority authority,
+        NetworkNode authorityNode,
+        SerializationContext context,
+        bool manualInitialSync,
+        Func<ConnectionId, bool>? canReplicate,
+        Func<ConnectionId, ulong>? bindingVersion = null)
+    {
+        if (manualInitialSync && canReplicate is null)
+        {
+            throw new ArgumentNullException(nameof(canReplicate));
+        }
+
+        if (manualInitialSync && bindingVersion is null)
+        {
+            throw new ArgumentNullException(nameof(bindingVersion));
+        }
+
+        _bindingVersion = bindingVersion;
+        _manualInitialSync = manualInitialSync;
+        _canReplicate = canReplicate;
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(entityMap);
@@ -86,18 +122,77 @@ public sealed class ReplicationChannel :
             new ReplicationMessageSerializer(),
             OnMessage);
 
-        session.ApplicationConnectionReady +=
-            OnConnectionReady;
+        session.ApplicationConnectionReady += OnConnectionReady;
+        if (_manualInitialSync)
+        {
+            session.ConnectionDisconnected += OnDisconnected;
+        }
     }
 
     private void OnConnectionReady(
     NetworkConnection connection)
     {
-        if (!_authority.HasAuthority)
+        if (!_manualInitialSync && _authority.HasAuthority)
         {
-            return;
+            SendInitialState(connection.Id);
+        }
+    }
+
+    /// <summary>Starts replication for an explicitly approved connection.</summary>
+    public bool TryInitialSync(ConnectionId connection)
+    {
+        EnsureNotDisposed();
+        if (!_manualInitialSync || !_authority.HasAuthority ||
+            _inProgress.Contains(connection) ||
+            !_session.TryGetConnection(connection, out var current) ||
+            current is null ||
+            (_session.Protocol is { } protocol &&
+             !protocol.TryGetClientId(connection, out _)))
+        {
+            return false;
         }
 
+        var version = _bindingVersion!(connection);
+        if (version == 0 || _canReplicate?.Invoke(connection) != true ||
+            (_ready.TryGetValue(connection, out var ready) && ready == version))
+        {
+            return false;
+        }
+
+        _ready.Remove(connection);
+        _inProgress.Add(connection);
+        try
+        {
+            if (SendInitialState(connection, version) && IsBindingCurrent(connection, version))
+            {
+                _ready.Add(connection, version);
+                return true;
+            }
+
+            _session.Disconnect(connection);
+            return false;
+        }
+        catch
+        {
+            _session.Disconnect(connection);
+            throw;
+        }
+        finally
+        {
+            _inProgress.Remove(connection);
+        }
+    }
+
+    private bool IsBindingCurrent(ConnectionId connection, ulong version) =>
+        !_disposed && version != 0 &&
+        _canReplicate?.Invoke(connection) == true &&
+        _bindingVersion!(connection) == version &&
+        (_session.Protocol is not { } protocol ||
+         protocol.TryGetClientId(connection, out _)) &&
+        _session.TryGetConnection(connection, out var current) && current is not null;
+
+    private bool SendInitialState(ConnectionId connection, ulong version = 0)
+    {
         foreach (var mapping in
                  _entityMap.GetMappings())
         {
@@ -117,12 +212,16 @@ public sealed class ReplicationChannel :
             // Initial sync is currently a one-shot burst. Never leave a
             // live peer with an incomplete baseline after a rejected send.
             // Incremental snapshot scheduling belongs to replication lifecycle.
-            if (!SendSpawn(connection.Id, state))
+            if (!(version == 0 ? SendSpawn(connection, state) :
+                IsBindingCurrent(connection, version) &&
+                SendMessage(connection, ReplicationMessage.Spawn(state))))
             {
-                _session.Disconnect(connection.Id);
-                return;
+                if (version == 0) _session.Disconnect(connection);
+                return false;
             }
         }
+
+        return true;
     }
 
     public bool SendSpawn(
@@ -165,6 +264,13 @@ public sealed class ReplicationChannel :
         _session.ApplicationConnectionReady -=
             OnConnectionReady;
 
+        if (_manualInitialSync)
+        {
+            _session.ConnectionDisconnected -= OnDisconnected;
+        }
+
+        _ready.Clear();
+        _inProgress.Clear();
         _messages.Dispose();
 
         _disposed =
@@ -177,11 +283,20 @@ public sealed class ReplicationChannel :
     {
         EnsureNotDisposed();
 
-        if (!_authority.HasAuthority)
+        if (!_authority.HasAuthority ||
+            (_manualInitialSync && (_inProgress.Contains(connection) ||
+                !_ready.TryGetValue(connection, out var version) ||
+                !IsBindingCurrent(connection, version))) ||
+            (_canReplicate is not null && !_canReplicate(connection)))
         {
             return false;
         }
 
+        return SendMessage(connection, message);
+    }
+
+    private bool SendMessage(ConnectionId connection, ReplicationMessage message)
+    {
         return _messages.Send(
             connection,
             new NetworkMessage<ReplicationMessage>(
@@ -254,6 +369,9 @@ public sealed class ReplicationChannel :
             // Invalid remote replication state is ignored.
         }
     }
+
+    private void OnDisconnected(NetworkConnection connection) =>
+        _ready.Remove(connection.Id);
 
     private void EnsureNotDisposed()
     {

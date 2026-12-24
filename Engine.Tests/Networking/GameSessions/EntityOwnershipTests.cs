@@ -1,4 +1,5 @@
-﻿using Engine.ECS.Entities;
+using Engine.ECS;
+using Engine.ECS.Entities;
 using Engine.Networking.GameSessions.Participants;
 using Engine.Networking.GameSessions.Sessions;
 using Engine.Networking.Protocol;
@@ -10,14 +11,15 @@ public sealed class EntityOwnershipTests
     [Fact]
     public void GrantOwnership_RejectsInvalidAndDuplicateOwnership()
     {
-        using var session = new GameSession();
+        using var world = new World();
+        using var session = new GameSession(world);
 
         var first = session.AddLocalParticipant();
 
         var second = session.AddRemoteParticipant(
             new NetworkClientId(10));
 
-        var entity = new EntityId(1, 1);
+        var entity = world.CreateEntity();
 
         Assert.False(session.GrantOwnership(
             ParticipantId.Invalid, entity));
@@ -50,12 +52,13 @@ public sealed class EntityOwnershipTests
     [Fact]
     public void TransferOwnership_UpdatesBothIndexes()
     {
-        using var session = new GameSession();
+        using var world = new World();
+        using var session = new GameSession(world);
 
         var first = session.AddLocalParticipant();
         var second = session.AddLocalParticipant();
 
-        var entity = new EntityId(1, 1);
+        var entity = world.CreateEntity();
 
         Assert.True(session.GrantOwnership(
             first.Id, entity));
@@ -92,14 +95,15 @@ public sealed class EntityOwnershipTests
     [Fact]
     public void RemoveParticipant_RevokesOnlyItsOwnership()
     {
-        using var session = new GameSession();
+        using var world = new World();
+        using var session = new GameSession(world);
 
         var first = session.AddLocalParticipant();
         var second = session.AddLocalParticipant();
 
-        var entity1 = new EntityId(1, 1);
-        var entity2 = new EntityId(2, 1);
-        var entity3 = new EntityId(3, 1);
+        var entity1 = world.CreateEntity();
+        var entity2 = world.CreateEntity();
+        var entity3 = world.CreateEntity();
 
         Assert.True(session.GrantOwnership(
             first.Id, entity1));
@@ -125,14 +129,15 @@ public sealed class EntityOwnershipTests
     }
 
     [Fact]
-    public void Ownership_DistinguishesEntityGenerations()
+    public void Ownership_DoesNotSurviveEntityReplacement()
     {
-        using var session = new GameSession();
+        using var world = new World();
+        using var session = new GameSession(world);
 
         var participant = session.AddLocalParticipant();
 
-        var original = new EntityId(1, 1);
-        var replacement = new EntityId(1, 2);
+        var original = world.CreateEntity();
+        
 
         Assert.True(session.GrantOwnership(
             participant.Id, original));
@@ -140,17 +145,23 @@ public sealed class EntityOwnershipTests
         Assert.True(session.IsOwner(
             participant.Id, original));
 
-        Assert.False(session.IsOwner(
-            participant.Id, replacement));
+        Assert.True(world.DestroyEntity(original));
+        var replacement = world.CreateEntity();
+        Assert.NotEqual(original, replacement);
+        Assert.False(session.IsOwner(participant.Id, original));
+        Assert.False(session.IsOwner(participant.Id, replacement));
+        Assert.False(session.GrantOwnership(participant.Id, original));
+        Assert.Equal(0, session.OwnedEntityCount);
     }
 
     [Fact]
     public void Dispose_ClearsOwnership()
     {
-        var session = new GameSession();
+        using var world = new World();
+        using var session = new GameSession(world);
 
         var participant = session.AddLocalParticipant();
-        var entity = new EntityId(1, 1);
+        var entity = world.CreateEntity();
 
         Assert.True(session.GrantOwnership(
             participant.Id, entity));

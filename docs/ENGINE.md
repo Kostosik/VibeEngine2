@@ -368,6 +368,8 @@ Graphics не должен зависеть от OpenGL API или другог�
 
 ---
 
+Общие контракты шрифтов и TextGlyphLayout находятся в Engine.Graphics. Отдельный Engine.Graphics.Fonts реализует FontManager и изолирует StbTrueTypeSharp; OpenGL и WebGL используют его через ITextureManager. Подробнее: [архитектура Graphics](architecture/GRAPHICS.md).
+
 # 11. Graphics backends
 
 Конкретная graphics implementation находится отдельно.

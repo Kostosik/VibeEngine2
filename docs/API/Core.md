@@ -371,6 +371,12 @@ dispatcher.DispatchPending();
 
 ---
 
+### 5.3. Guarded Dispatch (NET-05)
+
+CommandQueue.Enqueue(command, Func<ICommand, bool>) и Enqueue<TState>(command, CommandGuard<TState>, in state) позволяют проверять команду непосредственно перед handler. TState — struct; CommandGuardPredicate<TState> принимает in TState и ICommand. CommandGuard переиспользует типизированное хранилище без boxing и замыканий на каждую команду. Capacity сохраняется после прогрева.
+
+Отклонённая команда удаляется, учитывается в MaxCommandsPerDispatch и не вызывает CommandDispatched. Состояние освобождается также при исключении predicate, TryDequeue и Clear. TryPeek/TryDequeue — низкоуровневый доступ, не проверка авторизации; исполнять недоверенные команды следует только через Dispatcher. Predicate должен быть без побочных эффектов. Все операции на owning thread.
+
 ## 6. События
 
 Событие — объект, реализующий маркерный интерфейс \`IEvent\`. Конкретные типы событий определяются игрой или другой подсистемой.

@@ -15,7 +15,7 @@ public sealed class ClientReplicationService : IDisposable
     private readonly ClientReplicationQueue _queue;
 
     private readonly ReplicationEnvelopeSerializer _serializer;
-
+    private readonly ReplicationComponentIdLookup _componentIds;
     private readonly ClientReplicaRegistry _replicas;
 
     private readonly ClientReplicationStream _stream;
@@ -52,7 +52,8 @@ public sealed class ClientReplicationService : IDisposable
 
         _serializer =
             new ReplicationEnvelopeSerializer(limits);
-
+        _componentIds = new ReplicationComponentIdLookup(
+                entityService.Registry);
         _replicas = new ClientReplicaRegistry(
             world,
             entityMap,
@@ -190,8 +191,9 @@ public sealed class ClientReplicationService : IDisposable
 
                 try
                 {
-                    var envelope =
-                        _serializer.Deserialize(payload.Span);
+                    var envelope = _serializer.Deserialize(
+                        payload.Span,
+                        _componentIds);
 
                     if (_stream.Apply(envelope))
                     {

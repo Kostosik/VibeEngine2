@@ -7,6 +7,40 @@ namespace Engine.Tests.Networking.Replication;
 
 public sealed class ReplicationEnvelopeSerializerTests
 {
+    [Theory]
+    [InlineData(ReplicationStreamOperation.SnapshotBegin, -1)]
+    [InlineData(ReplicationStreamOperation.SnapshotBegin, 101)]
+    [InlineData(ReplicationStreamOperation.SnapshotEnd, -1)]
+    [InlineData(ReplicationStreamOperation.SnapshotEnd, 101)]
+    public void Deserialize_RejectsInvalidSnapshotEntityCount(
+    ReplicationStreamOperation operation,
+    int entityCount)
+    {
+        var serializer =
+            new ReplicationEnvelopeSerializer(
+                new ReplicationProtocolLimits
+                {
+                    MaxSnapshotEntities = 100
+                });
+
+        var envelope = new ReplicationEnvelope(
+            1,
+            1,
+            new Tick(10),
+            operation,
+            SnapshotEntityCount: 100);
+
+        var payload = serializer.Serialize(envelope);
+
+        BinaryPrimitives.WriteInt32LittleEndian(
+            payload.AsSpan(
+                ReplicationEnvelopeSerializer.HeaderSize),
+            entityCount);
+
+        Assert.Throws<InvalidDataException>(
+            () => serializer.Deserialize(payload));
+    }
+
     [Fact]
     public void EncodedStateCache_DistinguishesEntityStates()
     {

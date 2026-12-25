@@ -8,6 +8,8 @@ namespace Engine.Networking.Replication;
 public sealed class ReplicationStateService
 {
     private readonly ReplicatedComponentRegistry _registry;
+    internal ReplicatedComponentRegistry Registry =>
+    _registry;
 
     public ReplicationStateService(
         ReplicatedComponentRegistry registry)

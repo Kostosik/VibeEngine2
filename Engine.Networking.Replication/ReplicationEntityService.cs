@@ -7,6 +7,8 @@ namespace Engine.Networking.Replication;
 public sealed class ReplicationEntityService
 {
     private readonly ReplicationStateService _stateService;
+    internal ReplicatedComponentRegistry Registry =>
+    _stateService.Registry;
 
     public ReplicationEntityService(
         ReplicationStateService stateService)

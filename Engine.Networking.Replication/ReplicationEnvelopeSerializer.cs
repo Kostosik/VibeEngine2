@@ -135,9 +135,14 @@ public sealed class ReplicationEnvelopeSerializer
 
         return result;
     }
-
     public ReplicationEnvelope Deserialize(
-        ReadOnlySpan<byte> payload)
+    ReadOnlySpan<byte> payload)
+    {
+        return Deserialize(payload, componentIds: null);
+    }
+    internal ReplicationEnvelope Deserialize(
+        ReadOnlySpan<byte> payload,
+        ReplicationComponentIdLookup? componentIds)
     {
         if (payload.Length < HeaderSize ||
             payload.Length > _limits.MaxPacketBytes)
@@ -187,13 +192,22 @@ public sealed class ReplicationEnvelopeSerializer
         {
             state = ReadEntityState(
                 ref reader,
-                operation);
+                operation,
+                componentIds);
         }
         else if (operation is
                  ReplicationStreamOperation.SnapshotBegin or
                  ReplicationStreamOperation.SnapshotEnd)
         {
             snapshotEntityCount = reader.ReadInt32();
+
+            if (snapshotEntityCount < 0 ||
+                snapshotEntityCount >
+                    _limits.MaxSnapshotEntities)
+            {
+                throw new InvalidDataException(
+                    "Invalid snapshot entity count.");
+            }
         }
 
         if (reader.Remaining != 0)
@@ -202,22 +216,19 @@ public sealed class ReplicationEnvelopeSerializer
                 "Unexpected replication packet data.");
         }
 
-        var envelope = new ReplicationEnvelope(
+        return new ReplicationEnvelope(
             epoch,
             sequence,
             tick,
             operation,
             state,
             snapshotEntityCount);
-
-        ValidateAndGetEncodedSize(envelope);
-
-        return envelope;
     }
 
     private ReplicatedEntityState ReadEntityState(
         ref PacketReader reader,
-        ReplicationStreamOperation operation)
+        ReplicationStreamOperation operation,
+        ReplicationComponentIdLookup? componentIds)
     {
         var networkId =
             new NetworkEntityId(reader.ReadUInt64());
@@ -263,24 +274,29 @@ public sealed class ReplicationEnvelopeSerializer
                     "Invalid component ID length.");
             }
 
+            var encodedId = reader.ReadBytes(idLength);
+
             string id;
 
-            try
+            if (componentIds is null ||
+                !componentIds.TryGet(encodedId, out id))
             {
-                id = Utf8.GetString(
-                    reader.ReadBytes(idLength));
-            }
-            catch (DecoderFallbackException exception)
-            {
-                throw new InvalidDataException(
-                    "Invalid component ID encoding.",
-                    exception);
-            }
+                try
+                {
+                    id = Utf8.GetString(encodedId);
+                }
+                catch (DecoderFallbackException exception)
+                {
+                    throw new InvalidDataException(
+                        "Invalid component ID encoding.",
+                        exception);
+                }
 
-            if (string.IsNullOrWhiteSpace(id))
-            {
-                throw new InvalidDataException(
-                    "Invalid component ID.");
+                if (string.IsNullOrWhiteSpace(id))
+                {
+                    throw new InvalidDataException(
+                        "Invalid component ID.");
+                }
             }
 
             var payloadLength = reader.ReadInt32();

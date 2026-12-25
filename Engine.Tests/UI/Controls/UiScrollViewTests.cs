@@ -17,6 +17,31 @@ namespace Engine.Tests.UI.Layout;
 
 public sealed class UiScrollViewTests
 {
+    [Fact]
+    public void ClearChildren_PreservesInternalScrollBars()
+    {
+        var scrollView = new UiScrollView();
+        var scrollBars = scrollView.Children.ToArray();
+
+        var content = new UiStackPanel();
+        scrollView.SetContent(content);
+
+        scrollView.ClearChildren();
+
+        Assert.Null(scrollView.Content);
+        Assert.Null(content.Parent);
+        Assert.Equal(2, scrollView.Children.Count);
+
+        foreach (var scrollBar in scrollBars)
+        {
+            Assert.Contains(scrollBar, scrollView.Children);
+            Assert.Same(scrollView, scrollBar.Parent);
+        }
+
+        scrollView.ClearChildren();
+
+        Assert.Equal(2, scrollView.Children.Count);
+    }
 
     [Fact]
     public void Render_AppliesRotationAndRestoresContext()

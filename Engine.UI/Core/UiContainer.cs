@@ -50,6 +50,11 @@ public abstract class UiContainer : UiWidget
 
     public virtual bool RemoveChild(UiWidget child)
     {
+        return RemoveChildCore(child);
+    }
+
+    private bool RemoveChildCore(UiWidget child)
+    {
         ArgumentNullException.ThrowIfNull(child);
 
         if (!_children.Remove(child))
@@ -78,7 +83,7 @@ public abstract class UiContainer : UiWidget
         {
             try
             {
-                RemoveChild(child);
+                RemoveChildCore(child);
             }
             catch (Exception exception)
             {

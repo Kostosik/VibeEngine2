@@ -46,6 +46,29 @@ public struct SerializationWriter
                 initialCapacity);
     }
 
+    /// <summary>
+    /// Creates a writer using a caller-owned reusable buffer.
+    /// The buffer must be empty and exclusively owned
+    /// for the duration of serialization.
+    /// </summary>
+    public SerializationWriter(
+        SerializationContext context,
+        ArrayBufferWriter<byte> buffer)
+    {
+        ArgumentNullException.ThrowIfNull(buffer);
+
+        if (buffer.WrittenCount != 0)
+        {
+            throw new ArgumentException(
+                "Serialization buffer must be empty.",
+                nameof(buffer));
+        }
+
+        Context = context;
+
+        _buffer = buffer;
+    }
+
     public SerializationContext Context { get; }
 
     public int Length =>

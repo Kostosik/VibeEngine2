@@ -36,6 +36,9 @@ if (benchmarkOptionIndex >= 0)
 
     switch (benchmarkName.ToLowerInvariant())
     {
+        case "replication":
+            ReplicationBenchmark.Run();
+            return;
         case "physics-queries":
             Engine.Benchmarks.PhysicsQuery2DBenchmark.Run();
             return;

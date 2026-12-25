@@ -4,7 +4,7 @@ public sealed class ClientReplicationOptions
 {
     public int MaxPendingPackets { get; init; } =
         4096;
-
+    public int MaxReplicaEntities { get; init; } = 16384;
     public int MaxPendingBytes { get; init; } =
         16 * 1024 * 1024;
 
@@ -53,6 +53,11 @@ public sealed class ClientReplicationOptions
             throw new ArgumentException(
                 "Byte limits must allow processing " +
                 "at least one maximum-sized packet.");
+        }
+        if (MaxReplicaEntities <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(MaxReplicaEntities));
         }
     }
 }

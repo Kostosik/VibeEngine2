@@ -1,4 +1,6 @@
-﻿namespace Engine.Serialization.Binary;
+﻿using System.Buffers;
+
+namespace Engine.Serialization.Binary;
 
 public static class BinarySerializer
 {
@@ -28,6 +30,40 @@ public static class BinarySerializer
             value);
 
         return writer.ToArray();
+    }
+
+    /// <summary>
+    /// Serializes a value using a caller-owned reusable buffer.
+    /// Returns an independently owned payload.
+    /// The buffer must not be used concurrently or reentrantly.
+    /// </summary>
+    public static byte[] Serialize<T>(
+        T value,
+        IBinarySerializer<T> serializer,
+        SerializationContext context,
+        ArrayBufferWriter<byte> buffer)
+    {
+        ArgumentNullException.ThrowIfNull(serializer);
+        ArgumentNullException.ThrowIfNull(buffer);
+
+        buffer.ResetWrittenCount();
+
+        try
+        {
+            var writer = new SerializationWriter(
+                context,
+                buffer);
+
+            serializer.Serialize(
+                ref writer,
+                value);
+
+            return writer.ToArray();
+        }
+        finally
+        {
+            buffer.ResetWrittenCount();
+        }
     }
 
     public static byte[] SerializeContainer<T>(

@@ -7,7 +7,7 @@ internal sealed class ClientReplicationStream
     private readonly ClientReplicaRegistry _replicas;
 
     private readonly int _maxSnapshotEntities;
-
+    private readonly int _maxReplicaEntities;
     private ulong _epoch;
 
     private ulong _lastSequence;
@@ -19,20 +19,37 @@ internal sealed class ClientReplicationStream
     private int _receivedSnapshotEntities;
 
     public ClientReplicationStream(
-        ClientReplicaRegistry replicas,
-        ReplicationProtocolLimits protocolLimits)
+    ClientReplicaRegistry replicas,
+    ReplicationProtocolLimits protocolLimits,
+    ClientReplicationOptions options)
     {
         ArgumentNullException.ThrowIfNull(replicas);
         ArgumentNullException.ThrowIfNull(protocolLimits);
+        ArgumentNullException.ThrowIfNull(options);
 
         protocolLimits.Validate();
+        options.Validate(protocolLimits);
 
         _replicas = replicas;
 
-        _maxSnapshotEntities =
-            protocolLimits.MaxSnapshotEntities;
-    }
+        _maxSnapshotEntities = Math.Min(
+            protocolLimits.MaxSnapshotEntities,
+            options.MaxReplicaEntities);
 
+        _maxReplicaEntities =
+            options.MaxReplicaEntities;
+    }
+    private void SpawnReplica(
+    ReplicatedEntityState state)
+    {
+        if (_replicas.Count >= _maxReplicaEntities)
+        {
+            throw new InvalidDataException(
+                "Client replica entity limit exceeded.");
+        }
+
+        _replicas.Spawn(state);
+    }
     public ClientReplicationState State
     {
         get;
@@ -123,6 +140,13 @@ internal sealed class ClientReplicationStream
                 State == ClientReplicationState.ReceivingSnapshot
                     ? ApplySnapshotOperation(envelope)
                     : ApplyLiveOperation(envelope);
+
+            if (!_replicas.IsWorldStateCurrent)
+            {
+                throw new InvalidOperationException(
+                    "World state was restored during " +
+                    "replication operation.");
+            }
 
             _lastSequence = envelope.Sequence;
 
@@ -219,7 +243,7 @@ internal sealed class ClientReplicationStream
                             "Snapshot entity count exceeded.");
                     }
 
-                    _replicas.Spawn(RequireState(envelope));
+                    SpawnReplica(RequireState(envelope));
 
                     _receivedSnapshotEntities++;
 
@@ -255,7 +279,7 @@ internal sealed class ClientReplicationStream
         {
             case ReplicationStreamOperation.Spawn:
 
-                _replicas.Spawn(RequireState(envelope));
+                SpawnReplica(RequireState(envelope));
 
                 break;
 

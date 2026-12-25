@@ -151,11 +151,25 @@ public sealed class ClientReplicationChannel : IDisposable
 
             return processed;
         }
+        if (_disconnectPending)
+        {
+            DisconnectCore(closeConnection: false);
 
+            return processed;
+        }
         if (_replication.HasPendingSnapshotConfirmation)
         {
-            _replication.TrySendSnapshotConfirmation(
-                _confirmationSender);
+            try
+            {
+                _replication.TrySendSnapshotConfirmation(
+                    _confirmationSender);
+            }
+            catch
+            {
+                DisconnectCore(closeConnection: true);
+
+                throw;
+            }
         }
 
         if (_replication.State ==
@@ -208,6 +222,7 @@ public sealed class ClientReplicationChannel : IDisposable
         ReadOnlyMemory<byte> payload)
     {
         if (_disposed ||
+            _disconnectPending ||
             !IsAdmitted(_authorityConnection))
         {
             return false;

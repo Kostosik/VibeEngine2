@@ -61,7 +61,8 @@ public sealed class ClientReplicationService : IDisposable
 
         _stream = new ClientReplicationStream(
             _replicas,
-            limits);
+            limits,
+            _options);
     }
 
     public ClientReplicationState State =>

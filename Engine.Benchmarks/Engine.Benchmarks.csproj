@@ -21,6 +21,7 @@
 		<ProjectReference Include="..\Engine.Hosting\Engine.Hosting.csproj" />
 		<ProjectReference Include="..\Engine.Jobs\Engine.Jobs.csproj" />
 		<ProjectReference Include="..\Engine.Networking.GameSessions\Engine.Networking.GameSessions.csproj" />
+		<ProjectReference Include="..\Engine.Networking.Replication\Engine.Networking.Replication.csproj" />
 		<ProjectReference Include="..\Engine.Physics\Engine.Physics.csproj" />
 		<ProjectReference Include="..\Engine.Runtime\Engine.Runtime.csproj" />
 	</ItemGroup>

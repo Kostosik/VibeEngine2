@@ -1,4 +1,5 @@
 ﻿using Engine.Serialization.Binary;
+using System.Buffers;
 
 namespace Engine.Networking.Replication;
 
@@ -149,6 +150,12 @@ public sealed class ReplicatedComponentRegistry
             Engine.ECS.World world,
             Engine.ECS.Entities.EntityId entity,
             SerializationContext context);
+
+        internal abstract byte[] Capture(
+    Engine.ECS.World world,
+    Engine.ECS.Entities.EntityId entity,
+    SerializationContext context,
+    ArrayBufferWriter<byte>? buffer);
 
         public abstract void Apply(
             Engine.ECS.World world,

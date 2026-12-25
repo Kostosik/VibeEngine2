@@ -1305,10 +1305,9 @@ public sealed class ServerCompositionTests
             {
                 return;
             }
-
             if (!_replication.IsWorldStateCurrent)
             {
-                _replicationChannel.Update();
+                _replication.ResetAfterWorldRestore();
             }
 
             _identitySynchronizer.Reconcile();

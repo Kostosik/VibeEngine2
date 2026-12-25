@@ -8,6 +8,59 @@ namespace Engine.Tests.Networking.Replication;
 public sealed class ClientReplicationServiceTests
 {
     [Fact]
+    public void LiveSpawn_ExceedingReplicaLimit_FaultsAndRemovesReplicas()
+    {
+        using var fixture = new Fixture(
+            new ClientReplicationOptions
+            {
+                MaxReplicaEntities = 1
+            });
+
+        var local = fixture.World.CreateEntity();
+
+        fixture.StartSnapshotWithReplica();
+
+        Assert.True(fixture.Service.IsReady);
+
+        Assert.Equal(1, fixture.Service.ReplicaCount);
+
+        Assert.True(
+            fixture.Map.TryGetEntity(
+                new NetworkEntityId(100),
+                out var replica));
+
+        fixture.Enqueue(
+            4,
+            ReplicationStreamOperation.Spawn,
+            CreateState(200, 50),
+            tick: 11);
+
+        Assert.Equal(0, fixture.Service.Update());
+
+        Assert.Equal(
+            ClientReplicationState.Faulted,
+            fixture.Service.State);
+
+        Assert.IsType<InvalidDataException>(
+            fixture.Service.Fault);
+
+        Assert.Equal(0, fixture.Service.ReplicaCount);
+
+        Assert.Equal(0, fixture.Service.PendingPackets);
+
+        Assert.Equal(0, fixture.Map.Count);
+
+        Assert.False(fixture.World.Exists(replica));
+
+        Assert.False(
+            fixture.Map.TryGetEntity(
+                new NetworkEntityId(200),
+                out _));
+
+        Assert.True(fixture.World.Exists(local));
+    }
+
+    [Fact]
     public void Disconnect_ClearsPendingStreamState()
     {
         using var fixture = new Fixture();

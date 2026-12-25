@@ -2,6 +2,7 @@
 using Engine.ECS;
 using Engine.ECS.Entities;
 using Engine.Serialization.Binary;
+using System.Buffers;
 
 namespace Engine.Networking.Replication;
 
@@ -22,6 +23,12 @@ internal sealed class ReplicationFrameCapture
     private readonly ServerReplicationOptions _options;
 
     private readonly ReplicationEnvelopeSerializer _serializer;
+
+    private readonly ArrayBufferWriter<byte>
+    _serializationBuffer = new(256);
+
+    private readonly List<ReplicatedComponentState>
+    _components = new();
 
     private readonly List<(
         EntityId Entity,
@@ -88,7 +95,9 @@ internal sealed class ReplicationFrameCapture
                     _world,
                     _entityMap,
                     mapping.Entity,
-                    _context);
+                    _context,
+                    _serializationBuffer,
+                    _components);
 
                 var envelope =
                     new ReplicationEnvelope(

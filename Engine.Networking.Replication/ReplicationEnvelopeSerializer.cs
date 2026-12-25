@@ -22,11 +22,9 @@ public sealed class ReplicationEnvelopeSerializer
     }
 
     internal int GetEncodedSize(
-    ReplicationEnvelope envelope)
+        ReplicationEnvelope envelope)
     {
-        ValidateEnvelope(envelope);
-
-        return GetSerializedSize(envelope);
+        return ValidateAndGetEncodedSize(envelope);
     }
 
     public byte[] Serialize(
@@ -55,10 +53,15 @@ public sealed class ReplicationEnvelopeSerializer
 
             writer.WriteUInt64(state.Id.Value);
 
-            writer.WriteInt32(state.Components.Count);
+            var components = state.Components;
+            var count = components.Count;
 
-            foreach (var component in state.Components)
+            writer.WriteInt32(count);
+
+            for (var i = 0; i < count; i++)
             {
+                var component = components[i];
+
                 writer.WriteString(component.Id);
 
                 writer.WriteInt32(component.Payload.Length);
@@ -151,7 +154,7 @@ public sealed class ReplicationEnvelopeSerializer
             state,
             snapshotEntityCount);
 
-        ValidateEnvelope(envelope);
+        ValidateAndGetEncodedSize(envelope);
 
         return envelope;
     }
@@ -246,8 +249,8 @@ public sealed class ReplicationEnvelopeSerializer
             components);
     }
 
-    private void ValidateEnvelope(
-        ReplicationEnvelope envelope)
+    private int ValidateAndGetEncodedSize(
+    ReplicationEnvelope envelope)
     {
         if (envelope.Epoch == 0 ||
             envelope.Sequence == 0 ||
@@ -256,6 +259,8 @@ public sealed class ReplicationEnvelopeSerializer
             throw new InvalidDataException(
                 "Invalid replication envelope.");
         }
+
+        long size = HeaderSize;
 
         if (envelope.HasEntityState)
         {
@@ -271,16 +276,23 @@ public sealed class ReplicationEnvelopeSerializer
                     "Invalid replication entity state.");
             }
 
+            var components = state.Components;
+            var count = components.Count;
+
             if (envelope.Operation ==
                     ReplicationStreamOperation.Despawn &&
-                state.Components.Count != 0)
+                count != 0)
             {
                 throw new InvalidDataException(
                     "Despawn cannot contain components.");
             }
 
-            foreach (var component in state.Components)
+            size += sizeof(ulong) + sizeof(int);
+
+            for (var i = 0; i < count; i++)
             {
+                var component = components[i];
+
                 if (component is null ||
                     string.IsNullOrWhiteSpace(component.Id) ||
                     component.Payload.Length >
@@ -308,64 +320,42 @@ public sealed class ReplicationEnvelopeSerializer
                     throw new InvalidDataException(
                         "Component ID exceeds size limit.");
                 }
-            }
-
-            return;
-        }
-
-        if (envelope.State is not null)
-        {
-            throw new InvalidDataException(
-                "Control message cannot contain entity state.");
-        }
-
-        if (envelope.Operation ==
-            ReplicationStreamOperation.SnapshotApplied)
-        {
-            if (envelope.SnapshotEntityCount != 0)
-            {
-                throw new InvalidDataException(
-                    "Invalid snapshot confirmation.");
-            }
-
-            return;
-        }
-
-        if (envelope.SnapshotEntityCount < 0 ||
-            envelope.SnapshotEntityCount >
-                _limits.MaxSnapshotEntities)
-        {
-            throw new InvalidDataException(
-                "Invalid snapshot entity count.");
-        }
-    }
-
-    private int GetSerializedSize(
-        ReplicationEnvelope envelope)
-    {
-        long size = HeaderSize;
-
-        if (envelope.HasEntityState)
-        {
-            size += sizeof(ulong) + sizeof(int);
-
-            foreach (var component in
-                     envelope.State!.Components)
-            {
-                size += sizeof(int);
-
-                size += Utf8.GetByteCount(component.Id);
 
                 size += sizeof(int);
-
+                size += idBytes;
+                size += sizeof(int);
                 size += component.Payload.Length;
             }
         }
-        else if (envelope.Operation is
-                 ReplicationStreamOperation.SnapshotBegin or
-                 ReplicationStreamOperation.SnapshotEnd)
+        else
         {
-            size += sizeof(int);
+            if (envelope.State is not null)
+            {
+                throw new InvalidDataException(
+                    "Control message cannot contain entity state.");
+            }
+
+            if (envelope.Operation ==
+                ReplicationStreamOperation.SnapshotApplied)
+            {
+                if (envelope.SnapshotEntityCount != 0)
+                {
+                    throw new InvalidDataException(
+                        "Invalid snapshot confirmation.");
+                }
+            }
+            else
+            {
+                if (envelope.SnapshotEntityCount < 0 ||
+                    envelope.SnapshotEntityCount >
+                        _limits.MaxSnapshotEntities)
+                {
+                    throw new InvalidDataException(
+                        "Invalid snapshot entity count.");
+                }
+
+                size += sizeof(int);
+            }
         }
 
         if (size > _limits.MaxPacketBytes)

@@ -7,20 +7,16 @@ public sealed class ReplicatedComponentRegistry
 {
     private readonly Dictionary<
         string,
-        Entry> _byId =
-        new(
-            StringComparer.Ordinal);
+        Entry> _byId = new(StringComparer.Ordinal);
 
-    private readonly Dictionary<
-        Type,
-        Entry> _byType =
-        new();
-
-    public IReadOnlyCollection<string> Ids =>
-        _byId.Keys;
-    internal Dictionary<string, Entry>.ValueCollection Entries =>
-    _byId.Values;
-
+    private readonly Dictionary<Type,Entry> _byType = new();
+    private readonly List<Entry> _orderedEntries = new();
+    public IReadOnlyCollection<string> Ids => _byId.Keys;
+    internal Dictionary<string, Entry>.ValueCollection Entries => _byId.Values;
+    internal List<Entry>.Enumerator GetOrderedEnumerator()
+    {
+        return _orderedEntries.GetEnumerator();
+    }
     public void Register<T>(
         string id,
         IBinarySerializer<T> serializer)
@@ -69,6 +65,14 @@ public sealed class ReplicatedComponentRegistry
         _byType.Add(
             type,
             entry);
+
+        _orderedEntries.Add(entry);
+
+        _orderedEntries.Sort(
+            static (left, right) =>
+                string.CompareOrdinal(
+                    left.Id,
+                    right.Id));
     }
 
     public Entry GetById(
@@ -229,9 +233,22 @@ public sealed class ReplicatedComponentRegistry
         }
 
         public override byte[] Capture(
-    Engine.ECS.World world,
-    Engine.ECS.Entities.EntityId entity,
-    SerializationContext context)
+            Engine.ECS.World world,
+            Engine.ECS.Entities.EntityId entity,
+            SerializationContext context)
+        {
+            return Capture(
+                world,
+                entity,
+                context,
+                buffer: null);
+        }
+
+        internal override byte[] Capture(
+            Engine.ECS.World world,
+            Engine.ECS.Entities.EntityId entity,
+            SerializationContext context,
+            ArrayBufferWriter<byte>? buffer)
         {
             if (!world.Has<T>(entity))
             {
@@ -240,10 +257,18 @@ public sealed class ReplicatedComponentRegistry
                     $"replicated component '{typeof(T).FullName}'.");
             }
 
-            return BinarySerializer.Serialize(
-                world.GetReadOnly<T>(entity),
-                _serializer,
-                context);
+            var value = world.GetReadOnly<T>(entity);
+
+            return buffer is null
+                ? BinarySerializer.Serialize(
+                    value,
+                    _serializer,
+                    context)
+                : BinarySerializer.Serialize(
+                    value,
+                    _serializer,
+                    context,
+                    buffer);
         }
 
 

@@ -1,6 +1,7 @@
 ﻿using Engine.ECS;
 using Engine.ECS.Entities;
 using Engine.Serialization.Binary;
+using System.Buffers;
 
 namespace Engine.Networking.Replication;
 
@@ -17,13 +18,31 @@ public sealed class ReplicationStateService
     }
 
     public ReplicatedEntityState Capture(
+    World world,
+    NetworkEntityMap entityMap,
+    EntityId entity,
+    SerializationContext context)
+    {
+        return Capture(
+            world,
+            entityMap,
+            entity,
+            context,
+            buffer: null,
+            components: new List<ReplicatedComponentState>());
+    }
+
+    internal ReplicatedEntityState Capture(
         World world,
         NetworkEntityMap entityMap,
         EntityId entity,
-        SerializationContext context)
+        SerializationContext context,
+        ArrayBufferWriter<byte>? buffer,
+        List<ReplicatedComponentState> components)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(entityMap);
+        ArgumentNullException.ThrowIfNull(components);
 
         if (!world.Exists(entity))
         {
@@ -40,36 +59,42 @@ public sealed class ReplicationStateService
                 "to a network entity ID.");
         }
 
-        var components =
-            new List<ReplicatedComponentState>();
+        components.Clear();
 
-        foreach (var entry in _registry.Entries)
+        try
         {
-            if (!entry.Has(world, entity))
+            var entries =
+                _registry.GetOrderedEnumerator();
+
+            while (entries.MoveNext())
             {
-                continue;
+                var entry = entries.Current;
+
+                if (!entry.Has(world, entity))
+                {
+                    continue;
+                }
+
+                var payload = entry.Capture(
+                    world,
+                    entity,
+                    context,
+                    buffer);
+
+                components.Add(
+                    ReplicatedComponentState.FromOwnedPayload(
+                        entry.Id,
+                        payload));
             }
 
-            var payload = entry.Capture(
-                world,
-                entity,
-                context);
-
-            components.Add(
-                ReplicatedComponentState.FromOwnedPayload(
-                    entry.Id,
-                    payload));
+            return ReplicatedEntityState.FromOwnedComponents(
+                networkId,
+                components.ToArray());
         }
-
-        components.Sort(
-            static (left, right) =>
-                string.CompareOrdinal(
-                    left.Id,
-                    right.Id));
-
-        return ReplicatedEntityState.FromOwnedComponents(
-            networkId,
-            components.ToArray());
+        finally
+        {
+            components.Clear();
+        }
     }
 
     public void Apply(

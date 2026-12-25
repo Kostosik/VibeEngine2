@@ -348,10 +348,9 @@ public sealed class ServerCompositionTests
                 0,
                 server.Membership!.BoundClientCount);
 
-            Assert.True(
-                server.TryGetReplicationPeerState(
-                    peer.ConnectionId,
-                    out var peerState));
+            Assert.Equal(
+                0,
+                server.ReplicationPeerCount);
 
             Assert.False(clientReplication.IsReady);
 
@@ -366,7 +365,7 @@ public sealed class ServerCompositionTests
             server.Protocol.Peers);
 
         Assert.True(
-            server.Replication!.TryGetPeerState(
+            server.TryGetReplicationPeerState(
                 peer.ConnectionId,
                 out var peerState));
 
@@ -481,7 +480,7 @@ public sealed class ServerCompositionTests
 
         Assert.Equal(
             0,
-            server.Replication.PeerCount);
+            server.ReplicationPeerCount);
 
         Assert.Equal(
             ClientReplicationState.Disconnected,
@@ -516,12 +515,6 @@ public sealed class ServerCompositionTests
                 ToolingEnabled = false
             });
 
-        using var server = new ServerComposition(
-            new LoopbackTransport(),
-            new NetworkProtocolOptions(
-                NetworkProtocolRole.Server,
-                Identity),
-            registry);
 
         using var client = new NetworkSession(
             new LoopbackTransport(),
@@ -534,10 +527,46 @@ public sealed class ServerCompositionTests
                 client,
                 registry);
 
+        var replicationRegistry =
+            new ReplicatedComponentRegistry();
+
+        replicationRegistry.Register(
+            "engine.transform2d",
+            new WorldTransform2DSerializer());
+
+        using var clientWorld = new World();
+
+        var clientMap = new NetworkEntityMap(clientWorld);
+
+        var clientStateService =
+            new ReplicationStateService(replicationRegistry);
+
+        using var clientReplication =
+            new ClientReplicationService(
+                clientWorld,
+                clientMap,
+                new ReplicationEntityService(
+                    clientStateService),
+                SerializationContext.Default);
+
+        using var clientChannel =
+            new ClientReplicationChannel(
+                client,
+                clientReplication);
+
+        client.ApplicationConnectionReady += connection =>
+        {
+            Assert.True(
+                clientChannel.TryBindAuthority(connection.Id));
+        };
+
         var game = new ServerProbeGame(
             runtime,
-            server,
-            endpoint);
+            registry,
+            endpoint,
+            replicationRegistry: replicationRegistry);
+
+        using var server = game.Server;
 
         game.Initialize();
 
@@ -554,6 +583,8 @@ public sealed class ServerCompositionTests
         for (var i = 0; i < 10; i++)
         {
             client.Update();
+            clientChannel.Update();
+
             game.Update(default);
         }
 
@@ -563,6 +594,22 @@ public sealed class ServerCompositionTests
 
         var remotePeer =
             Assert.Single(server.Protocol.Peers);
+
+        var hasPeerState = server.TryGetReplicationPeerState(
+    remotePeer.ConnectionId,
+    out var peerState);
+
+        Assert.True(
+            clientReplication.IsReady,
+            $"Client state: {clientReplication.State}; " +
+            $"Server state: {peerState}; " +
+            $"Has peer state: {hasPeerState}; " +
+            $"Replication peers: {server.ReplicationPeerCount}; " +
+            $"Pending packets: {clientReplication.PendingPackets}; " +
+            $"Authority bound: {clientChannel.AuthorityConnection.IsValid}");
+
+        Assert.True(
+            server.IsPeerReady(remotePeer.ConnectionId));
 
         var membership =
             Assert.IsType<GameSession>(server.Membership);

@@ -50,6 +50,16 @@ public sealed class ServerComposition : IDisposable
 
     private bool _disposed;
 
+    public int ReplicationPeerCount
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
+            return _replication.PeerCount;
+        }
+    }
+
     public ServerComposition(
         INetworkTransport transport,
         World world,

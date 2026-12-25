@@ -359,10 +359,11 @@ public sealed class ServerReplicationService : IDisposable
     /// Replaces any frame waiting for publication.
     /// </summary>
     public void CaptureCompletedState(
-        Tick serverTick)
+    Tick serverTick)
     {
-        EnsureWorldStateCurrent();
         EnsureAvailable();
+
+        EnsureWorldStateCurrent();
 
         if (_hasCapturedFrame &&
             serverTick.Value <= _lastCapturedTick.Value)
@@ -371,13 +372,24 @@ public sealed class ServerReplicationService : IDisposable
                 "Replication capture tick must increase.");
         }
 
-        var frame = _capture.Capture(serverTick);
+        _updating = true;
 
-        _latestFrame = frame;
+        try
+        {
+            var frame = _capture.Capture(serverTick);
 
-        _lastCapturedTick = serverTick;
+            EnsureWorldStateCurrent();
 
-        _hasCapturedFrame = true;
+            _latestFrame = frame;
+
+            _lastCapturedTick = serverTick;
+
+            _hasCapturedFrame = true;
+        }
+        finally
+        {
+            _updating = false;
+        }
     }
 
     private bool TryBeginPublication()
@@ -540,7 +552,9 @@ public sealed class ServerReplicationService : IDisposable
                 _options.MaxBytesPerPeerPerUpdate);
 
         var sentPackets = 0;
-
+        var cache = _peers.Count > 1
+            ? _activeFrame!.GetEncodedStateCache()
+            : null;
         while (peerBudget.RemainingPackets > 0 &&
                globalBudget.RemainingPackets > 0 &&
                peer.Publication.TryPeek(
@@ -557,6 +571,7 @@ public sealed class ServerReplicationService : IDisposable
                     peer,
                     envelope,
                     sender,
+                    cache,
                     ref peerBudget,
                     ref globalBudget))
             {
@@ -582,7 +597,9 @@ public sealed class ServerReplicationService : IDisposable
                 _options.MaxBytesPerPeerPerUpdate);
 
         var sentPackets = 0;
-
+        var cache = _peers.Count > 1
+            ? _initialSnapshot!.GetEncodedStateCache()
+            : null;
         while (peerBudget.RemainingPackets > 0 &&
                globalBudget.RemainingPackets > 0 &&
                peer.Snapshot.TryPeek(
@@ -593,6 +610,7 @@ public sealed class ServerReplicationService : IDisposable
                     peer,
                     envelope,
                     sender,
+                    cache,
                     ref peerBudget,
                     ref globalBudget))
             {
@@ -807,14 +825,40 @@ public sealed class ServerReplicationService : IDisposable
     ReplicationPeerState peer,
     ReplicationEnvelope envelope,
     ReplicationPacketSender sender,
+    ReplicationEncodedStateCache? cache,
     ref ReplicationSendBudget peerBudget,
     ref ReplicationSendBudget globalBudget)
     {
         EnsureWorldStateCurrent();
+
         peer.ValidateOutgoing(envelope);
 
-        var size =
-            _serializer.GetEncodedSize(envelope);
+        var state = envelope.State;
+
+        var useCache =
+            cache is not null &&
+            state is not null &&
+            envelope.Operation is
+                ReplicationStreamOperation.Spawn or
+                ReplicationStreamOperation.Update;
+
+        byte[]? encodedState = null;
+
+        int size;
+
+        if (useCache &&
+            cache!.TryGet(
+                state!,
+                out encodedState))
+        {
+            size =
+                ReplicationEnvelopeSerializer.HeaderSize +
+                encodedState!.Length;
+        }
+        else
+        {
+            size = _serializer.GetEncodedSize(envelope);
+        }
 
         if (!peerBudget.CanSend(size) ||
             !globalBudget.CanSend(size))
@@ -822,8 +866,28 @@ public sealed class ServerReplicationService : IDisposable
             return false;
         }
 
-        var payload =
-            _serializer.Serialize(envelope);
+        byte[] payload;
+
+        if (useCache)
+        {
+            encodedState ??=
+                cache!.Encode(
+                    state!,
+                    size,
+                    _serializer);
+
+            payload =
+                _serializer.SerializeEncodedEntityState(
+                    envelope,
+                    encodedState);
+        }
+        else
+        {
+            payload =
+                _serializer.SerializeValidated(
+                    envelope,
+                    size);
+        }
 
         peerBudget.Consume(size);
 
@@ -837,8 +901,10 @@ public sealed class ServerReplicationService : IDisposable
 
                 return false;
             }
+
             EnsureWorldStateCurrent();
-            peer.CommitSent(envelope);
+
+            peer.CommitValidatedSent(envelope);
 
             return true;
         }
@@ -978,7 +1044,6 @@ public sealed class ServerReplicationService : IDisposable
         _prioritizeInitialSync = true;
 
         _sendPeers.Clear();
-
         _observedStateRestoreVersion =
             _world.StateRestoreVersion;
 
@@ -995,7 +1060,7 @@ public sealed class ServerReplicationService : IDisposable
         {
             throw new InvalidOperationException(
                 "Cannot dispose replication " +
-                "during Update.");
+                "during an active operation.");
         }
         foreach (var peer in _peers.Values)
         {
@@ -1005,7 +1070,6 @@ public sealed class ServerReplicationService : IDisposable
         }
 
         _peers.Clear();
-
         _activeFrame = null;
         _lastStartedPublicationTick = null;
         _latestFrame = null;

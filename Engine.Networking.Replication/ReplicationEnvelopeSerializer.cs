@@ -27,15 +27,10 @@ public sealed class ReplicationEnvelopeSerializer
         return ValidateAndGetEncodedSize(envelope);
     }
 
-    public byte[] Serialize(
-        ReplicationEnvelope envelope)
+    private static void WriteHeader(
+    ref PacketWriter writer,
+    ReplicationEnvelope envelope)
     {
-        var size = GetEncodedSize(envelope);
-
-        var result = new byte[size];
-
-        var writer = new PacketWriter(result);
-
         writer.WriteByte(
             ReplicationEnvelope.ProtocolVersion);
 
@@ -46,28 +41,59 @@ public sealed class ReplicationEnvelopeSerializer
         writer.WriteUInt64(envelope.Sequence);
 
         writer.WriteUInt64(envelope.ServerTick.Value);
+    }
+
+    private static void WriteEntityState(
+        ref PacketWriter writer,
+        ReplicatedEntityState state)
+    {
+        writer.WriteUInt64(state.Id.Value);
+
+        var components = state.Components;
+
+        var count = components.Count;
+
+        writer.WriteInt32(count);
+
+        for (var i = 0; i < count; i++)
+        {
+            var component = components[i];
+
+            writer.WriteString(component.Id);
+
+            writer.WriteInt32(component.Payload.Length);
+
+            writer.WriteBytes(component.Payload.Span);
+        }
+    }
+
+    public byte[] Serialize(
+        ReplicationEnvelope envelope)
+    {
+        var size = GetEncodedSize(envelope);
+
+        return SerializeValidated(envelope, size);
+    }
+
+    /// <summary>
+    /// Serializes an envelope previously validated by
+    /// GetEncodedSize using the same serializer.
+    /// </summary>
+    internal byte[] SerializeValidated(
+    ReplicationEnvelope envelope,
+    int size)
+    {
+        var result = new byte[size];
+
+        var writer = new PacketWriter(result);
+
+        WriteHeader(ref writer, envelope);
 
         if (envelope.HasEntityState)
         {
-            var state = envelope.State!;
-
-            writer.WriteUInt64(state.Id.Value);
-
-            var components = state.Components;
-            var count = components.Count;
-
-            writer.WriteInt32(count);
-
-            for (var i = 0; i < count; i++)
-            {
-                var component = components[i];
-
-                writer.WriteString(component.Id);
-
-                writer.WriteInt32(component.Payload.Length);
-
-                writer.WriteBytes(component.Payload.Span);
-            }
+            WriteEntityState(
+                ref writer,
+                envelope.State!);
         }
         else if (envelope.Operation is
                  ReplicationStreamOperation.SnapshotBegin or
@@ -76,6 +102,36 @@ public sealed class ReplicationEnvelopeSerializer
             writer.WriteInt32(
                 envelope.SnapshotEntityCount);
         }
+
+        return result;
+    }
+
+    internal byte[] EncodeValidatedEntityState(
+    ReplicatedEntityState state,
+    int envelopeSize)
+    {
+        var result =
+            new byte[envelopeSize - HeaderSize];
+
+        var writer = new PacketWriter(result);
+
+        WriteEntityState(ref writer, state);
+
+        return result;
+    }
+
+    internal byte[] SerializeEncodedEntityState(
+        ReplicationEnvelope envelope,
+        ReadOnlySpan<byte> encodedState)
+    {
+        var result =
+            new byte[HeaderSize + encodedState.Length];
+
+        var writer = new PacketWriter(result);
+
+        WriteHeader(ref writer, envelope);
+
+        writer.WriteBytes(encodedState);
 
         return result;
     }

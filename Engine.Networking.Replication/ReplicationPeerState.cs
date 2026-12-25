@@ -129,6 +129,16 @@ internal sealed class ReplicationPeerState
     {
         ValidateOutgoing(envelope);
 
+        CommitValidatedSent(envelope);
+    }
+
+    /// <summary>
+    /// Commits a previously validated envelope after
+    /// successful transport acceptance.
+    /// </summary>
+    internal void CommitValidatedSent(
+        ReplicationEnvelope envelope)
+    {
         switch (envelope.Operation)
         {
             case ReplicationStreamOperation.SnapshotBegin:

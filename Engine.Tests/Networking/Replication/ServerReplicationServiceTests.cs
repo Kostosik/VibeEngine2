@@ -9,6 +9,140 @@ namespace Engine.Tests.Networking.Replication;
 public sealed class ServerReplicationServiceTests
 {
     [Fact]
+    public void Capture_RejectsReentrancyAndRecovers()
+    {
+        using var world = new World();
+
+        var map = new NetworkEntityMap(world);
+
+        var registry =
+            new ReplicatedComponentRegistry();
+
+        var serializer =
+            new ReentrantComponentSerializer();
+
+        registry.Register(
+            "test",
+            serializer);
+
+        var stateService =
+            new ReplicationStateService(registry);
+
+        using var service =
+            new ServerReplicationService(
+                world,
+                map,
+                stateService,
+                SerializationContext.Default);
+
+        var entity = world.CreateEntity();
+
+        var networkId = new NetworkEntityId(100);
+
+        world.Add(
+            entity,
+            new NetworkIdentity(networkId));
+
+        world.Add(
+            entity,
+            new TestComponent(42));
+
+        map.Register(entity, networkId);
+
+        // Establish a valid captured frame.
+        service.CaptureCompletedState(new Tick(10));
+
+        Assert.Equal(
+            new Tick(10),
+            service.LastCapturedTick);
+
+        // Attempt a nested capture from the serializer.
+        serializer.OnSerialize = () =>
+            service.CaptureCompletedState(new Tick(12));
+
+        var exception =
+            Assert.Throws<InvalidOperationException>(
+                () => service.CaptureCompletedState(
+                    new Tick(11)));
+
+        Assert.Contains(
+            "cannot be reentrant",
+            exception.Message);
+
+        Assert.Equal(
+            new Tick(10),
+            service.LastCapturedTick);
+
+        Assert.True(service.HasPendingFrame);
+
+        Assert.False(service.HasActivePublication);
+
+        // Verify that the previous frame remains usable.
+        serializer.OnSerialize = null;
+
+        var connection = new ConnectionId(1);
+
+        Assert.True(
+            service.TryAddPeer(connection, 1));
+
+        var envelopeSerializer =
+            new ReplicationEnvelopeSerializer();
+
+        ReplicationEnvelope? spawn = null;
+
+        Assert.Equal(
+            3,
+            service.Update(
+                (_, payload) =>
+                {
+                    var envelope =
+                        envelopeSerializer.Deserialize(
+                            payload.Span);
+
+                    if (envelope.Operation ==
+                        ReplicationStreamOperation.Spawn)
+                    {
+                        spawn = envelope;
+                    }
+
+                    return true;
+                }));
+
+        Assert.True(spawn.HasValue);
+
+        var captured = spawn.Value;
+
+        Assert.Equal(
+            new Tick(10),
+            captured.ServerTick);
+
+        Assert.NotNull(captured.State);
+
+        Assert.Equal(
+            networkId,
+            captured.State!.Id);
+
+        var component =
+            Assert.Single(captured.State.Components);
+
+        Assert.Equal("test", component.Id);
+
+        var value = BinarySerializer.Deserialize(
+            component.Payload.Span,
+            serializer,
+            SerializationContext.Default);
+
+        Assert.Equal(42, value.Value);
+
+        // Verify that the capture guard was released.
+        service.CaptureCompletedState(new Tick(11));
+
+        Assert.Equal(
+            new Tick(11),
+            service.LastCapturedTick);
+    }
+
+    [Fact]
     public void PeerRegistration_RespectsLimitAndLifecycle()
     {
         using var world = new World();
@@ -100,5 +234,30 @@ public sealed class ServerReplicationServiceTests
             stateService,
             SerializationContext.Default,
             options);
+    }
+
+    private readonly record struct TestComponent(
+    int Value);
+
+    private sealed class ReentrantComponentSerializer :
+        IBinarySerializer<TestComponent>
+    {
+        public Action? OnSerialize { get; set; }
+
+        public void Serialize(
+            ref SerializationWriter writer,
+            TestComponent value)
+        {
+            writer.WriteInt32(value.Value);
+
+            OnSerialize?.Invoke();
+        }
+
+        public TestComponent Deserialize(
+            ref SerializationReader reader)
+        {
+            return new TestComponent(
+                reader.ReadInt32());
+        }
     }
 }

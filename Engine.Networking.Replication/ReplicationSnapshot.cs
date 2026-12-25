@@ -9,12 +9,12 @@ namespace Engine.Networking.Replication;
 internal sealed class ReplicationSnapshot
 {
     private readonly ReplicatedEntityState[] _states;
-
+    private readonly CapturedReplicationFrame _frame;
     public ReplicationSnapshot(
         CapturedReplicationFrame frame)
     {
         ArgumentNullException.ThrowIfNull(frame);
-
+        _frame = frame;
         ServerTick = frame.ServerTick;
 
         StateRestoreVersion =
@@ -35,7 +35,10 @@ internal sealed class ReplicationSnapshot
     public int EncodedBytes { get; }
 
     public int Count => _states.Length;
-
+    internal ReplicationEncodedStateCache GetEncodedStateCache()
+    {
+        return _frame.GetEncodedStateCache();
+    }
     public ReplicatedEntityState GetState(int index)
     {
         return _states[index];

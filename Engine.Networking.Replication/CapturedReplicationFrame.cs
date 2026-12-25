@@ -7,7 +7,8 @@ internal sealed class CapturedReplicationFrame
     private readonly Dictionary<
         NetworkEntityId,
         ReplicatedEntityState> _states;
-
+    private ReplicationEncodedStateCache?
+    _encodedStates;
     public CapturedReplicationFrame(
         Tick serverTick,
         ulong stateRestoreVersion,
@@ -32,7 +33,11 @@ internal sealed class CapturedReplicationFrame
     public int Count => _states.Count;
 
     public int EncodedBytes { get; }
-
+    internal ReplicationEncodedStateCache GetEncodedStateCache()
+    {
+        return _encodedStates ??=
+            new ReplicationEncodedStateCache(Count);
+    }
     public Dictionary<
         NetworkEntityId,
         ReplicatedEntityState>.ValueCollection States =>

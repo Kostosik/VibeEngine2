@@ -20,7 +20,7 @@
 
 Engine.Networking непосредственно зависит от Engine.Core и Engine.Serialization. Проект не зависит от Engine.ECS.
 
-**Репликация ECS — отдельная подсистема.** Она находится в проекте Engine.Networking.Replication и непосредственно зависит от Engine.ECS, Engine.Networking и Engine.Serialization. Базовая NetworkSession сама не обнаруживает ECS-компоненты и не реплицирует состояние сущностей. Описание транспортного API здесь не следует трактовать как описание [ReplicationChannel и ReplicatedComponentRegistry](Networking-Replication.md).
+**Репликация ECS — отдельная подсистема.** Она находится в проекте Engine.Networking.Replication и непосредственно зависит от Engine.ECS, Engine.Networking и Engine.Serialization. Базовая NetworkSession сама не обнаруживает ECS-компоненты и не реплицирует состояние сущностей. Описание транспортного API здесь не следует трактовать как описание [ServerReplicationChannel, ClientReplicationChannel и ReplicatedComponentRegistry](Networking-Replication.md).
 
 ## 2. Endpoints, IDs и пакеты
 
@@ -576,7 +576,7 @@ NetworkMessage<T> переносит PacketId, NetworkChannel и типизир�
 
 ### NetworkMessageChannel
 
-NetworkMessageChannel подключается к событиям NetworkSession.PacketReceived. На одной NetworkSession идентификаторы пакетов являются частью общего прикладного протокола: не переиспользуй PacketId 1 и 2, если работают встроенные NetworkCommandChannel или NetworkStateHashChannel, PacketId 3, если создан [ReplicationChannel](Networking-Replication.md), и PacketId 4 при использовании NetworkCommandSender/Receiver.
+NetworkMessageChannel подключается к событиям NetworkSession.PacketReceived. На одной NetworkSession идентификаторы пакетов являются частью общего прикладного протокола: не переиспользуй PacketId 1 и 2, если работают встроенные NetworkCommandChannel или NetworkStateHashChannel, PacketId 4 при использовании NetworkCommandSender/Receiver и PacketId 5 при использовании [NET-06 replication channels](Networking-Replication.md). PacketId 3 относится к удалённому legacy replication protocol и не используется новой репликацией.
 
 Основные операции:
 

@@ -12,6 +12,7 @@ using Engine.Runtime;
 using Engine.UI.Controls;
 using Engine.UI.Core;
 using Engine.UI.Styling;
+using Engine.Core.Application;
 
 namespace Game.Browser.Integration;
 
@@ -28,7 +29,6 @@ public sealed class BrowserIntegrationGame : EngineGame
     private readonly ReadOnlyMemory<byte> _fontData;
 
     private FontHandle _font;
-    private UiSystem? _ui;
     private static readonly TextInputKey[] TextKeys =
         Enum.GetValues<TextInputKey>();
 
@@ -80,7 +80,37 @@ public sealed class BrowserIntegrationGame : EngineGame
                 new InputBinding($"Keyboard.{key}"));
         }
     }
+    protected override IUiRuntime? CreateUi()
+    {
+        if (_fontData.IsEmpty)
+        {
+            return null;
+        }
 
+        var services = Runtime.Services;
+
+        _font = services.Graphics.Fonts.Create(
+            _fontData,
+            new FontDescription(32));
+
+        if (!_font.IsValid)
+        {
+            return null;
+        }
+
+        var viewport = services.Camera.ViewportSize;
+
+        return new UiSystem(
+            services.Graphics,
+            (int)viewport.X,
+            (int)viewport.Y,
+            pointer: services.PointerInput,
+            textInput: services.TextInput,
+            theme: new UiTheme
+            {
+                DefaultFont = _font
+            });
+    }
     protected override void OnInitialize()
     {
         _position = Vector2.Zero;
@@ -96,15 +126,9 @@ public sealed class BrowserIntegrationGame : EngineGame
 
         _texture = Runtime.Services.Graphics.Textures.Create(
             textureData);
-        if (!_fontData.IsEmpty)
+        if (Ui is UiSystem ui)
         {
-            _font = Runtime.Services.Graphics.Fonts.Create(
-                _fontData,
-                new FontDescription(32));
-        }
-        if (_font.IsValid)
-        {
-            InitializeUi();
+            InitializeUi(ui);
         }
         var transport = new WebSocketTransport();
 
@@ -145,29 +169,15 @@ public sealed class BrowserIntegrationGame : EngineGame
                     : "Connected; send failed";
     }
 
-    private void InitializeUi()
+    private void InitializeUi(UiSystem ui)
     {
-        var services = Runtime.Services;
-        var viewport = services.Camera.ViewportSize;
-
-        _ui = new UiSystem(
-            services.Graphics,
-            (int)viewport.X,
-            (int)viewport.Y,
-            pointer: services.PointerInput,
-            textInput: services.TextInput,
-            theme: new UiTheme
-            {
-                DefaultFont = _font
-            });
-
         var label = new UiLabel("Проверка Engine.UI — WebGL")
         {
             FontSize = 24.0f
         };
 
-        _ui.Root.AddChild(label);
-        _ui.Root.SetPosition(
+        ui.Root.AddChild(label);
+        ui.Root.SetPosition(
             label,
             new Vector2(20.0f, 20.0f));
 
@@ -188,8 +198,8 @@ public sealed class BrowserIntegrationGame : EngineGame
             label.Text = $"Нажатий: {clickCount}";
         };
 
-        _ui.Root.AddChild(button);
-        _ui.Root.SetPosition(
+        ui.Root.AddChild(button);
+        ui.Root.SetPosition(
             button,
             new Vector2(20.0f, 65.0f));
 
@@ -201,8 +211,8 @@ public sealed class BrowserIntegrationGame : EngineGame
             RotationDegrees = 12.0f
         };
 
-        _ui.Root.AddChild(rotatedButton);
-        _ui.Root.SetPosition(
+        ui.Root.AddChild(rotatedButton);
+        ui.Root.SetPosition(
             rotatedButton,
             new Vector2(40.0f, 145.0f));
     }
@@ -244,21 +254,6 @@ public sealed class BrowserIntegrationGame : EngineGame
         if (deltaSeconds <= 0.0f)
         {
             return;
-        }
-
-        if (_ui is not null)
-        {
-            var viewport = Runtime.Services.Camera.ViewportSize;
-
-            if (viewport.X >= 1.0f &&
-                viewport.Y >= 1.0f)
-            {
-                _ui.Resize(
-                    (int)viewport.X,
-                    (int)viewport.Y);
-
-                _ui.Update(deltaSeconds);
-            }
         }
 
         var input = Runtime.Services.Input;
@@ -386,13 +381,10 @@ public sealed class BrowserIntegrationGame : EngineGame
                     _position.Y - halfSize),
                 new Vector2(_objectSize, _objectSize),
                 new Rectangle(0.0f, 0.0f, 1.0f, 1.0f)));
-        _ui?.Render();
     }
 
     protected override void OnShutdown()
     {
-        _ui = null;
-
         var errors = new List<Exception>();
 
         var networkSession = _networkSession;

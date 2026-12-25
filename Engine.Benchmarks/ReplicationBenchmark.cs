@@ -39,6 +39,14 @@ internal static class ReplicationBenchmark
         BenchmarkPublication(1_000, 1);
         BenchmarkPublication(1_000, 10);
         BenchmarkPublication(1_000, 100);
+
+        BenchmarkClientSnapshot(100);
+        BenchmarkClientSnapshot(1_000);
+        BenchmarkClientSnapshot(10_000);
+
+        BenchmarkClientUpdate(100);
+        BenchmarkClientUpdate(1_000);
+        BenchmarkClientUpdate(10_000);
     }
 
     private static void PopulateWorld(
@@ -317,6 +325,355 @@ internal static class ReplicationBenchmark
         Console.WriteLine(
             $"  Average packet size: " +
             $"{sentBytes / (double)sentPackets:F1} bytes");
+
+        Console.WriteLine();
+    }
+
+    private static byte[][] CreateClientPackets(
+    int entityCount,
+    bool snapshot,
+    ulong firstSequence,
+    ulong tick,
+    int positionOffset)
+    {
+        using var world = new World();
+
+        var map = new NetworkEntityMap(world);
+
+        var stateService =
+            new ReplicationStateService(
+                CreateRegistry());
+
+        var serializer =
+            new ReplicationEnvelopeSerializer();
+
+        PopulateWorld(world, map, entityCount);
+
+        var packets = new byte[
+            entityCount + (snapshot ? 2 : 0)][];
+
+        var packetIndex = 0;
+
+        var sequence = firstSequence;
+
+        if (snapshot)
+        {
+            packets[packetIndex++] =
+                serializer.Serialize(
+                    new ReplicationEnvelope(
+                        1,
+                        sequence++,
+                        new Tick(tick),
+                        ReplicationStreamOperation.SnapshotBegin,
+                        SnapshotEntityCount: entityCount));
+        }
+
+        for (var i = 0; i < entityCount; i++)
+        {
+            var networkId =
+                new NetworkEntityId((ulong)i + 1);
+
+            if (!map.TryGetEntity(
+                    networkId,
+                    out var entity))
+            {
+                throw new InvalidOperationException(
+                    "Benchmark entity is not mapped.");
+            }
+
+            world.Get<PositionComponent>(entity) =
+                new PositionComponent(
+                    i + positionOffset,
+                    i * 2 + positionOffset);
+
+            var state = stateService.Capture(
+                world,
+                map,
+                entity,
+                SerializationContext.Default);
+
+            packets[packetIndex++] =
+                serializer.Serialize(
+                    new ReplicationEnvelope(
+                        1,
+                        sequence++,
+                        new Tick(tick),
+                        snapshot
+                            ? ReplicationStreamOperation.Spawn
+                            : ReplicationStreamOperation.Update,
+                        state));
+        }
+
+        if (snapshot)
+        {
+            packets[packetIndex] =
+                serializer.Serialize(
+                    new ReplicationEnvelope(
+                        1,
+                        sequence,
+                        new Tick(tick),
+                        ReplicationStreamOperation.SnapshotEnd,
+                        SnapshotEntityCount: entityCount));
+        }
+
+        return packets;
+    }
+
+    private static ClientReplicationService CreateClient(
+    World world,
+    NetworkEntityMap map,
+    int entityCount)
+    {
+        var stateService =
+            new ReplicationStateService(
+                CreateRegistry());
+
+        var entityService =
+            new ReplicationEntityService(
+                stateService);
+
+        return new ClientReplicationService(
+            world,
+            map,
+            entityService,
+            SerializationContext.Default,
+            new ClientReplicationOptions
+            {
+                MaxPendingPackets =
+                    Math.Max(4096, entityCount + 2)
+            });
+    }
+
+    private static void EnqueueClientPackets(
+        ClientReplicationService client,
+        byte[][] packets)
+    {
+        foreach (var packet in packets)
+        {
+            if (!client.EnqueuePacket(packet))
+            {
+                throw new InvalidOperationException(
+                    "Benchmark packet rejected.",
+                    client.Fault);
+            }
+        }
+    }
+
+    private static int ApplyClientPackets(
+        ClientReplicationService client,
+        int expectedPackets)
+    {
+        var processed = 0;
+
+        var updates = 0;
+
+        while (client.PendingPackets > 0)
+        {
+            var count = client.Update();
+
+            updates++;
+
+            if (count == 0 ||
+                client.State == ClientReplicationState.Faulted)
+            {
+                throw new InvalidOperationException(
+                    "Client replication stalled or faulted.",
+                    client.Fault);
+            }
+
+            processed += count;
+        }
+
+        if (processed != expectedPackets ||
+            client.State == ClientReplicationState.Faulted)
+        {
+            throw new InvalidOperationException(
+                "Unexpected client replication result.",
+                client.Fault);
+        }
+
+        return updates;
+    }
+
+    private static void BenchmarkClientSnapshot(
+    int entityCount)
+    {
+        var packets = CreateClientPackets(
+            entityCount,
+            snapshot: true,
+            firstSequence: 1,
+            tick: 1,
+            positionOffset: 0);
+
+        using var world = new World();
+
+        var map = new NetworkEntityMap(world);
+
+        using var client = CreateClient(
+            world,
+            map,
+            entityCount);
+
+        var updateCount = 0;
+
+        void Prepare()
+        {
+            client.Disconnect();
+
+            client.Begin();
+
+            EnqueueClientPackets(client, packets);
+
+            updateCount = 0;
+        }
+
+        void Apply()
+        {
+            updateCount = ApplyClientPackets(
+                client,
+                packets.Length);
+
+            if (!client.IsReady ||
+                client.ReplicaCount != entityCount ||
+                client.LastSequence != (ulong)packets.Length ||
+                !client.HasPendingSnapshotConfirmation)
+            {
+                throw new InvalidOperationException(
+                    "Client snapshot did not complete.");
+            }
+        }
+
+        Measure(
+            $"Client initial snapshot: " +
+            $"{entityCount:N0} entities",
+            Apply,
+            Prepare);
+
+        Console.WriteLine(
+            $"  Packets/snapshot: {packets.Length:N0}");
+
+        Console.WriteLine(
+            $"  Updates/snapshot: {updateCount:N0}");
+
+        Console.WriteLine(
+            $"  Replicas: {client.ReplicaCount:N0}");
+
+        Console.WriteLine();
+    }
+
+    private static void BenchmarkClientUpdate(
+    int entityCount)
+    {
+        var snapshotPackets = CreateClientPackets(
+            entityCount,
+            snapshot: true,
+            firstSequence: 1,
+            tick: 1,
+            positionOffset: 0);
+
+        var updatePackets = CreateClientPackets(
+            entityCount,
+            snapshot: false,
+            firstSequence: 1,
+            tick: 1,
+            positionOffset: 100);
+
+        using var world = new World();
+
+        var map = new NetworkEntityMap(world);
+
+        using var client = CreateClient(
+            world,
+            map,
+            entityCount);
+
+        client.Begin();
+
+        EnqueueClientPackets(
+            client,
+            snapshotPackets);
+
+        ApplyClientPackets(
+            client,
+            snapshotPackets.Length);
+
+        if (!client.IsReady ||
+            client.ReplicaCount != entityCount)
+        {
+            throw new InvalidOperationException(
+                "Client initialization failed.");
+        }
+
+        if (!client.TrySendSnapshotConfirmation(
+                static _ => true))
+        {
+            throw new InvalidOperationException(
+                "Snapshot confirmation failed.");
+        }
+
+        var sequence = client.LastSequence;
+
+        var tick = client.LastServerTick.Value;
+
+        var updateCount = 0;
+
+        void Prepare()
+        {
+            tick++;
+
+            foreach (var packet in updatePackets)
+            {
+                System.Buffers.Binary.BinaryPrimitives
+                    .WriteUInt64LittleEndian(
+                        packet.AsSpan(10, sizeof(ulong)),
+                        ++sequence);
+
+                System.Buffers.Binary.BinaryPrimitives
+                    .WriteUInt64LittleEndian(
+                        packet.AsSpan(18, sizeof(ulong)),
+                        tick);
+
+                if (!client.EnqueuePacket(packet))
+                {
+                    throw new InvalidOperationException(
+                        "Benchmark update packet rejected.",
+                        client.Fault);
+                }
+            }
+
+            updateCount = 0;
+        }
+
+        void Apply()
+        {
+            updateCount = ApplyClientPackets(
+                client,
+                entityCount);
+
+            if (!client.IsReady ||
+                client.ReplicaCount != entityCount ||
+                client.LastSequence != sequence ||
+                client.LastServerTick.Value != tick)
+            {
+                throw new InvalidOperationException(
+                    "Unexpected client update result.");
+            }
+        }
+
+        Measure(
+            $"Client live update: " +
+            $"{entityCount:N0} entities",
+            Apply,
+            Prepare);
+
+        Console.WriteLine(
+            $"  Packets/publication: {entityCount:N0}");
+
+        Console.WriteLine(
+            $"  Updates/publication: {updateCount:N0}");
+
+        Console.WriteLine(
+            $"  Replicas: {client.ReplicaCount:N0}");
 
         Console.WriteLine();
     }

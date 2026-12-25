@@ -98,14 +98,30 @@ public sealed class ReplicationStateService
     }
 
     public void Apply(
+    World world,
+    NetworkEntityMap entityMap,
+    ReplicatedEntityState state,
+    SerializationContext context)
+    {
+        Apply(
+            world,
+            entityMap,
+            state,
+            context,
+            new ReplicationApplyWorkspace());
+    }
+
+    internal void Apply(
         World world,
         NetworkEntityMap entityMap,
         ReplicatedEntityState state,
-        SerializationContext context)
+        SerializationContext context,
+        ReplicationApplyWorkspace workspace)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(entityMap);
         ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(workspace);
 
         if (!entityMap.TryGetEntity(
                 state.Id,
@@ -123,58 +139,68 @@ public sealed class ReplicationStateService
                 "does not exist.");
         }
 
-        var incomingIds = new HashSet<string>(
-            state.Components.Count,
-            StringComparer.Ordinal);
+        var components = state.Components;
 
-        var prepared =
-            new List<
-                ReplicatedComponentRegistry.PreparedComponent>(
-                    state.Components.Count);
+        var count = components.Count;
 
-        // Validate and deserialize before mutating World.
-        foreach (var component in state.Components)
+        workspace.Begin(count);
+
+        try
         {
-            if (component is null)
+            var incomingIds = workspace.IncomingIds;
+
+            var prepared = workspace.PreparedComponents;
+
+            // Validate and deserialize before mutating World.
+            for (var i = 0; i < count; i++)
             {
-                throw new InvalidDataException(
-                    "Replicated component cannot be null.");
+                var component = components[i];
+
+                if (component is null)
+                {
+                    throw new InvalidDataException(
+                        "Replicated component cannot be null.");
+                }
+
+                if (!incomingIds.Add(component.Id))
+                {
+                    throw new InvalidDataException(
+                        $"Replicated component '{component.Id}' " +
+                        "appears more than once.");
+                }
+
+                if (!_registry.TryGetById(
+                        component.Id,
+                        out var entry))
+                {
+                    throw new InvalidOperationException(
+                        $"Replicated component '{component.Id}' " +
+                        "is not registered.");
+                }
+
+                prepared.Add(
+                    entry.Prepare(
+                        component.Payload.Span,
+                        context));
             }
 
-            if (!incomingIds.Add(component.Id))
+            // Remove components absent from the full state.
+            foreach (var entry in _registry.Entries)
             {
-                throw new InvalidDataException(
-                    $"Replicated component '{component.Id}' " +
-                    "appears more than once.");
+                if (!incomingIds.Contains(entry.Id))
+                {
+                    entry.Remove(world, entity);
+                }
             }
 
-            if (!_registry.TryGetById(
-                    component.Id,
-                    out var entry))
+            foreach (var component in prepared)
             {
-                throw new InvalidOperationException(
-                    $"Replicated component '{component.Id}' " +
-                    "is not registered.");
+                component.Apply(world, entity);
             }
-
-            prepared.Add(
-                entry.Prepare(
-                    component.Payload.Span,
-                    context));
         }
-
-        // Remove components absent from the full state.
-        foreach (var entry in _registry.Entries)
+        finally
         {
-            if (!incomingIds.Contains(entry.Id))
-            {
-                entry.Remove(world, entity);
-            }
-        }
-
-        foreach (var component in prepared)
-        {
-            component.Apply(world, entity);
+            workspace.End();
         }
     }
 }

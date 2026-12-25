@@ -17,7 +17,8 @@ internal sealed class ClientReplicaRegistry
     private readonly ReplicationEntityService _entityService;
 
     private readonly SerializationContext _context;
-
+    private readonly ReplicationApplyWorkspace
+    _applyWorkspace = new();
     private readonly Dictionary<NetworkEntityId, EntityId>
         _replicas = new();
 
@@ -72,7 +73,8 @@ internal sealed class ClientReplicaRegistry
             _world,
             _entityMap,
             state,
-            _context);
+            _context,
+            _applyWorkspace);
 
         try
         {
@@ -101,7 +103,8 @@ internal sealed class ClientReplicaRegistry
             _world,
             _entityMap,
             state,
-            _context);
+            _context,
+            _applyWorkspace);
     }
 
     public void Despawn(

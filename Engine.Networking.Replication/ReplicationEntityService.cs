@@ -19,10 +19,25 @@ public sealed class ReplicationEntityService
     }
 
     public EntityId Spawn(
+    World world,
+    NetworkEntityMap entityMap,
+    ReplicatedEntityState state,
+    SerializationContext context)
+    {
+        return Spawn(
+            world,
+            entityMap,
+            state,
+            context,
+            new ReplicationApplyWorkspace());
+    }
+
+    internal EntityId Spawn(
         World world,
         NetworkEntityMap entityMap,
         ReplicatedEntityState state,
-        SerializationContext context)
+        SerializationContext context,
+        ReplicationApplyWorkspace workspace)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(entityMap);
@@ -62,7 +77,8 @@ public sealed class ReplicationEntityService
                     world,
                     entityMap,
                     state,
-                    context);
+                    context,
+                    workspace);
 
                 return existingEntity;
             }
@@ -93,7 +109,8 @@ public sealed class ReplicationEntityService
                 world,
                 entityMap,
                 state,
-                context);
+                context,
+                workspace);
 
             return entity;
         }
@@ -120,6 +137,21 @@ public sealed class ReplicationEntityService
             entityMap,
             state,
             context);
+    }
+
+    internal void Update(
+        World world,
+        NetworkEntityMap entityMap,
+        ReplicatedEntityState state,
+        SerializationContext context,
+        ReplicationApplyWorkspace workspace)
+    {
+        _stateService.Apply(
+            world,
+            entityMap,
+            state,
+            context,
+            workspace);
     }
 
     public bool Despawn(

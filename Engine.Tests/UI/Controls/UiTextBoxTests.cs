@@ -12,7 +12,10 @@ public sealed class UiTextBoxTests
     [Fact]
     public void ClickingEmptyArea_ClearsTextBoxFocus()
     {
-        var root = new UiRoot();
+        var root = new UiRoot
+        {
+            ConsumesPointerInput = false
+        };
 
         var textBox = new UiTextBox("abc");
 
@@ -43,6 +46,30 @@ public sealed class UiTextBoxTests
         Assert.Null(focus.FocusedWidget);
         Assert.False(textBox.IsFocused);
         Assert.False(focus.ConsumesKeyboardInput);
+
+        pointer.LeftPressed = false;
+        pointer.LeftDown = false;
+        pointer.LeftReleased = true;
+
+        router.Update();
+
+        pointer.Position = new Vector2(20, 20);
+        pointer.LeftDown = true;
+        pointer.LeftPressed = true;
+
+        router.Update();
+
+        Assert.Same(textBox, focus.FocusedWidget);
+        Assert.True(textBox.IsFocused);
+        Assert.True(focus.ConsumesKeyboardInput);
+
+        pointer.LeftPressed = false;
+
+        textInput.SetCharacters('X');
+
+        router.Update();
+
+        Assert.Contains("X", textBox.Text);
     }
 
     [Fact]

@@ -216,47 +216,43 @@ public sealed class UiInputRouter
             position);
         var consumedAtTarget =
     HasPointerConsumption();
-        if (_pointer.IsPressed(
-                InputMouseButton.Left))
+        if (_pointer.IsPressed(InputMouseButton.Left))
         {
             CloseDropdownsOutsideTarget(hovered);
-            var pointerEvent =
-                new UiPointerEvent(
-                    position,
-                    InputMouseButton.Left,
-                    _pointer.ScrollDelta);
 
-            _pressedWidget =
-                hovered;
+            var pointerEvent = new UiPointerEvent(
+                position,
+                InputMouseButton.Left,
+                _pointer.ScrollDelta);
+
+            _pressedWidget = hovered;
 
             if (_pressedWidget is not null)
             {
                 RoutePointerEvent(
                     _pressedWidget,
                     pointerEvent,
-                    static (
-                        widget,
-                        @event) =>
+                    static (widget, @event) =>
                     {
-                        widget.RaisePointerDown(
-                            @event);
+                        widget.RaisePointerDown(@event);
                     });
 
                 if (_pressedWidget is not null &&
                     _pressedWidget.Focusable)
                 {
-                    _focus.SetFocus(
-                        _pressedWidget);
+                    _focus.SetFocus(_pressedWidget);
                 }
 
-                ApplyCaptureRequest(
-                    pointerEvent);
+                ApplyCaptureRequest(pointerEvent);
             }
+
             if (_focus.ActiveScope is null &&
-    (hovered is null || !hovered.ConsumesPointerInput))
+                !ConsumesPointer(hovered) &&
+                hovered?.Focusable != true)
             {
                 _focus.ClearFocus();
             }
+
             _dragDrop.PointerDown(
                 hovered,
                 position,

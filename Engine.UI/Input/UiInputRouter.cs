@@ -200,8 +200,8 @@ public sealed class UiInputRouter
             _pointer.Position;
 
         var leftReleased =
-    _pointer.IsReleased(
-        InputMouseButton.Left);
+    _pointer.IsReleased(InputMouseButton.Left);
+
         var consumedBeforeUpdate =
     HasPointerConsumption();
 
@@ -252,7 +252,11 @@ public sealed class UiInputRouter
                 ApplyCaptureRequest(
                     pointerEvent);
             }
-
+            if (_focus.ActiveScope is null &&
+    (hovered is null || !hovered.ConsumesPointerInput))
+            {
+                _focus.ClearFocus();
+            }
             _dragDrop.PointerDown(
                 hovered,
                 position,

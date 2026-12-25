@@ -10,6 +10,42 @@ namespace Engine.Tests.UI.Controls;
 public sealed class UiTextBoxTests
 {
     [Fact]
+    public void ClickingEmptyArea_ClearsTextBoxFocus()
+    {
+        var root = new UiRoot();
+
+        var textBox = new UiTextBox("abc");
+
+        root.AddChild(textBox);
+        root.Arrange(new UiRect(0, 0, 800, 600));
+
+        var pointer = new EmptyPointerInput();
+        var textInput = new TestTextInput();
+        var focus = new UiFocusManager();
+
+        var router = new UiInputRouter(
+            root,
+            pointer,
+            textInput,
+            focus);
+
+        focus.SetFocus(textBox);
+
+        Assert.True(textBox.IsFocused);
+        Assert.True(focus.ConsumesKeyboardInput);
+
+        pointer.Position = new Vector2(500, 400);
+        pointer.LeftDown = true;
+        pointer.LeftPressed = true;
+
+        router.Update();
+
+        Assert.Null(focus.FocusedWidget);
+        Assert.False(textBox.IsFocused);
+        Assert.False(focus.ConsumesKeyboardInput);
+    }
+
+    [Fact]
     public void InsertText_ReplacesSelectedText()
     {
         var root = new UiRoot();

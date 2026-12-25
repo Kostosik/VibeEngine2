@@ -227,6 +227,37 @@ public sealed class BrowserIntegrationGame : EngineGame
         ui.Root.SetPosition(
             rotatedButton,
             new Vector2(40.0f, 145.0f));
+
+        var textBox = new UiTextBox()
+        {
+            Width = 320.0f,
+            Height = 42.0f,
+            FontSize = 20.0f,
+            Placeholder = "Введите сообщение...",
+            MaxLength = 128
+        };
+
+        ui.Root.AddChild(textBox);
+
+        ui.Root.SetPosition(
+            textBox,
+            new Vector2(20.0f, 225.0f));
+
+        var submittedLabel = new UiLabel("Отправлено: —")
+        {
+            FontSize = 20.0f
+        };
+
+        ui.Root.AddChild(submittedLabel);
+
+        ui.Root.SetPosition(
+            submittedLabel,
+            new Vector2(20.0f, 280.0f));
+
+        textBox.Submitted += text =>
+        {
+            submittedLabel.Text = $"Отправлено: {text}";
+        };
     }
 
     private void OnNetworkConnectionFailed(

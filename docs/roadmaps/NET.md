@@ -4,8 +4,8 @@
 **Ветка:** `master`  
 **Исходная ревизия:** `0d78d73ccf05eae73bee7947c03ef642e6b16862`  
 **Связанный документ:** [Сетевая архитектура](../architecture/NETWORKING.md)  
-**Статус:** WebSocket localhost transport подтверждён; Browser WebAssembly → Kestrel используется в реальном BomberMan sample. Общая server-authoritative multiplayer-инфраструктура движка остаётся незавершённой.  
-**Последнее обновление:** 24.12.2026.  
+**Статус:** WebSocket localhost transport подтверждён; Browser WebAssembly → Kestrel используется в реальном BomberMan sample. Архитектурный server-authoritative baseline NET-01–06 реализован; end-to-end MVP и production gates остаются открытыми.  
+**Последнее обновление:** 25.12.2026.  
 **Проверочные ревизии:** VibeEngine2 `5e57dc106f9168447fa8e064c58c3854c924e9e2`; BomberMan `97e2aba43e196ccc871d1e2423d205ef030ba7e1`.
 
 ---
@@ -100,7 +100,7 @@ BomberMan подтверждает, что текущие сетевые transpo
 - `NetworkCommandChannel` передаёт `ICommand` batches, но не проверяет полномочия и не задаёт серверную политику применения.
 - `NetworkLockstep` ожидает batch каждого участника и не подходит как обязательный серверный цикл для обычной client-server игры.
 - `RollbackBuffer` сохраняет ECS World, а не полное состояние Simulation.
-- `ReplicationChannel` не предоставляет полноценный per-client lifecycle, автоматическое отслеживание изменений и interest management.
+- NET-06 предоставляет per-client lifecycle и полный snapshot flow; delta replication и interest management отсутствуют.
 - В NET-02 добавлены bounded ACK/reorder/ready buffers, pending sends и retransmit limits; adaptive congestion control для UDP, per-peer rate limiting и production security остаются открытыми.
 - Существует транзитивная зависимость `Engine.Runtime -> Engine.Simulations -> Engine.Networking` из-за размещения `NetworkLockstep` в `Engine.Simulations`; её архитектурное решение остаётся отдельной задачей.
 
@@ -248,7 +248,7 @@ Reconnect tokens, lobby, PlayerId, match snapshot DTO и правила disconne
 
 **Архитектурное решение:** сохранить INetworkTransport и существующее разделение transport/protocol/replication; новые Runtime/Hosting dependencies не требуются. Полный initial sync пока отправляется одним burst; при отклонённом Spawn соединение прекращается, а не остаётся допущенным с заведомо неполной репликой.
 
-**Граница готовности:** NET-02 завершает согласованный localhost/trusted-network baseline, но не закрывает весь production security gate этапа 3. Перед публичным deployment отдельно требуется защищённый transport stack/authentication, per-peer rate limits, проверка прикладного deserialization/command ingress, host resource limits и проверка в условиях внешней сети. Browser WASM с новой реализацией, WSS, длительная нагрузка и полномасштабный multiplayer не проверены. `ReplicationChannel` streaming/atomic initial sync и очистка replica World при disconnect остаются задачами этапа 7.
+**Граница готовности:** NET-02 завершает согласованный localhost/trusted-network baseline, но не закрывает весь production security gate этапа 3. Перед публичным deployment отдельно требуется защищённый transport stack/authentication, per-peer rate limits, проверка прикладного deserialization/command ingress, host resource limits и проверка в условиях внешней сети. Browser WASM с новой реализацией, WSS, длительная нагрузка и полномасштабный multiplayer не проверены. Streaming initial sync и очистка принадлежащих потоку реплик реализованы в NET-06; атомарная замена всего World не заявляется.
 
 Контракты: [Networking API](../API/Networking.md), [Networking Replication API](../API/Networking-Replication.md), [NETWORKING.md](../architecture/NETWORKING.md).
 
@@ -374,6 +374,29 @@ Reconnect tokens, lobby, PlayerId, match snapshot DTO и правила disconne
 7.8. Сохранить одинаковую модель удалённых клиентов для Listen Server и Dedicated Server.
 
 **Критерий завершения:** удалённый клиент получает начальное состояние и последующие Spawn/Update/Despawn, корректно применяет их к своему replica World и не может подменить авторитетное состояние сервера.
+
+### Результат NET-06 (25.12.2026)
+
+Проверенная ревизия master: `81fb57272199e592c8bfb76f948313d2075cf4cf`. Статус: READY WITH LIMITATIONS; архитектурный блокер начала небольшой MMO снят.
+
+- ServerReplicationService захватывает завершённый simulation tick один раз, публикует полное состояние с per-peer lifecycle и ограниченными бюджетами. Initial snapshot имеет Begin/End и подтверждение применения SnapshotApplied; после подтверждения выполняется catch-up к актуальному кадру.
+- ClientReplicationService принимает ограниченную очередь пакетов и применяет их вне сетевого callback. Epoch, sequence, tick, admission и binding version защищают lifecycle; ошибки, disconnect и restore инвалидируют поток и очищают принадлежащие ему реплики.
+- ServerReplicationChannel и ClientReplicationChannel используют Reliable PacketId 5. Старый ReplicationChannel и PacketId 3 выведены из эксплуатации. Интеграция проверялась в ServerCompositionTests, loopback и UDP; устаревший сетевой сценарий Game.Sandbox удалён.
+- Оптимизации: повторное использование serialization buffer, Apply Workspace и Prepared Components, кэш encoded state на кадр, однопроходная валидация и ограниченный lookup зарегистрированных UTF-8 IDs.
+- Локальные регрессионные тесты Release подтверждены разработчиком (Networking, ECS, Serialization, Runtime, World); точное число тестов и отдельный результат полной сборки не предоставлены. Независимый повторный запуск не выполнялся.
+
+**Финальный benchmark:** .NET 8.0.34, 16 logical processors, 9 samples; три компонента на сущность, 108 B/packet.
+
+| Сценарий | Baseline, мс | Финал, мс | Baseline, B/op | Финал, B/op |
+|---|---:|---:|---:|---:|
+| Capture 10 000 | 14.251 | 9.640 | 14363439 | 3483475 |
+| Publish 1 000 × 100 peers | 15.496 | 6.802 | 13600337 | 13743342 |
+| Initial Snapshot 10 000 | 6.932 | 6.460 | 8000209 | 3200104 |
+| Live Update 10 000 | 6.150 | 5.646 | 8000209 | 3200104 |
+
+Client Apply: 320 B/entity вместо 800 (−60%). Live Update 10 000: диапазон 5.599–7.800 мс; ориентир 5 мс не достигнут. Initial Snapshot 1 000: медиана 1.605 мс, диапазон 0.636–1.749 мс; измерения нестабильны. Benchmark исключает реальный transport и enqueue; не является оценкой production throughput. Browser WASM отдельно не измерялся.
+
+**Ограничения:** full-state replication без delta, compression, per-client spatial interest, interpolation/prediction; бюджеты encoded bytes не равны полному heap footprint. Registry не поддерживает конкурентное изменение регистраций. Полная Desktop/Browser игровая композиция, публичная безопасность и нагрузочная проверка остаются открытыми.
 
 ## Этап 8. End-to-End MVP: Player-Hosted / Listen Server
 
@@ -509,7 +532,11 @@ Bounded transport baseline этапа 3 интегрирован в master че�
 
 ### NET-05: архитектурно завершён
 
-См. результат этапа 6. Следующий архитектурный этап — NET-06, Authoritative Replication (этап 7), после отдельного согласования.
+См. результат этапа 6.
+
+### NET-06: завершён с ограничениями
+
+См. результат этапа 7. Архитектурный блокер начала небольшой MMO снят. Следующие задачи — end-to-end MVP этапов 8/9 и расширения этапа 10, после отдельного согласования.
 
 ### Что отложено
 
@@ -518,5 +545,5 @@ Bounded transport baseline этапа 3 интегрирован в master че�
 - **Listen Server:** остаётся обязательным end-to-end критерием архитектуры, фактический запуск общей композиции остаётся проверкой этапа 4, полный игровой сценарий зависит от Game Session и Command Ingress.
 - **Delta replication, compression и interest management:** после полного snapshot lifecycle и измерений.
 
-**Критерии следующего архитектурного этапа:** приведены в разделе этапа 7. Незакрытые production gates этапа 3 и проверки этапа 4 сохраняются.
+**Критерии следующих этапов:** приведены в разделах 8–10 этапов реализации. Незакрытые production gates этапа 3 и проверки этапа 4 сохраняются.
 

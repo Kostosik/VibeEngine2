@@ -164,16 +164,32 @@ public abstract class EngineGame : Application
     {
         EnsureActive();
 
-        if (Runtime.Services.HasInput)
+        var deltaSeconds = time.Delta.TotalSeconds;
+
+        if (!Runtime.Services.HasInput)
         {
-            Runtime.Services.Input.Update();
+            UpdateUi(deltaSeconds);
         }
-
-        if (_ui is not null)
+        else
         {
-            SynchronizeUiViewport();
+            var input = Runtime.Services.Input;
 
-            _ui.Update(time.Delta.TotalSeconds);
+            if (_ui is IInputConsumption consumption &&
+                input is IPhasedInput phasedInput)
+            {
+                phasedInput.UpdateBackend();
+
+                UpdateUi(deltaSeconds);
+
+                phasedInput.UpdateActions(
+                    consumption.ConsumedDevices);
+            }
+            else
+            {
+                input.Update();
+
+                UpdateUi(deltaSeconds);
+            }
         }
 
         OnUpdate(time);
@@ -276,7 +292,17 @@ public abstract class EngineGame : Application
                 "The game must be initialized and running.");
         }
     }
+    private void UpdateUi(double deltaSeconds)
+    {
+        if (_ui is null)
+        {
+            return;
+        }
 
+        SynchronizeUiViewport();
+
+        _ui.Update(deltaSeconds);
+    }
     private void SynchronizeUiViewport()
     {
         if (_ui is null ||

@@ -36,6 +36,9 @@ if (benchmarkOptionIndex >= 0)
 
     switch (benchmarkName.ToLowerInvariant())
     {
+        case "input":
+            InputBenchmark.Run();
+            return;
         case "replication":
             ReplicationBenchmark.Run();
             return;

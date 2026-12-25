@@ -19,6 +19,7 @@
 		<ProjectReference Include="..\Engine.Hosting.Desktop.SilkNet\Engine.Hosting.Desktop.SilkNet.csproj" />
 		<ProjectReference Include="..\Engine.Hosting.Desktop\Engine.Hosting.Desktop.csproj" />
 		<ProjectReference Include="..\Engine.Hosting\Engine.Hosting.csproj" />
+		<ProjectReference Include="..\Engine.Input\Engine.Input.csproj" />
 		<ProjectReference Include="..\Engine.Jobs\Engine.Jobs.csproj" />
 		<ProjectReference Include="..\Engine.Networking.GameSessions\Engine.Networking.GameSessions.csproj" />
 		<ProjectReference Include="..\Engine.Networking.Replication\Engine.Networking.Replication.csproj" />

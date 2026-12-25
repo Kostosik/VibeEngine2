@@ -9,6 +9,59 @@ namespace Engine.Tests.UI;
 public sealed class UiInputRouterCaptureTests
 {
     [Fact]
+    public void CapturedPointer_IsConsumedUntilReleaseFrameEnds()
+    {
+        var root = new UiRoot
+        {
+            ConsumesPointerInput = false
+        };
+
+        var widget = new CapturingWidget();
+
+        root.AddChild(widget);
+
+        root.Arrange(
+            new UiRect(0, 0, 100, 100));
+
+        var pointer = new TestPointerInput
+        {
+            Position = new Vector2(50, 50),
+            LeftPressed = true,
+            LeftDown = true
+        };
+
+        var router = new UiInputRouter(
+            root,
+            pointer,
+            new EmptyTextInput(),
+            new UiFocusManager());
+
+        router.Update();
+
+        Assert.True(router.ConsumesPointerInput);
+        Assert.Equal(1, widget.PointerDownCount);
+
+        pointer.LeftPressed = false;
+        pointer.Position = new Vector2(150, 150);
+
+        router.Update();
+
+        Assert.True(router.ConsumesPointerInput);
+
+        pointer.LeftDown = false;
+        pointer.LeftReleased = true;
+
+        router.Update();
+
+        Assert.True(router.ConsumesPointerInput);
+        Assert.Equal(1, widget.PointerUpCount);
+
+        router.Update();
+
+        Assert.False(router.ConsumesPointerInput);
+    }
+
+    [Fact]
     public void Reset_ClearsPointerInteraction()
     {
         var root = new UiRoot();

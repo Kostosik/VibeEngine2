@@ -2,10 +2,11 @@
 
 public sealed class InputActionMap
 {
-    private readonly Dictionary<InputAction, List<InputBinding>> _bindings = new();
+    private readonly Dictionary<
+        InputAction,
+        List<BindingEntry>> _bindings = new();
 
-    internal IReadOnlyCollection<InputAction> Actions =>
-        _bindings.Keys;
+    internal Dictionary<InputAction, List<BindingEntry>>.KeyCollection Actions => _bindings.Keys;
 
     public void Bind(
         InputAction action,
@@ -29,17 +30,29 @@ public sealed class InputActionMap
                 action,
                 out var bindings))
         {
-            bindings = new List<InputBinding>();
+            bindings = new List<BindingEntry>();
 
             _bindings.Add(action, bindings);
         }
 
-        if (!bindings.Contains(binding))
+        var entry = new BindingEntry(
+            binding,
+            binding.DeviceCategory);
+
+        if (!bindings.Contains(entry))
         {
-            bindings.Add(binding);
+            bindings.Add(entry);
         }
     }
-
+    internal IReadOnlyList<BindingEntry> GetBindings(
+        InputAction action)
+    {
+        return _bindings.TryGetValue(
+            action,
+            out var bindings)
+            ? bindings
+            : Array.Empty<BindingEntry>();
+    }
     public void Unbind(
         InputAction action)
     {
@@ -75,7 +88,7 @@ public sealed class InputActionMap
         foreach (var binding in bindings)
         {
             var bindingValue =
-                backend.GetValue(binding);
+                backend.GetValue(binding.Binding);
 
             if (MathF.Abs(bindingValue) >
                 MathF.Abs(value))
@@ -86,4 +99,8 @@ public sealed class InputActionMap
 
         return value;
     }
+
+    internal readonly record struct BindingEntry(
+    InputBinding Binding,
+    InputDeviceCategory DeviceCategory);
 }

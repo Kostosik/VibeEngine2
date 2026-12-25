@@ -1,4 +1,5 @@
-﻿using Engine.Tests.UI.Helpers;
+﻿using Engine.Input;
+using Engine.Tests.UI.Helpers;
 using Engine.UI.Controls;
 using Engine.UI.Core;
 
@@ -6,6 +7,51 @@ namespace Engine.Tests.UI;
 
 public sealed class UiSystemTests
 {
+    [Fact]
+    public void Update_PreservesModalConsumptionUntilNextFrame()
+    {
+        using var graphics =
+            new RecordingGraphicsDevice(
+                new TestFontManager());
+
+        using var ui = new UiSystem(
+            graphics,
+            800,
+            600);
+
+        ui.BlockedDevices =
+            InputDeviceCategory.Keyboard |
+            InputDeviceCategory.Mouse;
+
+        var widget = new UpdateWidget
+        {
+            UpdateAction = () =>
+            {
+                ui.BlockedDevices =
+                    InputDeviceCategory.None;
+            }
+        };
+
+        ui.Root.AddChild(widget);
+
+        ui.Update(0.016);
+
+        Assert.Equal(
+            InputDeviceCategory.None,
+            ui.BlockedDevices);
+
+        Assert.Equal(
+            InputDeviceCategory.Keyboard |
+            InputDeviceCategory.Mouse,
+            ui.ConsumedDevices);
+
+        ui.Update(0.016);
+
+        Assert.Equal(
+            InputDeviceCategory.None,
+            ui.ConsumedDevices);
+    }
+
     [Fact]
     public void Dispose_ClearsWidgetsAndPreservesGraphics()
     {
@@ -104,6 +150,18 @@ public sealed class UiSystemTests
         {
             throw new InvalidOperationException(
                 "Widget detaching failed.");
+        }
+    }
+
+    private sealed class UpdateWidget : UiWidget
+    {
+        public Action? UpdateAction { get; init; }
+
+        public override void Update(double deltaSeconds)
+        {
+            base.Update(deltaSeconds);
+
+            UpdateAction?.Invoke();
         }
     }
 }

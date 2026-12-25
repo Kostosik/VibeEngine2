@@ -50,6 +50,7 @@ public sealed class UiInputRouter
 
     public bool IsDragging => _dragDrop.IsDragging;
     public bool ConsumesPointerInput { get; private set; }
+    public bool ConsumesKeyboardInput { get; private set; }
     internal UiWidget? HoveredWidget =>
         _hoveredWidget is not null &&
         IsEffectivelyAvailable(_hoveredWidget)
@@ -108,18 +109,32 @@ public sealed class UiInputRouter
 
     public void Update(double deltaSeconds = 0.0)
     {
+        ConsumesKeyboardInput =
+            _focus.ConsumesKeyboardInput;
+
         UpdatePointer();
 
         _focus.ValidateFocus();
+
+        ConsumesKeyboardInput |=
+            _focus.ConsumesKeyboardInput;
 
         UpdateNavigation();
 
         _focus.ValidateFocus();
 
+        ConsumesKeyboardInput |=
+            _focus.ConsumesKeyboardInput;
+
         UpdateTextInput(deltaSeconds);
+
+        ConsumesKeyboardInput |=
+            _focus.ConsumesKeyboardInput;
     }
+
     public void Reset()
     {
+        ConsumesKeyboardInput = false;
         _backspaceRepeatTimer = BackspaceRepeatDelay;
         ConsumesPointerInput = false;
         try

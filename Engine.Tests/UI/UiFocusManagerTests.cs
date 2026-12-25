@@ -8,6 +8,37 @@ namespace Engine.Tests.UI;
 public sealed class UiFocusManagerTests
 {
     [Fact]
+    public void Update_WhenFocusBecomesUnavailable_PreservesKeyboardConsumption()
+    {
+        var root = new UiRoot();
+
+        var widget = new FocusTrackingWidget();
+
+        root.AddChild(widget);
+
+        var focus = new UiFocusManager();
+
+        var router = new UiInputRouter(
+            root,
+            new TestPointerInput(),
+            new TestTextInput(),
+            focus);
+
+        focus.SetFocus(widget);
+
+        router.Update();
+
+        Assert.True(router.ConsumesKeyboardInput);
+
+        widget.Visible = false;
+
+        router.Update();
+
+        Assert.Null(focus.FocusedWidget);
+        Assert.False(router.ConsumesKeyboardInput);
+    }
+
+    [Fact]
     public void Reset_ClearsFocusAndScopes()
     {
         var root = new UiRoot();
@@ -180,6 +211,7 @@ public sealed class UiFocusManagerTests
         public FocusTrackingWidget()
         {
             Focusable = true;
+            ConsumesKeyboardInput = true;
         }
 
         protected override void OnFocusChanged(bool isFocused)

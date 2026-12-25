@@ -8,5 +8,7 @@ public interface IPhasedInput : IInput
 {
     void UpdateBackend();
 
-    void UpdateActions();
+    void UpdateActions(
+        InputDeviceCategory consumedDevices =
+            InputDeviceCategory.None);
 }

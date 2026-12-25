@@ -2,13 +2,81 @@
 using Engine.Core.Application;
 using Engine.Core.Math;
 using Engine.Core.Time;
+using Engine.Input;
 using Engine.Runtime;
+using Engine.Tests.Input;
 using Engine.Tests.UI.Helpers;
 
 namespace Engine.Tests.Runtime;
 
 public sealed class EngineGameUiLifecycleTests
 {
+    [Fact]
+    public void Update_EvaluatesActionsAfterUiConsumption()
+    {
+        using var graphics =
+            new RecordingGraphicsDevice(
+                new TestFontManager());
+
+        var camera = new Camera2D(
+            new Vector2(800, 600));
+
+        var backend = new TestInputBackend();
+        var map = new InputActionMap();
+
+        var action = new InputAction("Move");
+        var binding = new InputBinding("Keyboard.W");
+
+        map.Bind(action, binding);
+
+        var input = new ActionInput(backend, map);
+
+        using var runtime = new EngineRuntime(
+            new EngineRuntimeOptions
+            {
+                ToolingEnabled = false
+            },
+            new EngineRuntimeServices(
+                graphics,
+                input,
+                camera,
+                map));
+
+        var game = new ProbeGame(runtime);
+
+        game.Initialize();
+
+        backend.Set(binding, 1.0f);
+
+        game.Probe.UpdateAction = () =>
+        {
+            Assert.Equal(1, backend.UpdateCount);
+
+            Assert.Equal(1.0f, backend.GetValue(binding));
+
+            Assert.False(input.IsDown(action));
+
+            game.Probe.ConsumedDevices =
+                InputDeviceCategory.Keyboard;
+        };
+
+        var gameUpdated = false;
+
+        game.UpdateAction = () =>
+        {
+            gameUpdated = true;
+
+            Assert.False(input.IsDown(action));
+            Assert.False(input.IsPressed(action));
+        };
+
+        game.Update(default);
+        Assert.Equal(1, backend.UpdateCount);
+        Assert.True(gameUpdated);
+
+        game.Shutdown();
+    }
+
     [Fact]
     public void Ui_FollowsGameLifecycle()
     {
@@ -201,7 +269,7 @@ public sealed class EngineGameUiLifecycleTests
         public List<string> Calls { get; } = new();
 
         public ProbeUiRuntime Probe { get; }
-
+        public Action? UpdateAction { get; set; }
         public Exception? InitializeException
         {
             get;
@@ -241,6 +309,7 @@ public sealed class EngineGameUiLifecycleTests
             TimeSnapshot time)
         {
             Calls.Add("Game.Update");
+            UpdateAction?.Invoke();
         }
 
         protected override void OnRender(
@@ -260,8 +329,13 @@ public sealed class EngineGameUiLifecycleTests
         }
     }
 
-    private sealed class ProbeUiRuntime : IUiRuntime
+    private sealed class ProbeUiRuntime :
+    IUiRuntime,
+    IInputConsumption
     {
+        public InputDeviceCategory ConsumedDevices { get; set; }
+
+        public Action? UpdateAction { get; set; }
         private readonly List<string> _calls;
 
         public int DisposeCount { get; private set; }
@@ -293,6 +367,7 @@ public sealed class EngineGameUiLifecycleTests
             LastDeltaSeconds = deltaSeconds;
 
             _calls.Add("Ui.Update");
+            UpdateAction?.Invoke();
         }
 
         public void Render()

@@ -10,6 +10,13 @@ public sealed class UiFocusManager
 
     public UiWidget? FocusedWidget { get; private set; }
 
+    public bool ConsumesKeyboardInput =>
+        FocusedWidget is { } focused &&
+        focused.ConsumesKeyboardInput &&
+        IsAttachedToRoot(focused) &&
+        IsEffectivelyAvailable(focused) &&
+        IsInsideActiveScope(focused);
+
     public UiWidget? ActiveScope =>
         _scopes.Count > 0
             ? _scopes[^1].Scope

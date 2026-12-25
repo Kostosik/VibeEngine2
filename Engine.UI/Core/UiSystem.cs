@@ -10,7 +10,9 @@ using Engine.UI.Styling;
 
 namespace Engine.UI.Core;
 
-public sealed class UiSystem : IUiRuntime
+public sealed class UiSystem :
+    IUiRuntime,
+    IInputConsumption
 {
     private bool _disposed;
     private readonly UiRenderContext _renderContext;
@@ -125,44 +127,59 @@ public sealed class UiSystem : IUiRuntime
             widget,
             position);
     }
-
-    public bool ConsumesKeyboardInput
-    {
-        get
-        {
-            var focused =
-                Focus.FocusedWidget;
-
-            if (focused is null ||
-                !focused.ConsumesKeyboardInput)
-            {
-                return false;
-            }
-
-            var current =
-                focused;
-
-            while (current is not null)
-            {
-                if (!current.Visible ||
-                    !current.Enabled)
-                {
-                    return false;
-                }
-
-                current =
-                    current.Parent;
-            }
-
-            return IsInRoot(
-                focused);
-        }
-    }
+    private bool _focusConsumedKeyboardInput;
+    public bool ConsumesKeyboardInput =>
+    !_disposed &&
+    (_focusConsumedKeyboardInput ||
+     Focus.ConsumesKeyboardInput);
 
     public bool ConsumesPointerInput =>
             !_disposed &&
             _inputRouter?.ConsumesPointerInput == true;
+    private InputDeviceCategory _blockedDevices;
+    private InputDeviceCategory _frameBlockedDevices;
+    private bool _updating;
 
+    public InputDeviceCategory BlockedDevices
+    {
+        get => _blockedDevices;
+
+        set
+        {
+            _blockedDevices = value;
+
+            if (_updating)
+            {
+                _frameBlockedDevices |= value;
+            }
+        }
+    }
+
+    public InputDeviceCategory ConsumedDevices
+    {
+        get
+        {
+            if (_disposed)
+            {
+                return InputDeviceCategory.None;
+            }
+
+            var devices =
+                _blockedDevices | _frameBlockedDevices;
+
+            if (ConsumesKeyboardInput)
+            {
+                devices |= InputDeviceCategory.Keyboard;
+            }
+
+            if (ConsumesPointerInput)
+            {
+                devices |= InputDeviceCategory.Mouse;
+            }
+
+            return devices;
+        }
+    }
     private bool IsInRoot(
     UiWidget widget)
     {
@@ -237,20 +254,40 @@ public sealed class UiSystem : IUiRuntime
     {
         EnsureNotDisposed();
 
-        Layout();
+        _frameBlockedDevices = _blockedDevices;
 
-        _inputRouter?.Update(deltaSeconds);
+        _focusConsumedKeyboardInput =
+            Focus.ConsumesKeyboardInput;
 
-        Screens.Update(deltaSeconds);
+        _updating = true;
 
-        Root.Update(deltaSeconds);
-
-        if (_inputRouter is not null)
+        try
         {
-            _tooltipController?.Update(
-                _inputRouter,
-                _layoutContext,
-                deltaSeconds);
+            Layout();
+
+            _inputRouter?.Update(deltaSeconds);
+
+            _focusConsumedKeyboardInput |=
+                _inputRouter?.ConsumesKeyboardInput == true;
+
+            Screens.Update(deltaSeconds);
+
+            Root.Update(deltaSeconds);
+
+            if (_inputRouter is not null)
+            {
+                _tooltipController?.Update(
+                    _inputRouter,
+                    _layoutContext,
+                    deltaSeconds);
+            }
+
+            _focusConsumedKeyboardInput |=
+                Focus.ConsumesKeyboardInput;
+        }
+        finally
+        {
+            _updating = false;
         }
     }
 

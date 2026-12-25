@@ -79,7 +79,7 @@ BomberMan использует собственную BoardState и BoardPhysics
 - Phased input: обновление backend, UI routing, фильтрация игровых actions, затем game/runtime update. Удерживаемые привязки подавляются до нейтрального состояния; Mouse.Scroll — только в потреблённом кадре.
 - UiSystem владеет деревом, focus/capture, screens/overlays и опциональным UiActionRuntime. EventBus и графические ресурсы заимствуются; общий TextureResourceManager принадлежит EngineRuntime.
 - Sandbox переведён на CreateUi, общий lifecycle и UiAsset/UiActionRuntime. Игровые правила остаются в Game.
-- Целевые тесты UI/Input/Runtime и сборка Sandbox успешны по сообщениям разработчика. Полная итоговая Release-сборка решения и полный регрессионный набор отдельно не подтверждены; визуальная проверка Desktop и сквозная Browser integration не подтверждены.
+- Целевые тесты UI/Input/Runtime и сборка Sandbox успешны по сообщениям разработчика. Полная итоговая Release-сборка решения и полный регрессионный набор отдельно не подтверждены; визуальная проверка Desktop не подтверждена; базовая Browser integration позднее подтверждена в WEB-UI-03–05.
 
 ### Input Performance Benchmark
 
@@ -94,12 +94,12 @@ BomberMan использует собственную BoardState и BoardPhysics
 
 ### Остаточные ограничения и владельцы
 
-- Browser-specific композиция, resize/DPI, focus/text и сквозные проверки — [WEB, этап 2](WEB.md#этап-2-browser-input-и-ui-integration). WEB-UI-01 и WEB-UI-02 реализованы с платформенными ограничениями.
+- Browser UI baseline (WEB-UI-03–05, 2026-12-25, `71bbcc3b0292197237a894a65b205b800e05ab9e`): общий lifecycle, mouse actions после UI consumption, UiTextBox и focus подтверждены локально; целевые UI/Input/Runtime тесты успешны по отчёту разработчика. Блокер старта небольшой 2D MMO снят. UiAsset composition, расширенные resize/DPI и сквозные проверки остаются в [WEB, этап 2](WEB.md#этап-2-browser-input-и-ui-integration).
 - Browser Content composition и декодирование ресурсов — WEB, этап 3.
 - Потребление на уровне устройства, точные input contexts/composites — SYSTEMS, этап 4. Custom IInput без IPhasedInput сохраняет прежний workflow без автоматической фильтрации.
 - Независимое подключение pointer/text router, реентерабельность пользовательских обработчиков — ROADMAP UI; DebugConsoleOverlay lifecycle — Tooling.
 
-**Критерий общей архитектуры:** выполнен. Сквозная поддержка Desktop/Browser не объявляется подтверждённой без соответствующих платформенных проверок.
+**Критерий общей архитектуры:** выполнен. Базовый Browser workflow подтверждён локально; полный платформенный паритет Desktop/Browser не объявляется подтверждённым.
 
 ## 5. Этап 2. 2D Physics и Tilemap Collision
 
@@ -201,7 +201,7 @@ BomberMan использует собственную BoardState и BoardPhysics
 
 ## 11. Порядок реализации
 
-1. **Engine.UI lifecycle и Browser UI integration.** Общий lifecycle остаётся открытым; Browser ITextInput (WEB-UI-01) завершён для проверенного baseline, WebGL Font Manager (WEB-UI-02) не завершён. Платформенные работы ведутся в ROADMAP_WEB.
+1. **Engine.UI lifecycle и Browser UI integration.** Общий lifecycle реализован; WEB-UI-01–05 завершены для проверенного baseline, WEB-UI-06–08 остаются открытыми. Платформенные работы ведутся в ROADMAP_WEB.
 2. **Animation Runtime Integration.** Убирает ручные timer/frame системы при сохранении game-specific animation selection.
 3. **Tilemap/grid collision bridge (PHYS-06).** Даёт общий механизм для платформеров, top-down игр, tower defense и tile-based maps; реализация ведётся только в ROADMAP_PHYSICS.
 4. **Input composites.** Повышают повторное использование Input API и сокращают код игровых контроллеров.

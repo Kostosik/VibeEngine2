@@ -6,7 +6,7 @@ using Engine.ECS;
 using Engine.ECS.Components;
 using Engine.ECS.Entities;
 using Engine.Hosting.Server;
-using Engine.Networking.Authority;
+using Engine.Networking.Composition.Server;
 using Engine.Networking.Connections;
 using Engine.Networking.GameSessions.Commands;
 using Engine.Networking.GameSessions.Integration;
@@ -39,12 +39,18 @@ public sealed class ServerCompositionTests
             "server-composition",
             28301);
 
-        using var server = new ServerComposition(
-            new LoopbackTransport(),
-            new NetworkProtocolOptions(
-                NetworkProtocolRole.Server,
-                Identity),
-            new ReplayCommandRegistry());
+        using var runtime = new EngineRuntime(
+            new EngineRuntimeOptions
+            {
+                ToolingEnabled = false
+            });
+
+        using var server = CreateServer(
+            runtime.EcsWorld,
+            runtime.Commands,
+            new ReplayCommandRegistry(),
+            endpoint,
+            RejectCommand);
 
         using var client = new NetworkSession(
             new LoopbackTransport(),
@@ -81,6 +87,12 @@ public sealed class ServerCompositionTests
         Assert.Equal(
             serverPeer.ClientId,
             clientPeer.ClientId);
+
+        Assert.Null(server.LocalParticipant);
+
+        Assert.Equal(
+            1,
+            server.Membership.BoundClientCount);
     }
 
     [Fact]
@@ -104,16 +116,9 @@ public sealed class ServerCompositionTests
         await DedicatedServerHost.RunAsync(
             runtime =>
             {
-                var server = new ServerComposition(
-                    new LoopbackTransport(),
-                    new NetworkProtocolOptions(
-                        NetworkProtocolRole.Server,
-                        Identity),
-                    registry);
-
                 game = new ServerProbeGame(
                     runtime,
-                    server,
+                    registry,
                     endpoint,
                     stepCompleted: current =>
                     {
@@ -176,17 +181,12 @@ public sealed class ServerCompositionTests
                 ToolingEnabled = false
             });
 
-        using var server = new ServerComposition(
-            new LoopbackTransport(),
-            new NetworkProtocolOptions(
-                NetworkProtocolRole.Server,
-                Identity),
-            registry);
-
         var game = new ServerProbeGame(
             runtime,
-            server,
+            registry,
             endpoint);
+
+        using var server = game.Server;
 
         Assert.Throws<InvalidOperationException>(
             () => game.Initialize());
@@ -210,12 +210,18 @@ public sealed class ServerCompositionTests
             "server-composition-dispose",
             28308);
 
-        using var server = new ServerComposition(
-            new LoopbackTransport(),
-            new NetworkProtocolOptions(
-                NetworkProtocolRole.Server,
-                Identity),
-            new ReplayCommandRegistry());
+        using var runtime = new EngineRuntime(
+            new EngineRuntimeOptions
+            {
+                ToolingEnabled = false
+            });
+
+        using var server = CreateServer(
+            runtime.EcsWorld,
+            runtime.Commands,
+            new ReplayCommandRegistry(),
+            endpoint,
+            RejectCommand);
 
         server.Start(endpoint);
 
@@ -225,12 +231,12 @@ public sealed class ServerCompositionTests
         Assert.Throws<ObjectDisposedException>(
             () => server.Update());
 
-        using var replacement = new ServerComposition(
-            new LoopbackTransport(),
-            new NetworkProtocolOptions(
-                NetworkProtocolRole.Server,
-                Identity),
-            new ReplayCommandRegistry());
+        using var replacement = CreateServer(
+            runtime.EcsWorld,
+            runtime.Commands,
+            new ReplayCommandRegistry(),
+            endpoint,
+            RejectCommand);
 
         replacement.Start(endpoint);
     }
@@ -248,10 +254,6 @@ public sealed class ServerCompositionTests
         var clientEndpoint = new NetworkEndpoint(
             "server-replication-client",
             28306);
-
-        var serverNode = new NetworkNode(
-            new NetworkNodeId(1),
-            serverEndpoint);
 
         var commandRegistry =
             new ReplayCommandRegistry();
@@ -271,13 +273,6 @@ public sealed class ServerCompositionTests
             {
                 ToolingEnabled = false
             });
-
-        using var server = new ServerComposition(
-            new LoopbackTransport(),
-            new NetworkProtocolOptions(
-                NetworkProtocolRole.Server,
-                Identity),
-            commandRegistry);
 
         using var client = new NetworkSession(
             new LoopbackTransport(),
@@ -315,14 +310,14 @@ public sealed class ServerCompositionTests
 
         var game = new ServerProbeGame(
             runtime,
-            server,
+            commandRegistry,
             new NetworkListenEndpoint(
                 serverEndpoint.Host,
                 serverEndpoint.Port),
-            serverNode,
-            registry);
+            replicationRegistry: registry,
+            admissionPolicy: _ => approve);
 
-        server.AdmissionPolicy = _ => approve;
+        using var server = game.Server;
 
         game.Initialize();
 
@@ -353,9 +348,10 @@ public sealed class ServerCompositionTests
                 0,
                 server.Membership!.BoundClientCount);
 
-            Assert.Equal(
-                0,
-                server.Replication!.PeerCount);
+            Assert.True(
+                server.TryGetReplicationPeerState(
+                    peer.ConnectionId,
+                    out var peerState));
 
             Assert.False(clientReplication.IsReady);
 
@@ -722,11 +718,6 @@ public sealed class ServerCompositionTests
     {
         private readonly NetworkListenEndpoint? _listenEndpoint;
 
-        private readonly NetworkNode? _serverNode;
-
-        private readonly ReplicatedComponentRegistry?
-            _replicationRegistry;
-
         private readonly Action<ServerProbeGame>?
             _stepCompleted;
         private readonly ServerComposition _server;
@@ -734,7 +725,7 @@ public sealed class ServerCompositionTests
 
         public bool ReplicationEnabled { get; set; }
         private CommandHandlerSubscription? _subscription;
-
+        public ServerComposition Server => _server;
         public int Value { get; private set; }
 
         public int CompletedValue { get; private set; }
@@ -751,29 +742,31 @@ public sealed class ServerCompositionTests
         public int CompletedStepCount { get; private set; }
         public ServerProbeGame(
             EngineRuntime runtime,
-            ServerComposition server,
-            NetworkListenEndpoint? listenEndpoint = null,
-            NetworkNode? serverNode = null,
+            ReplayCommandRegistry commandRegistry,
+            NetworkListenEndpoint listenEndpoint,
             ReplicatedComponentRegistry? replicationRegistry = null,
+            Func<NetworkPeer, bool>? admissionPolicy = null,
             Action<ServerProbeGame>? stepCompleted = null)
             : base(runtime)
         {
-            _server = server;
             _listenEndpoint = listenEndpoint;
-            _serverNode = serverNode;
-            _replicationRegistry = replicationRegistry;
             _stepCompleted = stepCompleted;
+
+            _server = CreateServer(
+                runtime.EcsWorld,
+                runtime.Commands,
+                commandRegistry,
+                listenEndpoint,
+                AuthorizeCommand,
+                createLocalParticipant: true,
+                replicationRegistry: replicationRegistry,
+                admissionPolicy: admissionPolicy);
+
+            ReplicationEnabled = replicationRegistry is not null;
         }
         protected override void OnInitialize()
         {
-            _server.ConfigureMembership(Runtime.EcsWorld);
-
-            _server.ConfigureCommandIngress(
-                Runtime.Commands,
-                AuthorizeCommand,
-                new Tick(1));
-
-            var membership = _server.Membership!;
+            var membership = _server.Membership;
 
             var local = _server.LocalParticipant!;
 
@@ -790,21 +783,7 @@ public sealed class ServerCompositionTests
             HasAudio = Runtime.Services.HasAudio;
             HasCamera = Runtime.Services.HasCamera;
 
-            if (_serverNode is { } serverNode &&
-                _replicationRegistry is not null)
-            {
-                _server.ConfigureReplication(
-                    Runtime.EcsWorld,
-                    serverNode,
-                    _replicationRegistry);
-
-                ReplicationEnabled = true;
-            }
-
-            if (_listenEndpoint is { } endpoint)
-            {
-                _server.Start(endpoint);
-            }
+            _server.Start(_listenEndpoint);
         }
 
         private bool AuthorizeCommand(
@@ -905,7 +884,51 @@ public sealed class ServerCompositionTests
             }
         }
     }
+    private static ServerComposition CreateServer(
+    World world,
+    CommandQueue commands,
+    ReplayCommandRegistry commandRegistry,
+    NetworkListenEndpoint endpoint,
+    CommandAuthorizationPolicy authorize,
+    bool createLocalParticipant = false,
+    ReplicatedComponentRegistry? replicationRegistry = null,
+    Func<NetworkPeer, bool>? admissionPolicy = null)
+    {
+        return new ServerComposition(
+            new LoopbackTransport(),
+            world,
+            commands,
+            commandRegistry,
+            new ServerCompositionOptions
+            {
+                Protocol = new NetworkProtocolOptions(
+                    NetworkProtocolRole.Server,
+                    Identity),
 
+                ServerNode = new NetworkNode(
+                    new NetworkNodeId(1),
+                    new NetworkEndpoint(
+                        endpoint.Host,
+                        endpoint.Port)),
+
+                ReplicationRegistry =
+                    replicationRegistry ??
+                    new ReplicatedComponentRegistry(),
+
+                AuthorizeCommand = authorize,
+
+                AdmissionPolicy = admissionPolicy,
+
+                CreateLocalParticipant = createLocalParticipant
+            });
+    }
+
+    private static bool RejectCommand(
+        in CommandContext context,
+        ICommand command)
+    {
+        return false;
+    }
     private sealed record AddValueCommand(int Value)
     : ICommand;
     private sealed class AddValueCommandHandler
@@ -921,456 +944,6 @@ public sealed class ServerCompositionTests
         public void Handle(AddValueCommand command)
         {
             _apply(command.Value);
-        }
-    }
-    private sealed class ServerComposition : IDisposable
-    {
-        private readonly NetworkSession _session;
-        private readonly ReplayCommandRegistry _commandRegistry;
-
-        private ServerCommandIngress? _ingress;
-
-        private NetworkCommandReceiver? _receiver;
-
-        private ulong _localSequence;
-
-        private bool _disposed;
-        private GameSession? _gameSession;
-        private PeerMembershipAdapter? _membership;
-        public GameSessionParticipant? LocalParticipant { get; private set; }
-        public GameSession? Membership => _gameSession;
-        public ServerReplicationService? Replication =>
-            _replication;
-        public Func<NetworkPeer, bool>? AdmissionPolicy { get; set; }
-
-        public NetworkPeerProtocol Protocol =>
-            _session.Protocol!;
-
-        private ServerReplicationService? _replication;
-        private ServerReplicationChannel? _replicationChannel;
-
-        private readonly List<ConnectionId>
-            _replicationCandidates = new();
-        private NetworkIdentityMapSynchronizer? _identitySynchronizer;
-
-
-        public ServerComposition(
-    INetworkTransport transport,
-    NetworkProtocolOptions protocolOptions,
-    ReplayCommandRegistry commandRegistry)
-        {
-            ArgumentNullException.ThrowIfNull(transport);
-            ArgumentNullException.ThrowIfNull(protocolOptions);
-            ArgumentNullException.ThrowIfNull(commandRegistry);
-
-            if (protocolOptions.Role != NetworkProtocolRole.Server)
-            {
-                throw new ArgumentException(
-                    "Server protocol role is required.",
-                    nameof(protocolOptions));
-            }
-
-            NetworkSession? session = null;
-
-            try
-            {
-                session = new NetworkSession(
-                    transport,
-                    protocolOptions);
-
-                _commandRegistry = commandRegistry;
-
-                _session = session;
-            }
-            catch
-            {
-                try
-                {
-                    if (session is not null)
-                    {
-                        session.Dispose();
-                    }
-                    else
-                    {
-                        transport.Dispose();
-                    }
-                }
-                catch
-                {
-                    // Preserve the original initialization error.
-                }
-
-                throw;
-            }
-        }
-        public void ConfigureMembership(World world, Func<NetworkPeer, bool>? approve = null)
-        {
-            if (_session.IsStarted || _gameSession is not null)
-            {
-                throw new InvalidOperationException("Membership must be configured once before start.");
-            }
-
-            var game = new GameSession(world);
-            try
-            {
-                LocalParticipant = game.AddLocalParticipant();
-                _membership = new PeerMembershipAdapter(_session, game, approve ?? AdmissionPolicy ?? (_ => true));
-                _gameSession = game;
-            }
-            catch
-            {
-                game.Dispose();
-                throw;
-            }
-        }
-
-        public void ConfigureCommandIngress(
-    CommandQueue commandQueue,
-    CommandAuthorizationPolicy authorize,
-    Tick initialTick)
-        {
-            ObjectDisposedException.ThrowIf(
-                _disposed,
-                this);
-
-            ArgumentNullException.ThrowIfNull(commandQueue);
-            ArgumentNullException.ThrowIfNull(authorize);
-
-            if (_session.IsStarted ||
-                _gameSession is null ||
-                _membership is null ||
-                _ingress is not null)
-            {
-                throw new InvalidOperationException(
-                    "Command ingress must be configured once " +
-                    "after membership and before session start.");
-            }
-
-            var ingress = new ServerCommandIngress(
-                _gameSession,
-                _membership,
-                commandQueue,
-                authorize,
-                initialTick);
-
-            try
-            {
-                _receiver = new NetworkCommandReceiver(
-                    _session,
-                    _membership,
-                    ingress,
-                    _commandRegistry);
-
-                _ingress = ingress;
-            }
-            catch
-            {
-                ingress.Dispose();
-
-                throw;
-            }
-        }
-
-        private void RegisterReplicationPeers()
-        {
-            if (_replication is null ||
-                _replicationChannel is null ||
-                !_replication.IsWorldStateCurrent)
-            {
-                return;
-            }
-
-            _replicationCandidates.Clear();
-
-            try
-            {
-                foreach (var peer in Protocol.Peers)
-                {
-                    if (peer.State != NetworkPeerState.Admitted)
-                    {
-                        continue;
-                    }
-
-                    if (ResolveBindingVersion(
-                            peer.ConnectionId) == 0)
-                    {
-                        continue;
-                    }
-
-                    if (_replication.TryGetPeerState(
-                            peer.ConnectionId,
-                            out _))
-                    {
-                        continue;
-                    }
-
-                    _replicationCandidates.Add(
-                        peer.ConnectionId);
-                }
-
-                foreach (var connectionId in
-                         _replicationCandidates)
-                {
-                    _replicationChannel.TryRegisterPeer(
-                        connectionId);
-                }
-            }
-            finally
-            {
-                _replicationCandidates.Clear();
-            }
-        }
-
-        public CommandSubmissionResult SubmitLocalCommand(
-    ICommand command)
-        {
-            ObjectDisposedException.ThrowIf(
-                _disposed,
-                this);
-
-            ArgumentNullException.ThrowIfNull(command);
-
-            var ingress = _ingress ??
-                throw new InvalidOperationException(
-                    "Command ingress is not configured.");
-
-            if (LocalParticipant is not { IsActive: true } participant)
-            {
-                return CommandSubmissionResult.ParticipantInactive;
-            }
-
-            var sequence = checked(_localSequence + 1);
-
-            var envelope = new NetworkCommandEnvelope(
-                sequence,
-                ingress.NextTick,
-                new ICommand[] { command });
-
-            var result = ingress.SubmitLocal(
-                participant.Id,
-                envelope);
-
-            if (result == CommandSubmissionResult.Accepted)
-            {
-                _localSequence = sequence;
-            }
-
-            return result;
-        }
-        public void ConfigureReplication(
-    World world,
-    NetworkNode serverNode,
-    ReplicatedComponentRegistry registry)
-        {
-            ObjectDisposedException.ThrowIf(
-                _disposed,
-                this);
-
-            ArgumentNullException.ThrowIfNull(world);
-            ArgumentNullException.ThrowIfNull(registry);
-
-            if (_session.IsStarted ||
-                _replication is not null ||
-                _membership is null)
-            {
-                throw new InvalidOperationException(
-                    "Replication must be configured once " +
-                    "after membership and before session start.");
-            }
-
-            var entityMap = new NetworkEntityMap(world);
-
-            var stateService =
-                new ReplicationStateService(registry);
-
-            var authority = new FixedNetworkAuthority(
-                serverNode.Id,
-                serverNode.Id);
-
-            var synchronizer =
-                new NetworkIdentityMapSynchronizer(
-                    world,
-                    entityMap,
-                    authority);
-
-            ServerReplicationService? replication = null;
-            ServerReplicationChannel? channel = null;
-
-            try
-            {
-                synchronizer.Reconcile();
-
-                replication = new ServerReplicationService(
-                    world,
-                    entityMap,
-                    stateService,
-                    SerializationContext.Default);
-
-                channel = new ServerReplicationChannel(
-                    _session,
-                    replication,
-                    ResolveBindingVersion);
-
-                // Initial completed state before simulation starts.
-                replication.CaptureCompletedState(default);
-
-                _identitySynchronizer = synchronizer;
-                _replication = replication;
-                _replicationChannel = channel;
-            }
-            catch
-            {
-                try
-                {
-                    channel?.Dispose();
-                }
-                finally
-                {
-                    try
-                    {
-                        replication?.Dispose();
-                    }
-                    finally
-                    {
-                        synchronizer.Dispose();
-                    }
-                }
-
-                throw;
-            }
-        }
-
-        private ulong ResolveBindingVersion(
-    ConnectionId connectionId)
-        {
-            return _membership?.TryGetParticipant(
-                connectionId,
-                out var participant) == true
-                ? participant!.BindingVersion
-                : 0;
-        }
-
-        public void Start(
-            NetworkListenEndpoint? endpoint = null)
-        {
-            ObjectDisposedException.ThrowIf(
-                _disposed,
-                this);
-
-            _session.Start(endpoint);
-        }
-
-        public void Update()
-        {
-            ObjectDisposedException.ThrowIf(
-                _disposed,
-                this);
-
-            _session.Update();
-
-            _membership?.ProcessPendingAdmissions();
-
-            if (_replication is null ||
-                _replicationChannel is null)
-            {
-                return;
-            }
-
-            RegisterReplicationPeers();
-
-            _replicationChannel.Update();
-        }
-
-        public void ProcessCommands(Tick tick)
-        {
-            ObjectDisposedException.ThrowIf(
-                _disposed,
-                this);
-
-            var ingress = _ingress ??
-                throw new InvalidOperationException(
-                    "Command ingress is not configured.");
-
-            ingress.ProcessTick(tick);
-        }
-        public void PublishCompletedState(Tick tick)
-        {
-            ObjectDisposedException.ThrowIf(
-                _disposed,
-                this);
-
-            if (_identitySynchronizer is null ||
-                _replication is null ||
-                _replicationChannel is null)
-            {
-                return;
-            }
-            if (!_replication.IsWorldStateCurrent)
-            {
-                _replication.ResetAfterWorldRestore();
-            }
-
-            _identitySynchronizer.Reconcile();
-
-            _replication.CaptureCompletedState(tick);
-        }
-        public void Dispose()
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            _disposed = true;
-
-            List<Exception>? errors = null;
-
-            void Release(IDisposable? resource)
-            {
-                try
-                {
-                    resource?.Dispose();
-                }
-                catch (Exception exception)
-                {
-                    (errors ??= new()).Add(exception);
-                }
-            }
-
-            Release(_receiver);
-            Release(_ingress);
-
-            Release(_replicationChannel);
-            Release(_replication);
-            Release(_identitySynchronizer);
-
-            Release(_session);
-            Release(_membership);
-            Release(_gameSession);
-
-            _receiver = null;
-            _ingress = null;
-
-            _replicationChannel = null;
-            _replication = null;
-            _identitySynchronizer = null;
-
-            _replicationCandidates.Clear();
-
-            if (errors is { Count: 1 })
-            {
-                System.Runtime.ExceptionServices
-                    .ExceptionDispatchInfo
-                    .Capture(errors[0])
-                    .Throw();
-            }
-
-            if (errors is { Count: > 1 })
-            {
-                throw new AggregateException(
-                    "Server composition cleanup failed.",
-                    errors);
-            }
         }
     }
 }

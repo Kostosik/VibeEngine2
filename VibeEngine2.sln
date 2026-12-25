@@ -123,6 +123,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Engine.Networking.GameSessi
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Engine.Graphics.Fonts", "Engine.Graphics.Fonts\Engine.Graphics.Fonts.csproj", "{106DCB29-A0F9-41E9-8D16-87EE27C8FE8A}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Engine.Networking.Composition", "Engine.Networking.Composition\Engine.Networking.Composition.csproj", "{2239E275-B22C-4FC7-BFA8-C10AA876A337}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -769,6 +771,18 @@ Global
 		{106DCB29-A0F9-41E9-8D16-87EE27C8FE8A}.Release|x64.Build.0 = Release|Any CPU
 		{106DCB29-A0F9-41E9-8D16-87EE27C8FE8A}.Release|x86.ActiveCfg = Release|Any CPU
 		{106DCB29-A0F9-41E9-8D16-87EE27C8FE8A}.Release|x86.Build.0 = Release|Any CPU
+		{2239E275-B22C-4FC7-BFA8-C10AA876A337}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2239E275-B22C-4FC7-BFA8-C10AA876A337}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2239E275-B22C-4FC7-BFA8-C10AA876A337}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{2239E275-B22C-4FC7-BFA8-C10AA876A337}.Debug|x64.Build.0 = Debug|Any CPU
+		{2239E275-B22C-4FC7-BFA8-C10AA876A337}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{2239E275-B22C-4FC7-BFA8-C10AA876A337}.Debug|x86.Build.0 = Debug|Any CPU
+		{2239E275-B22C-4FC7-BFA8-C10AA876A337}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2239E275-B22C-4FC7-BFA8-C10AA876A337}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2239E275-B22C-4FC7-BFA8-C10AA876A337}.Release|x64.ActiveCfg = Release|Any CPU
+		{2239E275-B22C-4FC7-BFA8-C10AA876A337}.Release|x64.Build.0 = Release|Any CPU
+		{2239E275-B22C-4FC7-BFA8-C10AA876A337}.Release|x86.ActiveCfg = Release|Any CPU
+		{2239E275-B22C-4FC7-BFA8-C10AA876A337}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

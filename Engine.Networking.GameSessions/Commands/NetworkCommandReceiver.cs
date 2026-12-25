@@ -14,6 +14,7 @@ namespace Engine.Networking.GameSessions.Commands;
 /// </summary>
 public sealed class NetworkCommandReceiver : IDisposable
 {
+    private readonly Func<ConnectionId, bool>? _canReceiveCommands;
     private readonly NetworkSession _session;
 
     private readonly PeerMembershipAdapter _membership;
@@ -42,7 +43,8 @@ public sealed class NetworkCommandReceiver : IDisposable
         ReplayCommandRegistry registry,
         NetworkCommandLimits? limits = null,
         NetworkCommandRateLimits? rateLimits = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        Func<ConnectionId, bool>? canReceiveCommands = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(membership);
@@ -60,7 +62,7 @@ public sealed class NetworkCommandReceiver : IDisposable
         _membership = membership;
         _ingress = ingress;
         _registry = registry;
-
+        _canReceiveCommands = canReceiveCommands;
         _limits = limits ?? new NetworkCommandLimits();
 
         _rateLimits =
@@ -110,6 +112,12 @@ public sealed class NetworkCommandReceiver : IDisposable
         if (!TryConsumeBudget(
                 connection,
                 packet.Payload.Length))
+        {
+            return;
+        }
+
+        if (_canReceiveCommands is not null &&
+    !_canReceiveCommands(connection))
         {
             return;
         }

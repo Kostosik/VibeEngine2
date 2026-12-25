@@ -51,23 +51,34 @@ public sealed class UiActionRuntimeTests
     }
 
     [Fact]
-    public void Dispose_UnregistersBridgeActions()
+    public void Dispose_ClearsAllRegisteredActions()
     {
         using var events = new EventBus();
 
         var uiRuntime = new UiActionRuntime(events);
 
+        var actions = uiRuntime.Actions;
+
         uiRuntime.Register(
             "StartGameRequested",
             () => new StartGameRequestedEvent());
 
-        Assert.True(
-            uiRuntime.Actions.Contains("StartGameRequested"));
+        actions.Register(
+            "DirectAction",
+            () => { });
 
         uiRuntime.Dispose();
 
         Assert.False(
-            uiRuntime.Actions.Contains("StartGameRequested"));
+            actions.Contains("StartGameRequested"));
+
+        Assert.False(
+            actions.Contains("DirectAction"));
+
+        Assert.Throws<ObjectDisposedException>(() =>
+        {
+            _ = uiRuntime.Actions;
+        });
 
         var asset = CreateButtonAsset("Menu");
 

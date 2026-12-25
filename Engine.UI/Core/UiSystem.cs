@@ -1,8 +1,12 @@
 ﻿using Engine.Core.Application;
+using Engine.Core.Events;
 using Engine.Core.Math;
 using Engine.Graphics;
+using Engine.Graphics.Resources;
 using Engine.Input;
 using Engine.Input.Cursors;
+using Engine.UI.Actions;
+using Engine.UI.Assets;
 using Engine.UI.Input;
 using Engine.UI.Layout;
 using Engine.UI.Screens;
@@ -24,6 +28,7 @@ public sealed class UiSystem :
     private readonly UiInputRouter? _inputRouter;
     private readonly UiTooltipController? _tooltipController;
     public UiFocusManager Focus { get; }
+    public UiActionRuntime? ActionRuntime { get; private set; }
 
     private void Layout()
     {
@@ -114,6 +119,73 @@ public sealed class UiSystem :
         }
     }
 
+    public UiActionRuntime ConfigureActions(
+    EventBus events,
+    ITextureResourceManager? textures = null)
+    {
+        EnsureNotDisposed();
+
+        ArgumentNullException.ThrowIfNull(events);
+
+        if (ActionRuntime is not null)
+        {
+            throw new InvalidOperationException(
+                "UI action runtime is already configured.");
+        }
+
+        ActionRuntime = new UiActionRuntime(
+            events,
+            textures);
+
+        return ActionRuntime;
+    }
+    public UiAssetInstance LoadAsset(UiAsset asset)
+    {
+        EnsureNotDisposed();
+
+        ArgumentNullException.ThrowIfNull(asset);
+
+        var runtime = ActionRuntime ??
+            throw new InvalidOperationException(
+                "UI action runtime is not configured.");
+
+        return runtime.Load(asset);
+    }
+
+    public UiAssetInstance AddAsset(
+    UiAsset asset,
+    UiContainer? parent = null)
+    {
+        EnsureNotDisposed();
+
+        parent ??= Root;
+
+        if (!IsAttachedToRoot(parent))
+        {
+            throw new InvalidOperationException(
+                "The parent does not belong to this UI system.");
+        }
+
+        var instance = LoadAsset(asset);
+
+        instance.Root.ConsumesPointerInput = false;
+
+        parent.AddChild(instance.Root);
+
+        return instance;
+    }
+
+    private bool IsAttachedToRoot(UiWidget widget)
+    {
+        var current = widget;
+
+        while (current.Parent is not null)
+        {
+            current = current.Parent;
+        }
+
+        return ReferenceEquals(current, Root);
+    }
     public UiRoot Root { get; }
 
     public UiTheme Theme { get; }
@@ -180,22 +252,7 @@ public sealed class UiSystem :
             return devices;
         }
     }
-    private bool IsInRoot(
-    UiWidget widget)
-    {
-        var current =
-            widget;
-
-        while (current.Parent is not null)
-        {
-            current =
-                current.Parent;
-        }
-
-        return ReferenceEquals(
-            current,
-            Root);
-    }
+  
     public void HideOverlay(
         UiWidget widget)
     {
@@ -299,7 +356,14 @@ public sealed class UiSystem :
         Root.Render(
             _renderContext);
     }
+    private void DisposeActionRuntime()
+    {
+        var runtime = ActionRuntime;
 
+        ActionRuntime = null;
+
+        runtime?.Dispose();
+    }
     private void EnsureNotDisposed()
     {
         ObjectDisposedException.ThrowIf(
@@ -335,6 +399,7 @@ public sealed class UiSystem :
         Cleanup(ClearOverlays);
         Cleanup(Root.ClearChildren);
         Cleanup(Focus.Reset);
+        Cleanup(DisposeActionRuntime);
 
         if (errors is not null)
         {

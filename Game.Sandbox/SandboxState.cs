@@ -191,11 +191,6 @@ public sealed class SandboxState
 
         _console?.Update();
 
-        // Сначала UI обрабатывает мышь, фокус
-        // и ввод текста.
-        _ui.Update(
-            time.Delta.TotalSeconds);
-
         if (_console?.IsOpen == true)
         {
             _topDown?.StopMovement();
@@ -446,8 +441,6 @@ public sealed class SandboxState
             Layer: RenderLayers.Debug));
 
         _runtime.RenderDebugVisualization();
-
-        _ui.Render();
 
         _console?.Render();
     }

@@ -1,6 +1,7 @@
 ﻿using Engine.Core.Events;
 using Engine.Graphics.Resources;
 using Engine.UI.Assets;
+using System;
 
 namespace Engine.UI.Actions;
 
@@ -71,7 +72,15 @@ public sealed class UiActionRuntime : IDisposable
         }
 
         _disposed = true;
-        _bridge.Dispose();
+
+        try
+        {
+            _bridge.Dispose();
+        }
+        finally
+        {
+            _actions.Clear();
+        }
     }
 
     private void EnsureNotDisposed()

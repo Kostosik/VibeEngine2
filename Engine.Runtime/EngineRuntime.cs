@@ -473,12 +473,34 @@ Services.Graphics;
             Profiler?.StopCapture();
         }
     }
-
-    private ITextureResourceManager GetTextureResources()
+    /// <summary>
+    /// Gets the shared texture resource manager owned by the runtime.
+    /// </summary>
+    /// <remarks>
+    /// The returned manager is borrowed and must not be disposed
+    /// by the caller.
+    /// </remarks>
+    public ITextureResourceManager GetTextureResources()
     {
-        return _textureResources ??= new TextureResourceManager(
-            Services.Content,
-            Services.Graphics.Textures);
+        EnsureNotDisposed();
+
+        if (IsShutdown)
+        {
+            throw new InvalidOperationException(
+                "The runtime has been shut down.");
+        }
+
+        if (!Services.HasGraphics ||
+            !Services.HasContent)
+        {
+            throw new InvalidOperationException(
+                "Texture resources require graphics and content services.");
+        }
+
+        return _textureResources ??=
+            new TextureResourceManager(
+                Services.Content,
+                Services.Graphics.Textures);
     }
 
     private void DisposeTextureResources()

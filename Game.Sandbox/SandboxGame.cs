@@ -2,7 +2,6 @@
 using Engine.Core.Assets;
 using Engine.Core.Time;
 using Engine.Graphics.Fonts;
-using Engine.Graphics.Resources;
 using Engine.Hosting.Desktop;
 using Engine.Runtime;
 using Engine.Scripting;
@@ -10,14 +9,13 @@ using Engine.AI.Systems;
 using Engine.Core.Systems;
 using Engine.Serialization.SaveLoad.Ecs;
 using Engine.Serialization.SaveLoad.Game;
-using Engine.Serialization.UI;
 using Engine.Tooling.Debugging;
 using Engine.UI.Assets;
 using Engine.UI.Core;
 using Engine.UI.Styling;
 using Game.Sandbox.Serialization;
 using Engine.Core.Events;
-using Engine.UI.Actions;
+using Engine.Core.Application;
 
 namespace Game.Sandbox;
 
@@ -26,13 +24,10 @@ internal sealed class SandboxGame : EngineGame, IDisposable
     private AISystem? _aiSystem;
     private readonly DesktopGameHostContext _context;
     private readonly SandboxInputActions _sandboxActions;
-    private TextureResourceManager? _resources;
     private SandboxState? _sandbox;
     private SandboxScriptProbe? _scriptProbe;
     private bool _sandboxShutdown;
     private bool _disposed;
-    private UiSystem? _ui;
-    private UiActionRuntime? _uiActionRuntime;
     private UiAssetInstance? _mainMenuInstance;
     private EventSubscription? _toggleShowcaseSubscription;
     private sealed record ToggleUiShowcaseRequestedEvent : IEvent;
@@ -48,9 +43,58 @@ internal sealed class SandboxGame : EngineGame, IDisposable
         _context = context;
         _sandboxActions = sandboxActions;
     }
+    protected override IUiRuntime? CreateUi()
+    {
+        var fontData = _context.AssetSource.Load(
+            new AssetPath("Fonts/ARIAL.ttf"));
 
+        var defaultFont = _context.Graphics.Fonts.Create(
+            fontData,
+            new FontDescription(24));
+
+        var theme = new UiTheme
+        {
+            DefaultFont = defaultFont
+        };
+
+        var pointerInput = _context.PointerInput
+            ?? throw new InvalidOperationException(
+                "The selected host does not support pointer input.");
+
+        var viewport = Runtime.Services.Camera.ViewportSize;
+
+        var ui = new UiSystem(
+            _context.Graphics,
+            (int)viewport.X,
+            (int)viewport.Y,
+            pointerInput,
+            _context.TextInput,
+            _context.Cursor,
+            theme);
+
+        try
+        {
+            var actions = ui.ConfigureActions(
+                Runtime.Events,
+                Runtime.GetTextureResources());
+
+            actions.Register(
+                "Sandbox.ToggleUiShowcase",
+                () => new ToggleUiShowcaseRequestedEvent());
+
+            return ui;
+        }
+        catch
+        {
+            ui.Dispose();
+            throw;
+        }
+    }
     protected override void OnInitialize()
     {
+        var ui = (UiSystem)Ui!;
+
+        var resources = Runtime.GetTextureResources();
         var mainMenuAsset =
             _context.Content.Load<UiAsset>(
                 new AssetPath("UI/MainMenu.ui"));
@@ -71,16 +115,6 @@ internal sealed class SandboxGame : EngineGame, IDisposable
             _context.Graphics.Fonts.Create(
                 fontData,
                 new FontDescription(24));
-
-        var resources =
-            new TextureResourceManager(
-                _context.Content,
-                _context.Graphics.Textures);
-
-        _resources = resources;
-
-        try
-        {
             var tileAtlas =
                 resources.LoadAtlas(
                     new AssetPath("Textures/test.png"),
@@ -97,31 +131,10 @@ internal sealed class SandboxGame : EngineGame, IDisposable
                 ?? throw new InvalidOperationException(
                     "The selected host does not support pointer input.");
 
-            var ui = new UiSystem(
-                _context.Graphics,
-                1280,
-                720,
-                pointerInput,
-                _context.TextInput,
-                _context.Cursor,
-                uiTheme);
-
-            _ui = ui;
-
-            _uiActionRuntime = new UiActionRuntime(
-                Runtime.Events,
-                resources);
-
-            _uiActionRuntime.Register(
-                "Sandbox.ToggleUiShowcase",
-                () => new ToggleUiShowcaseRequestedEvent());
-
             _toggleShowcaseSubscription =
                 Runtime.Events.Subscribe<ToggleUiShowcaseRequestedEvent>(
                     _ => _sandbox?.ToggleUiShowcase());
 
-            _mainMenuInstance =
-                _uiActionRuntime.Load(mainMenuAsset);
 
             _context.Resized += ui.Resize;
 
@@ -193,15 +206,9 @@ internal sealed class SandboxGame : EngineGame, IDisposable
                 saveLoad,
                 console,
                 () => _scriptProbe);
-            ui.Root.AddChild(
-                _mainMenuInstance.Root);
-        }
-        catch
-        {
-            resources.Dispose();
-            _resources = null;
-            throw;
-        }
+            _mainMenuInstance = ui.AddAsset(mainMenuAsset);
+        
+
     }
 
     protected override void ConfigureRuntime()
@@ -263,19 +270,7 @@ internal sealed class SandboxGame : EngineGame, IDisposable
             _toggleShowcaseSubscription?.Dispose();
             _toggleShowcaseSubscription = null;
 
-            if (_ui is not null &&
-                _mainMenuInstance is not null)
-            {
-                _ui.Root.RemoveChild(
-                    _mainMenuInstance.Root);
-            }
-
             _mainMenuInstance = null;
-
-            _uiActionRuntime?.Dispose();
-            _uiActionRuntime = null;
-
-            _ui = null;
         }
     }
 
@@ -288,16 +283,6 @@ internal sealed class SandboxGame : EngineGame, IDisposable
 
         _disposed = true;
 
-        try
-        {
-            // Also clean up if initialization failed before
-            // the normal game-loop shutdown sequence.
-            ShutdownSandbox();
-        }
-        finally
-        {
-            _resources?.Dispose();
-            _resources = null;
-        }
+        ShutdownSandbox();
     }
 }

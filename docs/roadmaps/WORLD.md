@@ -32,7 +32,7 @@ Residency, Simulation, Presentation и Network Interest — независимы
 - Suspended не исключает сущности из систем ECS. Чанк с индексированными сущностями нельзя выгрузить.
 - WorldPersistence и WorldSaveLoadService сохраняют весь ECS и чанки; IChunkPersistence по умолчанию хранит только tile state в памяти. Нет инкрементального durable entity/region persistence и устойчивой identity между выгрузками.
 - SceneManager и Content Pipeline уже существуют; переиспользовать их. Tilemap, Physics и Navigation не заменять общим пространственным индексом.
-- ReplicationChannel при connection ready отправляет все mapped entities. Per-client interest sets отсутствуют.
+- До NET-06 legacy ReplicationChannel отправлял все mapped entities при connection ready. NET-06 реализовал bounded authoritative snapshot/stream lifecycle; per-client interest sets по-прежнему отсутствуют.
 - Spatial World интегрирован с WorldTransform2D; Fixed32 имеет 16 дробных битов и диапазон около ±32768 единиц. 3D и большие координаты требуют отдельного решения.
 - World.AddToHash обрабатывает все зарегистрированные чанки; RollbackBuffer хранит ECS snapshots, не полный streaming lifecycle.
 
@@ -50,7 +50,7 @@ P0 — фундамент данного направления; P1 — базо
 | WORLD-04 | Streaming Reliability | P1 | WORLD-02 | Не начата |
 | WORLD-05 | Persistent Entity & Region State | P1 | WORLD-02 | Не начата |
 | WORLD-06 | Populated Region Streaming | P1 | WORLD-03–05 | Не начата |
-| WORLD-07 | Network Interest Management | P1 | WORLD-01/02, NET authoritative replication baseline и измерения | Не начата |
+| WORLD-07 | Network Interest Management | P1 | WORLD-01/02, NET-06 (baseline и измерения завершены) | Не начата |
 | WORLD-08 | Scalability & Diagnostics | P2 | По результатам предыдущих этапов | Не начата |
 | WORLD-09 | 3D & Large Coordinate Spaces | P2 | Отдельное согласование 3D/координат | Не начата |
 
@@ -101,7 +101,7 @@ P0 — фундамент данного направления; P1 — базо
 
 ### WORLD-07 — Network Interest Management
 
-Интеграционная задача World и Networking, а не самостоятельная реализация сетевого Interest Management. World предоставляет пространственных кандидатов на основе WORLD-01/02; Game определяет источники интереса и игровую политику релевантности. [ROADMAP_NET, этап 7](NET.md#этап-7-authoritative-replication) владеет authoritative replication lifecycle, а [этап 10](NET.md#этап-10-надёжность-производительность-и-расширение) — расширенным per-client interest management после baseline и измерений. Сетевые sets, enter/leave, Spawn/Update/Despawn, глобальная релевантность, серверная авторизация и budgets реализуются только в Networking/Replication. Выход из interest не уничтожает authoritative entity.
+Интеграционная задача World и Networking, а не самостоятельная реализация сетевого Interest Management. NET-06 завершён с ограничениями (master 81fb572); базовый lifecycle и benchmark доступны, пространственная фильтрация не реализована. World предоставляет пространственных кандидатов на основе WORLD-01/02; Game определяет источники интереса и игровую политику релевантности. [ROADMAP_NET, этап 7](NET.md#этап-7-authoritative-replication) владеет authoritative replication lifecycle, а [этап 10](NET.md#этап-10-надёжность-производительность-и-расширение) — расширенным per-client interest management после baseline и измерений. Сетевые sets, enter/leave, Spawn/Update/Despawn, глобальная релевантность, серверная авторизация и budgets реализуются только в Networking/Replication. Выход из interest не уничтожает authoritative entity.
 
 Критерий совместной интеграции: клиенты в разных областях получают только разрешённое релевантное состояние; reconnect и смена видимости корректны. World не зависит от peer/session и не определяет сетевую политику.
 

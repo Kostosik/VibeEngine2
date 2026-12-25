@@ -74,7 +74,7 @@
 - `NetworkIdentity`, `NetworkEntityMap` и `NetworkIdentityMapSynchronizer` связывают локальные сущности с сетевыми ID.
 - `ReplicatedComponentRegistry` содержит явно зарегистрированные value-type компоненты и serializers.
 - `ReplicationStateService` захватывает и применяет полный набор зарегистрированных компонентов сущности.
-- `ReplicationChannel` поддерживает Spawn/Update/Despawn и автоматическую отправку начального Spawn для уже известных сущностей готовому соединению на authority (`ApplicationConnectionReady`, после admission в protocol mode).
+- NET-06: ServerReplicationService и ClientReplicationService реализуют bounded authoritative replication stream, initial snapshot с подтверждением, Spawn/Update/Despawn и cleanup. Каналы работают с admitted protocol sessions и актуальной игровой привязкой.
 - Последующие Update/Despawn и выбор клиентов для рассылки определяет приложение.
 
 Подробности текущих API и ограничений описаны в [Networking API](../API/Networking.md), [Networking Replication API](../API/Networking-Replication.md) и [Simulation API](../API/Simulations.md).
@@ -140,7 +140,7 @@ Remote Clients в обоих режимах работают одинаково:
 - проверку принадлежности игровой сущности клиенту;
 - проверку допустимости конкретной команды и её параметров.
 
-Эти проверки должны выполняться на серверной границе команд и игровой логикой, а не только внутри `ReplicationChannel`.
+Эти проверки должны выполняться на серверной границе команд и игровой логикой, а не только внутри replication channels.
 
 ## 5. Логические слои целевой системы
 
@@ -206,16 +206,9 @@ Authoritative Server World
   -> Client presentation
 ```
 
-Первый рабочий сценарий может использовать уже существующие Spawn/Update/Despawn и полные component snapshots. Сразу вводить delta compression и interest management не требуется. Публичные контракты, порядок интеграции и ограничения текущей реализации описаны в [Replication API](../API/Networking-Replication.md#8-типовой-порядок-интеграции). Задачи развития и критерии готовности принадлежат [этапу 7 ROADMAP NET](../roadmaps/NET.md#этап-7-authoritative-replication).
+NET-06 реализует полный snapshot lifecycle. Сервер захватывает состояние после завершённого simulation tick, один раз на кадр, и публикует его в пределах per-peer/global budgets. Initial snapshot фиксирован, клиент подтверждает его применение; затем сервер догоняет актуальное состояние. Epoch/sequence/tick и binding version ограничивают lifecycle. Клиентский callback только копирует пакет в bounded queue; ECS изменяется в ClientReplicationService.Update на owning application thread. Disconnect, fault и restore очищают принадлежащие потоку реплики, не локальные сущности вне потока.
 
-При этом нужно формализовать:
-- какие сущности видит конкретный клиент;
-- кто может инициировать Spawn/Update/Despawn;
-- как клиент получает начальное состояние при позднем подключении;
-- как обрабатываются пропуски, повторные snapshots и устаревшие обновления;
-- в какой точке игрового цикла применяется входящая репликация.
-
-Текущий `ReplicationChannel` применяет сообщение в обработчике `NetworkSession.PacketReceived` во время polling и фильтрует отправителя по authority endpoint. Для конечной модели следует рассмотреть очередь принятых replication operations и применение в контролируемой точке Client World update, чтобы сетевой callback не менял ECS в произвольном месте.
+ServerReplicationChannel и ClientReplicationChannel используют Reliable PacketId 5, явный admission и binding/authority connection. Старый ReplicationChannel удалён. Admission не заменяет authentication. Per-client spatial interest и delta остаются расширениями; baseline публикует полное состояние mapped entities. См. [Replication API](../API/Networking-Replication.md) и [результат NET-06](../roadmaps/NET.md#этап-7-authoritative-replication).
 
 Клиентская интерполяция и prediction могут быть добавлены позднее как отдельные механизмы представления/отклика. Они не должны менять серверный источник истины.
 

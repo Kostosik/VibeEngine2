@@ -49,7 +49,7 @@ public sealed class UiInputRouter
     }
 
     public bool IsDragging => _dragDrop.IsDragging;
-
+    public bool ConsumesPointerInput { get; private set; }
     internal UiWidget? HoveredWidget =>
         _hoveredWidget is not null &&
         IsEffectivelyAvailable(_hoveredWidget)
@@ -73,6 +73,39 @@ public sealed class UiInputRouter
         set => _dragDrop.DragStartThreshold = value;
     }
 
+    private bool ConsumesPointer(UiWidget? widget)
+    {
+        if (widget is null ||
+            !IsEffectivelyAvailable(widget))
+        {
+            return false;
+        }
+
+        var current = widget;
+
+        while (current is not null)
+        {
+            if (current.ConsumesPointerInput)
+            {
+                return true;
+            }
+
+            current = current.Parent;
+        }
+
+        return false;
+    }
+
+    private bool HasPointerConsumption()
+    {
+        return IsDragging ||
+               ConsumesPointer(_capturedWidget) ||
+               ConsumesPointer(_pressedWidget) ||
+               ConsumesPointer(_middlePressedWidget) ||
+               ConsumesPointer(_rightPressedWidget) ||
+               ConsumesPointer(_hoveredWidget);
+    }
+
     public void Update(double deltaSeconds = 0.0)
     {
         UpdatePointer();
@@ -88,7 +121,7 @@ public sealed class UiInputRouter
     public void Reset()
     {
         _backspaceRepeatTimer = BackspaceRepeatDelay;
-
+        ConsumesPointerInput = false;
         try
         {
             _dragDrop.Cancel();
@@ -154,6 +187,8 @@ public sealed class UiInputRouter
         var leftReleased =
     _pointer.IsReleased(
         InputMouseButton.Left);
+        var consumedBeforeUpdate =
+    HasPointerConsumption();
 
         ValidatePointerTargets();
 
@@ -164,7 +199,8 @@ public sealed class UiInputRouter
         UpdateHoveredWidget(
             hovered,
             position);
-
+        var consumedAtTarget =
+    HasPointerConsumption();
         if (_pointer.IsPressed(
                 InputMouseButton.Left))
         {
@@ -529,7 +565,10 @@ public sealed class UiInputRouter
                         @event);
                 });
         }
-
+        ConsumesPointerInput =
+            consumedBeforeUpdate ||
+            consumedAtTarget ||
+            HasPointerConsumption();
         UpdateCursor();
     }
 

@@ -1,6 +1,6 @@
 ﻿namespace Engine.Input;
 
-public sealed class ActionInput : IInput
+public sealed class ActionInput : IPhasedInput
 {
     private readonly IInputBackend _backend;
     private readonly InputActionMap _actionMap;
@@ -21,14 +21,24 @@ public sealed class ActionInput : IInput
 
     public void Update()
     {
+        UpdateBackend();
+
+        UpdateActions();
+    }
+
+    public void UpdateBackend()
+    {
+        _backend.Update();
+    }
+
+    public void UpdateActions()
+    {
         _previousValues.Clear();
 
         foreach (var pair in _currentValues)
         {
             _previousValues[pair.Key] = pair.Value;
         }
-
-        _backend.Update();
 
         _currentValues.Clear();
 

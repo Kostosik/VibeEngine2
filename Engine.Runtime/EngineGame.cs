@@ -14,7 +14,9 @@ public abstract class EngineGame : Application
     private bool _initializationStarted;
     private bool _initialized;
     private bool _shutdown;
-
+    private IUiRuntime? _ui;
+    private int _uiViewportWidth;
+    private int _uiViewportHeight;
     protected EngineGame(EngineRuntime runtime)
     {
         ArgumentNullException.ThrowIfNull(runtime);
@@ -30,10 +32,24 @@ public abstract class EngineGame : Application
     public EngineRuntime Runtime { get; }
 
     /// <summary>
+    /// The optional user interface runtime owned by the game.
+    /// </summary>
+    protected IUiRuntime? Ui => _ui;
+
+    /// <summary>
     /// Configure game-specific systems before runtime initialization.
     /// </summary>
     protected virtual void ConfigureRuntime()
     {
+    }
+
+    /// <summary>
+    /// Creates an optional user interface after runtime initialization.
+    /// Ownership of the returned instance is transferred to the game.
+    /// </summary>
+    protected virtual IUiRuntime? CreateUi()
+    {
+        return null;
     }
 
     /// <summary>
@@ -101,6 +117,13 @@ public abstract class EngineGame : Application
 
             Runtime.Initialize();
 
+            if (Runtime.Services.HasGraphics)
+            {
+                _ui = CreateUi();
+
+                SynchronizeUiViewport();
+            }
+
             OnInitialize();
 
             _initialized = true;
@@ -113,13 +136,24 @@ public abstract class EngineGame : Application
             }
             catch
             {
-                // Не подменяем исходную ошибку инициализации
-                // исключением, возникшим во время очистки.
+                // Preserve the original initialization exception.
             }
             finally
             {
-                ShutdownRuntimeSafely();
-                _shutdown = true;
+                try
+                {
+                    DisposeUi();
+                }
+                catch
+                {
+                    // Preserve the original initialization exception.
+                }
+                finally
+                {
+                    ShutdownRuntimeSafely();
+
+                    _shutdown = true;
+                }
             }
 
             throw;
@@ -133,6 +167,13 @@ public abstract class EngineGame : Application
         if (Runtime.Services.HasInput)
         {
             Runtime.Services.Input.Update();
+        }
+
+        if (_ui is not null)
+        {
+            SynchronizeUiViewport();
+
+            _ui.Update(time.Delta.TotalSeconds);
         }
 
         OnUpdate(time);
@@ -164,14 +205,19 @@ public abstract class EngineGame : Application
 
         OnRender(interpolationAlpha);
 
-        if (!Runtime.Services.HasRenderingServices)
+        if (Runtime.Services.HasRenderingServices)
         {
-            return;
+            Runtime.RenderTilemaps();
+            Runtime.RenderSprites();
+            Runtime.RenderParticles();
         }
 
-        Runtime.RenderTilemaps();
-        Runtime.RenderSprites();
-        Runtime.RenderParticles();
+        if (_ui is not null)
+        {
+            SynchronizeUiViewport();
+
+            _ui.Render();
+        }
     }
 
     public sealed override void Shutdown()
@@ -181,21 +227,44 @@ public abstract class EngineGame : Application
             return;
         }
 
+        _initialized = false;
+        _shutdown = true;
+
+        List<Exception>? errors = null;
+
         try
         {
             OnShutdown();
         }
+        catch (Exception exception)
+        {
+            (errors ??= new()).Add(exception);
+        }
+
+        try
+        {
+            DisposeUi();
+        }
+        catch (Exception exception)
+        {
+            (errors ??= new()).Add(exception);
+        }
         finally
         {
-            try
-            {
-                ShutdownRuntimeSafely();
-            }
-            finally
-            {
-                _initialized = false;
-                _shutdown = true;
-            }
+            ShutdownRuntimeSafely();
+        }
+
+        if (errors is { Count: 1 })
+        {
+            System.Runtime.ExceptionServices
+                .ExceptionDispatchInfo
+                .Capture(errors[0])
+                .Throw();
+        }
+
+        if (errors is { Count: > 1 })
+        {
+            throw new AggregateException(errors);
         }
     }
 
@@ -208,6 +277,45 @@ public abstract class EngineGame : Application
         }
     }
 
+    private void SynchronizeUiViewport()
+    {
+        if (_ui is null ||
+            !Runtime.Services.HasCamera)
+        {
+            return;
+        }
+
+        var viewport =
+            Runtime.Services.Camera.ViewportSize;
+
+        var width = (int)viewport.X;
+        var height = (int)viewport.Y;
+
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+
+        if (_uiViewportWidth == width &&
+            _uiViewportHeight == height)
+        {
+            return;
+        }
+
+        _ui.Resize(width, height);
+
+        _uiViewportWidth = width;
+        _uiViewportHeight = height;
+    }
+
+    private void DisposeUi()
+    {
+        var ui = _ui;
+
+        _ui = null;
+
+        ui?.Dispose();
+    }
     private void ShutdownRuntimeSafely()
     {
         if (!Runtime.IsInitialized || Runtime.IsShutdown)

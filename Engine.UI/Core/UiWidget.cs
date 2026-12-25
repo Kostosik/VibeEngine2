@@ -16,6 +16,7 @@ public abstract class UiWidget
     public float RotationDegrees { get; set; }
     public bool Focusable { get; set; }
     public bool ConsumesKeyboardInput { get; protected set; }
+    public bool ConsumesPointerInput { get; set; } = true;
     public bool IsHitTestVisible { get; set; } = true;
 
     public bool IsHovered { get; internal set; }

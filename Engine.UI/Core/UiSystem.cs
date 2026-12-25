@@ -1,4 +1,5 @@
-﻿using Engine.Core.Math;
+﻿using Engine.Core.Application;
+using Engine.Core.Math;
 using Engine.Graphics;
 using Engine.Input;
 using Engine.Input.Cursors;
@@ -9,7 +10,7 @@ using Engine.UI.Styling;
 
 namespace Engine.UI.Core;
 
-public sealed class UiSystem : IDisposable
+public sealed class UiSystem : IUiRuntime
 {
     private bool _disposed;
     private readonly UiRenderContext _renderContext;
@@ -76,24 +77,18 @@ public sealed class UiSystem : IDisposable
                 graphics.Fonts.DefaultFont;
         }
 
-        Root =
-            new UiRoot();
+        Root = new UiRoot();
+        Root.ConsumesPointerInput = false;
+        Overlays = new UiOverlayLayer();
+        Overlays.ConsumesPointerInput = false;
+        Root.AddChild(Overlays);
 
-        Overlays =
-    new UiOverlayLayer();
-
-        Root.AddChild(
-            Overlays);
-
-        Focus =
-            new UiFocusManager();
+        Focus = new UiFocusManager();
 
         Root.FocusManager = Focus;
 
-        Screens =
-            new UiScreenManager(
-                Focus);
-
+        Screens = new UiScreenManager(Focus);
+        Screens.Root.ConsumesPointerInput = false;
         Root.AddChild(Screens.Root);
 
         _renderContext =
@@ -163,6 +158,11 @@ public sealed class UiSystem : IDisposable
                 focused);
         }
     }
+
+    public bool ConsumesPointerInput =>
+            !_disposed &&
+            _inputRouter?.ConsumesPointerInput == true;
+
     private bool IsInRoot(
     UiWidget widget)
     {

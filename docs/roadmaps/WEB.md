@@ -1,11 +1,11 @@
 # ROADMAP WEB — браузерная платформа VibeEngine2
 
-**Дата актуализации:** 2026-12-24\
+**Дата актуализации:** 2026-12-25\
 **Ветка:** `master`  
-**Ревизия VibeEngine2:** `9772291005ec4390bffe8f4cf28133de09434a37` (реализация WEB-UI-02)\
+**Ревизия VibeEngine2:** `71bbcc3b0292197237a894a65b205b800e05ab9e` (WEB-UI-05 и исправление focus)\
 **Проверочный игровой проект:** [Kostosik/BomberMan](https://github.com/Kostosik/BomberMan), ревизия `97e2aba43e196ccc871d1e2423d205ef030ba7e1`.  
 **Связанные планы:** [ROADMAP](README.md), [ROADMAP NET](NET.md), [ROADMAP SYSTEMS](SYSTEMS.md), [ROADMAP AUDIO](AUDIO.md).  
-**Статус:** Browser Host, WebGL graphics backend, базовый keyboard/pointer input и Browser `ITextInput` для desktop-browser baseline реализованы; WEB-UI-01 и WEB-CONTENT-01 интегрированы в `master`; WEB-UI-02 завершён для базового сценария с ограничениями. Browser Asset Source/Catalog, явный preload и публикация ассетов проверены; автоматическая Content-композиция Browser Host остаётся отдельным этапом. BomberMan подтверждает запуск реальной 2D-игры в Browser Host и использование WebSocket. Универсальные Browser Content, Audio, UI workflow и сборка произвольного игрового проекта через BuildTools ещё не завершены.
+**Статус:** Browser Host, WebGL graphics backend, базовый keyboard/pointer input и Browser `ITextInput` для desktop-browser baseline реализованы; WEB-UI-01 и WEB-CONTENT-01 интегрированы в `master`; WEB-UI-02–05 завершены для desktop-browser baseline с ограничениями; Browser UI не блокирует начало небольшой 2D MMO. Browser Asset Source/Catalog, явный preload и публикация ассетов проверены; автоматическая Content-композиция Browser Host остаётся отдельным этапом. BomberMan подтверждает запуск реальной 2D-игры в Browser Host и использование WebSocket. Универсальные Browser Content, Audio, UI workflow и сборка произвольного игрового проекта через BuildTools ещё не завершены.
 
 ---
 
@@ -56,11 +56,11 @@ Browser — это отдельная композиция Host и платфо�
 
 WEB-UI-01 завершён для проверенного desktop-browser baseline. Полная матрица IME, clipboard, мобильная системная клавиатура, Gamepad, touch, Pointer Lock и DPI/viewport scaling не подтверждены этим этапом. Специальные клавиши опрашиваются покадрово: очень короткое нажатие между обновлениями может быть пропущено.
 
-### 2.4. UI — обнаруженный интеграционный пробел
+### 2.4. UI — базовая интеграция
 
-`Engine.UI` — общая retained-mode подсистема и использует `IGraphicsDevice`; в ней нет обязательной зависимости от Desktop Host. Однако стандартный Browser Host не создаёт и не обслуживает `UiSystem` в lifecycle игры.
+`Engine.UI` — общая retained-mode подсистема и использует `IGraphicsDevice`; в ней нет обязательной зависимости от Desktop Host. UI создаётся опционально игровой композицией через EngineGame.CreateUi; общий lifecycle не дублируется в Browser Host.
 
-Текущий `UiSystem` создаёт `UiInputRouter` только при наличии одновременно `IPointerInput` и `ITextInput`. После WEB-UI-01 Browser Host предоставляет оба контракта через `EngineRuntimeServices`; Desktop Host передаёт существующий `window.TextInput`, прежние сигнатуры конструкторов Runtime сохранены. Рендеринг текста через WebGL реализован; общий опциональный lifecycle `IUiRuntime` реализован в EngineGame (SYSTEMS, этап 1); браузерная композиция и проверки остаются отдельной задачей, поэтому полный интерактивный Engine.UI workflow ещё не завершён.
+Текущий `UiSystem` создаёт `UiInputRouter` только при наличии одновременно `IPointerInput` и `ITextInput`. После WEB-UI-01 Browser Host предоставляет оба контракта через `EngineRuntimeServices`; Desktop Host передаёт существующий `window.TextInput`, прежние сигнатуры конструкторов Runtime сохранены. Рендеринг текста через WebGL реализован; общий опциональный lifecycle `IUiRuntime` реализован в EngineGame (SYSTEMS, этап 1); Browser Integration использует этот lifecycle, общие actions и UiTextBox; базовый интерактивный workflow подтверждён локально. UiAsset composition и расширенные платформенные проверки остаются открытыми.
 
 В BomberMan lobby, кнопки Start/Stop, список игроков, connection diagnostics и HUD вынесены в HTML/CSS/JavaScript. Это рабочая браузерная оболочка конкретной игры, но не общий UI workflow VibeEngine2.
 
@@ -95,7 +95,7 @@ BomberMan имеет собственный WASM project, script публика�
 
 ## 4. Этапы реализации
 
-Обозначения: **[x] Проверено**, **[~] Частично реализовано/подтверждено**, **[ ] Не начато**, **[—] Отложено**. Статусы ниже отражают просмотренный код, ручные подтверждения и зафиксированные результаты проверки WEB-UI-01, WEB-CONTENT-01 и WEB-UI-02. Документационное обновление не требует повторной сборки.
+Обозначения: **[x] Проверено**, **[~] Частично реализовано/подтверждено**, **[ ] Не начато**, **[—] Отложено**. Статусы ниже отражают просмотренный код, ручные подтверждения и зафиксированные результаты проверки WEB-UI-01–05 и WEB-CONTENT-01. Документационное обновление не требует повторной сборки.
 
 ## Этап 0. Browser WASM и базовый Host
 
@@ -130,12 +130,16 @@ BomberMan имеет собственный WASM project, script публика�
 - [~] Завершить обработку focus/blur, отпускания клавиш, координат указателя, resize и DPI на согласованных браузерах.
 - [x] **WEB-UI-01 — Browser Text Input:** добавить Browser `ITextInput`, DOM textarea/JS Interop, Unicode и специальные клавиши, focus/blur, очистку и повторное создание сессии; сохранить совместимость Desktop Input.
 - [x] **WEB-UI-02 — WebGL Font Manager:** общий FontManager, GPU-атласы, текстовые команды и базовый Engine.UI rendering подтверждены в Browser Integration. READY WITH LIMITATIONS.
-- [ ] Расширить подтверждение IME, clipboard и системной клавиатуры за пределами проверенного desktop-browser baseline; проверить отсутствие одновременной обработки keyboard events игровыми bindings и UI text controls.
-- [ ] Использовать реализованный общий опциональный UI lifecycle из [ROADMAP_SYSTEMS, этап 1](SYSTEMS.md#4-этап-1-engineui--единый-runtime-workflow) в браузерной композиции игры; не реализовывать второй общий lifecycle и не делать Engine.UI обязательным для всех игр.
-- [ ] Проверить UI rendering через WebGL Graphics, widgets, clipping, fonts/text rendering, `UiAsset` loading, widget layout, pointer/key routing, focus, resize и UiActionRuntime; использовать общие контракты SYSTEMS.
-- [ ] Определить стратегию для смешанного UI: Engine.UI для игровых экранов и DOM overlay для HTML оболочки, загрузочных страниц и нативных web controls. Не дублировать игровое состояние и поведение в C# UI и JS UI; DOM bridge не содержит игровых правил.
-- [~] Добавить проверки на resize, device pixel ratio, focus loss, keyboard/text entry и повторное создание Browser session. Focus loss, keyboard/text entry и повторное создание сессии проверены в WEB-UI-01; resize/DPI и полный UiSystem render/dispose lifecycle остаются открытыми.
-- [—] Gamepad, touch, Pointer Lock и расширенная IME поддержка — отдельные сценарии, не блокирующие первый desktop-browser UI baseline.
+- [x] **WEB-UI-03 — Browser UI Lifecycle:** Browser Integration использует CreateUi и общий опциональный lifecycle SYSTEMS; без обязательного UI для всех игр.
+- [x] **WEB-UI-04 — Input Coordination:** Mouse.Left/Right/Middle/Scroll bindings, игровые actions после UI consumption, подавление удерживаемых привязок.
+- [x] **WEB-UI-05 — Text Input Integration:** UiTextBox, Submitted, focus и возврат управления игре; целевые регрессии UI/Input/Runtime успешны по локальному отчёту.
+- [ ] **WEB-UI-06 — UI Asset Composition:** проверить UiAsset loading и UiActionRuntime на общих контрактах; автоматическая Content-композиция относится к этапу 3.
+- [ ] **WEB-UI-07 — Viewport & Rendering:** расширенная проверка layout, clipping, hit testing, resize и DPI.
+- [ ] **WEB-UI-08 — Integration Validation:** сквозные проверки, повторное создание сессии и согласованная матрица браузеров; определить границы Engine.UI и DOM overlay без дублирования игровых правил.
+- [—] Gamepad, touch, Pointer Lock, расширенные IME/clipboard и мобильная клавиатура — отдельные сценарии, не блокирующие desktop-browser baseline.
+
+**Блокер начала небольшой 2D MMO:** снят для Browser UI Integration. WEB-UI-06–08 остаются необходимыми для расширения и подтверждения полного workflow, но не являются блокерами старта при текущем baseline.
+
 
 ### WEB-UI-01 — результат интеграции (2026-12-20)
 
@@ -159,7 +163,18 @@ BomberMan имеет собственный WASM project, script публика�
 - Headless Chromium 159.0.8154.112: **4/4 запуска Font Probe** (дважды в корне и под `/game/`), Arial 18 px, Latin advance 10.75, Cyrillic advance 14.88. **4/4 запуска Content Smoke**, в том числе чтение байтов шрифта, preload, async load, cache, cancellation и dispose; использован явный тестовый каталог, без повторной проверки AssetPublisher. SHA-256 StbTrueTypeSharp.dll и Engine.Content.Browser.dll совпали с boot manifest.
 - Реализация на `9772291005ec4390bffe8f4cf28133de09434a37`: Engine.Graphics.Fonts изолирует StbTrueTypeSharp; OpenGL/WebGL используют общий FontManager, метрики, kerning, fallback и TextGlyphLayout. WebGL поддерживает текст, прямоугольники, rotation и clipping. Интеграционное приложение явно создаёт UiSystem и загружает TTF через BrowserAssetSource, освобождаемый до запуска Host.
 - Разработчик подтвердил Release-сборку, целевые регрессии Graphics/UI/Content/Runtime, браузерный вывод латиницы и кириллицы, UI, ввод, resize и повторный Start/Stop, включая проверку после корректировки BrowserEntryPoint. Независимый повторный запуск не выполнялся; количество тестов и SHA каждого запуска не зафиксированы.
-- Ограничения: визуальный паритет OpenGL/WebGL отдельно не проверялся; AOT, trimming, другие браузеры, context loss и автоматическая композиция UiSystem остаются открытыми. Ранее наблюдавшийся сбой `_starting` не воспроизводится, первопричина не установлена. Оптимизация атласов — отдельное направление общего ROADMAP. WEB-UI-02 не является архитектурным блокером начала небольшой 2D MMO.
+- Ограничения: визуальный паритет OpenGL/WebGL отдельно не проверялся; AOT, trimming, другие браузеры, context loss оставались открытыми; общий UI lifecycle позднее подключён в WEB-UI-03. Ранее наблюдавшийся сбой `_starting` не воспроизводится, первопричина не установлена. Оптимизация атласов — отдельное направление общего ROADMAP. WEB-UI-02 не является архитектурным блокером начала небольшой 2D MMO.
+
+### WEB-UI-03–05 — результат интеграции (2026-12-25)
+
+**Статус:** READY WITH LIMITATIONS. Проверенная ревизия: `71bbcc3b0292197237a894a65b205b800e05ab9e`.
+
+- WEB-UI-03 (`817dd94fb7f842e51b75fd261db1dfa9c7700a8f`): Browser Integration переведён на CreateUi, общий resize/update/render/dispose.
+- WEB-UI-04 (`d6145f7733185f92b198ebd496c08e1f68c2ddb2`): Browser mouse bindings используют снимок состояния backend; игровое управление переведено на actions.
+- WEB-UI-05: UiTextBox с латиницей/кириллицей, специальными клавишами и Submitted; общий UiInputRouter сбрасывает focus при нажатии на непотребляющую область вне активного FocusScope, сохраняя назначение focus фокусируемым виджетам. Регрессионный тест проверяет сброс, повторное получение focus и ввод символа.
+- Разработчик подтвердил браузерную проверку и успешные целевые тесты UI/Input/Runtime. Независимый повторный запуск, полный Release решения и количество тестов не зафиксированы.
+- Новые постоянные покадровые аллокации в изменении focus статически не обнаружены; отдельный benchmark не выполнялся.
+- Ограничения: расширенные IME/clipboard, горизонтальная прокрутка текста, мобильная клавиатура, расширенный Unicode, матрица браузеров и DPI. ProbeTextInput — только диагностика интеграционного проекта, не production-журналирование пользовательского ввода.
 
 **Критерий:** обычная игра может построить интерактивный UI на Engine.UI в Browser без обязательной HTML/CSS реализации каждого игрового элемента.
 

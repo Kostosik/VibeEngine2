@@ -903,36 +903,38 @@ public sealed class UiInputRouter
                 keyEvent);
         }
 
-        if (_textInput.IsPressed(
-                TextInputKey.Up))
+        if (_textInput.IsPressed(TextInputKey.Up))
         {
             var keyEvent =
-                CreateFocusedKeyEvent(
-                    TextInputKey.Up);
+                CreateFocusedKeyEvent(TextInputKey.Up);
 
             if (!keyEvent.Handled)
             {
-                _focus.MovePrevious();
+                MoveFocus(forward: false);
             }
         }
 
-        if (_textInput.IsPressed(
-                TextInputKey.Down))
+        if (_textInput.IsPressed(TextInputKey.Down))
         {
             var keyEvent =
-                CreateFocusedKeyEvent(
-                    TextInputKey.Down);
+                CreateFocusedKeyEvent(TextInputKey.Down);
 
             if (!keyEvent.Handled)
             {
-                _focus.MoveNext();
+                MoveFocus(forward: true);
             }
         }
 
-        if (_textInput.IsPressed(
-                TextInputKey.Enter))
+        if (_textInput.IsPressed(TextInputKey.Enter))
         {
-            _focus.Activate();
+            _focus.ValidateFocus();
+
+            if (_focus.FocusedWidget is not null)
+            {
+                ConsumesKeyboardInput = true;
+
+                _focus.Activate();
+            }
         }
 
         if (_textInput.IsPressed(
@@ -940,6 +942,7 @@ public sealed class UiInputRouter
         {
             if (_dragDrop.Cancel())
             {
+                ConsumesKeyboardInput = true;
                 if (_capturedButton == InputMouseButton.Left)
                 {
                     ClearCapture();
@@ -979,8 +982,11 @@ public sealed class UiInputRouter
                 }
             }
 
-            if (!keyEvent.Handled)
+            if (!keyEvent.Handled &&
+                _focus.FocusedWidget is not null)
             {
+                ConsumesKeyboardInput = true;
+
                 _focus.ClearFocus();
             }
         }
@@ -1019,6 +1025,8 @@ public sealed class UiInputRouter
 
             if (keyEvent.Handled)
             {
+                ConsumesKeyboardInput = true;
+
                 break;
             }
 
@@ -1026,7 +1034,23 @@ public sealed class UiInputRouter
                 current.Parent;
         }
     }
+    private void MoveFocus(bool forward)
+    {
+        var previous = _focus.FocusedWidget;
 
+        if (forward)
+        {
+            _focus.MoveNext();
+        }
+        else
+        {
+            _focus.MovePrevious();
+        }
+
+        ConsumesKeyboardInput |=
+            previous is not null ||
+            _focus.FocusedWidget is not null;
+    }
     private void UpdateTextInput(
     double deltaSeconds)
     {

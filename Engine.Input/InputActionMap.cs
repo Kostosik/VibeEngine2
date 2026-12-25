@@ -37,7 +37,8 @@ public sealed class InputActionMap
 
         var entry = new BindingEntry(
             binding,
-            binding.DeviceCategory);
+            binding.DeviceCategory,
+            binding.IsTransient);
 
         if (!bindings.Contains(entry))
         {
@@ -101,6 +102,7 @@ public sealed class InputActionMap
     }
 
     internal readonly record struct BindingEntry(
-    InputBinding Binding,
-    InputDeviceCategory DeviceCategory);
+        InputBinding Binding,
+        InputDeviceCategory DeviceCategory,
+        bool IsTransient);
 }

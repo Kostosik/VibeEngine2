@@ -12,6 +12,28 @@ namespace Engine.Tests.UI;
 public sealed class UiSystemTests
 {
     [Fact]
+    public void Focus_WithoutInputRouter_SupportsProgrammaticFocus()
+    {
+        using var graphics =
+            new RecordingGraphicsDevice(
+                new TestFontManager());
+
+        using var ui = new UiSystem(
+            graphics,
+            800,
+            600);
+
+        var button = new UiButton("Test");
+
+        ui.Root.AddChild(button);
+
+        ui.Focus.SetFocus(button);
+
+        Assert.Same(button, ui.Focus.FocusedWidget);
+        Assert.True(button.IsFocused);
+    }
+
+    [Fact]
     public void Update_PreservesModalConsumptionUntilNextFrame()
     {
         using var graphics =

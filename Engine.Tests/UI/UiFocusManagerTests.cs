@@ -120,6 +120,75 @@ public sealed class UiFocusManagerTests
             button.IsFocused);
     }
 
+    [Theory]
+    [InlineData(TextInputKey.Up)]
+    [InlineData(TextInputKey.Down)]
+    [InlineData(TextInputKey.Enter)]
+    [InlineData(TextInputKey.Escape)]
+    public void Navigation_ConsumesKeyboardInput(
+    TextInputKey key)
+    {
+        var root = new UiRoot();
+
+        var button = new UiButton("Test");
+
+        root.AddChild(button);
+
+        var focus = new UiFocusManager();
+
+        var textInput = new TestTextInput();
+
+        var router = new UiInputRouter(
+            root,
+            new TestPointerInput(),
+            textInput,
+            focus);
+
+        focus.SetFocus(button);
+
+        Assert.False(button.ConsumesKeyboardInput);
+
+        textInput.PressedKey = key;
+
+        router.Update();
+
+        Assert.True(router.ConsumesKeyboardInput);
+
+        textInput.PressedKey = null;
+
+        router.Update();
+
+        Assert.False(router.ConsumesKeyboardInput);
+    }
+
+    [Theory]
+    [InlineData(TextInputKey.Up)]
+    [InlineData(TextInputKey.Down)]
+    [InlineData(TextInputKey.Enter)]
+    [InlineData(TextInputKey.Escape)]
+    public void Navigation_WithoutFocusableWidgets_DoesNotConsumeInput(
+    TextInputKey key)
+    {
+        var root = new UiRoot();
+
+        var focus = new UiFocusManager();
+
+        var textInput = new TestTextInput
+        {
+            PressedKey = key
+        };
+
+        var router = new UiInputRouter(
+            root,
+            new TestPointerInput(),
+            textInput,
+            focus);
+
+        router.Update();
+
+        Assert.False(router.ConsumesKeyboardInput);
+    }
+
     [Fact]
     public void FocusedWidget_WhenParentBecomesDisabled_LosesFocus()
     {
@@ -195,13 +264,13 @@ public sealed class UiFocusManagerTests
     private sealed class TestTextInput :
         ITextInput
     {
+        public TextInputKey? PressedKey { get; set; }
         public IReadOnlyList<char> Characters =>
             Array.Empty<char>();
 
-        public bool IsPressed(
-            TextInputKey key)
+        public bool IsPressed(TextInputKey key)
         {
-            return false;
+            return PressedKey == key;
         }
     }
     private sealed class FocusTrackingWidget : UiWidget

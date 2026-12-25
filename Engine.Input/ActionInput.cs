@@ -105,6 +105,14 @@ public sealed class ActionInput : IPhasedInput
         var binding = entry.Binding;
         var value = _backend.GetValue(binding);
 
+        var consumed =
+            (consumedDevices & entry.DeviceCategory) != 0;
+
+        if (entry.IsTransient)
+        {
+            return consumed ? 0.0f : value;
+        }
+
         if (value == 0.0f)
         {
             _suppressedBindings.Remove(binding);
@@ -112,7 +120,7 @@ public sealed class ActionInput : IPhasedInput
             return 0.0f;
         }
 
-        if ((consumedDevices & entry.DeviceCategory) != 0)
+        if (consumed)
         {
             _suppressedBindings.Add(binding);
 

@@ -28,7 +28,6 @@ internal sealed class SandboxGame : EngineGame, IDisposable
     private SandboxScriptProbe? _scriptProbe;
     private bool _sandboxShutdown;
     private bool _disposed;
-    private UiAssetInstance? _mainMenuInstance;
     private EventSubscription? _toggleShowcaseSubscription;
     private sealed record ToggleUiShowcaseRequestedEvent : IEvent;
     public SandboxGame(
@@ -107,36 +106,16 @@ internal sealed class SandboxGame : EngineGame, IDisposable
             $"Content loaded: {mainMenuAsset.Name} " +
             $"({mainMenuAsset.Elements.Count} elements)");
 
-        var fontData =
-            _context.AssetSource.Load(
-                new AssetPath("Fonts/ARIAL.ttf"));
-
-        var defaultFont =
-            _context.Graphics.Fonts.Create(
-                fontData,
-                new FontDescription(24));
             var tileAtlas =
                 resources.LoadAtlas(
                     new AssetPath("Textures/test.png"),
                     32,
                     32);
 
-            var uiTheme = new UiTheme
-            {
-                DefaultFont = defaultFont
-            };
-
-            var pointerInput =
-                _context.PointerInput
-                ?? throw new InvalidOperationException(
-                    "The selected host does not support pointer input.");
 
             _toggleShowcaseSubscription =
                 Runtime.Events.Subscribe<ToggleUiShowcaseRequestedEvent>(
                     _ => _sandbox?.ToggleUiShowcase());
-
-
-            _context.Resized += ui.Resize;
 
             DebugConsoleOverlay? console = null;
 
@@ -206,9 +185,7 @@ internal sealed class SandboxGame : EngineGame, IDisposable
                 saveLoad,
                 console,
                 () => _scriptProbe);
-            _mainMenuInstance = ui.AddAsset(mainMenuAsset);
-        
-
+        ui.AddAsset(mainMenuAsset);
     }
 
     protected override void ConfigureRuntime()
@@ -269,8 +246,6 @@ internal sealed class SandboxGame : EngineGame, IDisposable
             }
             _toggleShowcaseSubscription?.Dispose();
             _toggleShowcaseSubscription = null;
-
-            _mainMenuInstance = null;
         }
     }
 

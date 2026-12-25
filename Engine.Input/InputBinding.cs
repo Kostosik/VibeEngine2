@@ -4,6 +4,13 @@ public readonly record struct InputBinding(string Path)
 {
     public bool IsValid =>
         !string.IsNullOrWhiteSpace(Path);
+
+    public bool IsTransient =>
+    string.Equals(
+        Path,
+        "Mouse.Scroll",
+        StringComparison.OrdinalIgnoreCase);
+
     public InputDeviceCategory DeviceCategory
     {
         get

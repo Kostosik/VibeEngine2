@@ -92,7 +92,7 @@ public sealed class UiSystem :
 
         Focus = new UiFocusManager();
 
-        Root.FocusManager = Focus;
+        Focus.SetRoot(Root);
 
         Screens = new UiScreenManager(Focus);
         Screens.Root.ConsumesPointerInput = false;

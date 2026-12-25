@@ -5,6 +5,47 @@ namespace Engine.Tests.Input;
 public sealed class ActionInputTests
 {
     [Fact]
+    public void ConsumedTransientBinding_ResumesNextFrame()
+    {
+        var backend = new TestInputBackend();
+        var map = new InputActionMap();
+
+        var action = new InputAction("Zoom");
+        var binding = new InputBinding("Mouse.Scroll");
+
+        map.Bind(action, binding);
+
+        var input = new ActionInput(backend, map);
+
+        backend.Set(binding, 1.0f);
+
+        input.UpdateBackend();
+        input.UpdateActions(InputDeviceCategory.Mouse);
+
+        Assert.Equal(0.0f, input.GetValue(action));
+        Assert.False(input.IsDown(action));
+
+        backend.Set(binding, 2.0f);
+
+        input.Update();
+
+        Assert.Equal(2.0f, input.GetValue(action));
+        Assert.True(input.IsPressed(action));
+
+        backend.Set(binding, -1.0f);
+
+        input.Update();
+
+        Assert.Equal(-1.0f, input.GetValue(action));
+
+        backend.Set(binding, 0.0f);
+
+        input.Update();
+
+        Assert.True(input.IsReleased(action));
+    }
+
+    [Fact]
     public void UnboundSuppressedBinding_DoesNotRetainState()
     {
         var backend = new TestInputBackend();

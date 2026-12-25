@@ -12,6 +12,7 @@ namespace Engine.UI.Actions;
 public sealed class UiActionRuntime : IDisposable
 {
     private readonly UiActionEventBridge _bridge;
+    private readonly UiActionRegistry _actions;
     private readonly ITextureResourceManager? _textures;
     private bool _disposed;
 
@@ -21,15 +22,23 @@ public sealed class UiActionRuntime : IDisposable
     {
         ArgumentNullException.ThrowIfNull(events);
 
-        Actions = new UiActionRegistry();
+        _actions = new UiActionRegistry();
         _textures = textures;
 
         _bridge = new UiActionEventBridge(
-            Actions,
+            _actions,
             events);
     }
 
-    public UiActionRegistry Actions { get; }
+    public UiActionRegistry Actions
+    {
+        get
+        {
+            EnsureNotDisposed();
+
+            return _actions;
+        }
+    }
 
     public void Register<TEvent>(
         string actionId,
@@ -61,7 +70,7 @@ public sealed class UiActionRuntime : IDisposable
 
         return new UiAssetLoader(
             _textures,
-            Actions).Load(asset);
+            _actions).Load(asset);
     }
 
     public void Dispose()

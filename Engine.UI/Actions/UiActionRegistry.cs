@@ -63,7 +63,10 @@ public sealed class UiActionRegistry
 
         return _actions.Remove(id);
     }
-
+    public void Clear()
+    {
+        _actions.Clear();
+    }
     public bool Contains(string id)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);

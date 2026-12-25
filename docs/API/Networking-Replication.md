@@ -8,7 +8,7 @@
 - `Engine.Networking` — sessions, connections, authority, typed messaging и packets;
 - `Engine.Serialization` — бинарные serializers и `SerializationContext`.
 
-Базовый `NetworkSession` не обнаруживает ECS-компоненты и не запускает репликацию автоматически. Для работы нужны явная регистрация реплицируемых типов, карта сущностей, сервисы состояния и `ReplicationChannel`.
+Базовый `NetworkSession` не обнаруживает ECS-компоненты и не запускает репликацию автоматически. Для работы нужны явная регистрация реплицируемых типов, карта сущностей, сервисы состояния и соответствующие ServerReplicationChannel / ClientReplicationChannel.
 
 ## 1. Модель и границы ответственности
 
@@ -22,7 +22,8 @@
 | `ReplicatedComponentRegistry` | Список типов компонентов и их бинарных serializers |
 | `ReplicationStateService` | Захват и применение полного набора реплицируемых компонентов сущности |
 | `ReplicationEntityService` | Создание, обновление и удаление локальной сущности по сетевому состоянию |
-| `ReplicationChannel` | Передача операций через `NetworkSession` и фильтрация источника сообщений |
+| `ServerReplicationService` / `ClientReplicationService` | Управляемая публикация и применение потока |
+| `ServerReplicationChannel` / `ClientReplicationChannel` | Интеграция с admitted NetworkSession |
 
 Репликация не является ECS-системой и не добавляется в `World` автоматически. Приложение само задаёт момент вызова `Reconcile()`, захвата состояния и отправки обновлений.
 
@@ -66,6 +67,8 @@ var entityMap = new NetworkEntityMap(world);
 - `TryGetEntity(networkId, out entity)` — найти локальную сущность.
 - `GetMappings()` — получить снимок отображений, отсортированный по числовому значению сетевого ID.
 - `Count` — число отображений.
+
+После World restore прежние отображения недействительны; Clear сбрасывает карту для текущей версии World.
 
 Карта не сканирует World самостоятельно и не следит за изменениями компонентов. Её согласование выполняет synchronizer либо код приложения.
 
@@ -132,6 +135,7 @@ registry.Register(
 - ID сравниваются с `StringComparer.Ordinal`, то есть регистр символов имеет значение.
 - Один ID нельзя зарегистрировать повторно.
 - Один тип компонента нельзя зарегистрировать более одного раза.
+- NetworkIdentity не регистрируется как обычный реплицируемый компонент.
 
 Реестр предоставляет `Ids`, `GetById(id)` и `GetByType(type)`. Неизвестный ID при чтении приводит к `InvalidDataException`, отсутствие регистрации типа при захвате — к `InvalidOperationException`.
 
@@ -174,7 +178,7 @@ var stateService =
 - наличие регистрации для каждого входящего ID;
 - возможность десериализовать payload каждого компонента.
 
-После проверки сервис удаляет с целевой сущности зарегистрированные реплицируемые компоненты, которых нет во входящем состоянии, и применяет компоненты из snapshot. Для перезаписи существующего компонента реализация удаляет его и добавляет десериализованное значение заново.
+После проверки сервис удаляет с целевой сущности зарегистрированные реплицируемые компоненты, которых нет во входящем состоянии, и применяет компоненты из snapshot. Существующий компонент обновляется на месте; отсутствующий добавляется.
 
 Следствие: `Apply` трактует состояние как полный набор зарегистрированных реплицируемых компонентов. Если зарегистрированный компонент отсутствует в snapshot, он будет удалён на принимающей стороне. Компоненты, не включённые в `ReplicatedComponentRegistry`, сервис не удаляет и не изменяет.
 
@@ -203,131 +207,47 @@ var stateService =
 
 Despawn на принимающей стороне не удаляет сущность на отправляющем узле. Отправляющее приложение отдельно решает, уничтожать ли собственную сущность.
 
-## 7. Сообщения и сетевой канал
+## 7. Протокол и сервисы NET-06
 
-### ReplicationMessage
+`ReplicationEnvelope` содержит Epoch, Sequence, ServerTick, Operation, State и SnapshotEntityCount. `ReplicationEnvelopeSerializer.Serialize/Deserialize` используют protocol version 1, little-endian header 26 B (version, operation, epoch, sequence, tick). Spawn=1, Update=2, Despawn=3 содержат ID сущности и список компонентов; Despawn требует пустой список. SnapshotBegin=4 и SnapshotEnd=5 содержат Int32 count; SnapshotApplied=6 содержит только header. ID компонентов — строгий UTF-8 с Int32 длиной, payload — Int32 длина и байты. Проверяются границы, версия, операция, ненулевые epoch/sequence, ID, counts, UTF-8, усечённые и лишние данные.
 
-Операции задаются `ReplicationOperation`:
+`ReplicationProtocolLimits`: по умолчанию MaxPacketBytes=16 KiB, MaxComponentsPerEntity=64, MaxComponentIdBytes=128, MaxComponentPayloadBytes=8 KiB, MaxSnapshotEntities=16384.
 
-| Операция | Значение | Поведение на принимающем узле |
-|---|---:|---|
-| Spawn | 1 | Создать локальную сущность или применить snapshot к уже отображённой |
-| Update | 2 | Применить snapshot к существующей сущности |
-| Despawn | 3 | Уничтожить локальную сущность |
+`ServerReplicationService` управляет захватом завершённого tick (`CaptureCompletedState`), peer lifecycle (`TryAddPeer`, `RemovePeer`), публикацией (`Update`) и подтверждением snapshot (`TryAcceptSnapshotConfirmation`). `ServerReplicationOptions` ограничивает число сущностей/peers, encoded bytes, отправки за Update, concurrent initial sync и timeout. Один захваченный кадр используется для нескольких peers; ожидающий кадр заменяется более свежим, активная публикация завершается последовательно. Initial snapshot фиксирован; после подтверждения выполняется catch-up. Restore требует `ResetAfterWorldRestore` и новых потоков.
 
-Сообщения создаются фабриками `ReplicationMessage.Spawn(state)`, `Update(state)` и `Despawn(networkId)`. Despawn не может содержать component states.
+`ClientReplicationService` предоставляет Begin, EnqueuePacket, Update, TrySendSnapshotConfirmation, Disconnect, Dispose; State, Fault, Epoch, LastSequence, LastServerTick, ReplicaCount, PendingPackets, PendingBytes, IsReady. `ClientReplicationOptions` ограничивает очередь, число реплик и обработку за Update. EnqueuePacket копирует пакет, не меняя World. Update проверяет последовательность и применяет операции. Повторные sequence игнорируются; пропуск, неправильный lifecycle, invalid payload или restore приводят к fault и очистке принадлежащих потоку реплик. Локальные сущности вне потока сохраняются. Ready на клиенте означает применение полного initial snapshot; серверный Ready требует подтверждения. Snapshot не является атомарной заменой всего World.
 
-`ReplicationMessageSerializer` использует бинарный формат: байт операции, `UInt64` сетевого ID, `Int32` число компонентов, затем для каждого компонента — строковый ID и бинарный payload. При чтении проверяются операция, ненулевой сетевой ID, границы количества компонентов из `SerializationContext.MaxCollectionLength`, непустые component IDs и пустой список для Despawn.
+`ServerReplicationChannel(session, replication, resolveBindingVersion)` требует server protocol. `TryRegisterPeer(connectionId)` допускает только admitted peer с ненулевой текущей binding version. Update проверяет отзыв/смену привязки и отправляет пакеты. Сервер принимает только подтверждение snapshot, не клиентские authoritative updates.
 
-### ReplicationChannel
+`ClientReplicationChannel(session, replication)` требует client protocol. `TryBindAuthority(connectionId)` явно выбирает admitted соединение. Callback только ставит пакеты выбранного соединения в очередь. Update применяет их и отправляет подтверждение; Disconnect очищает поток. LastFault сохраняет причину ошибки. Каналы не владеют session и сервисами.
 
-`ReplicationChannel` подключает репликацию к существующей `NetworkSession`:
-
-```csharp
-using var replicationChannel =
-    new ReplicationChannel(
-        session,
-        world,
-        entityMap,
-        stateService,
-        entityService,
-        authority,
-        authorityNode,
-        SerializationContext.Default);
-```
-
-Конструктор требует валидный `authorityNode.Id`, который должен совпадать с `authority.AuthorityNode`.
-
-Канал использует внутренний `NetworkMessageChannel` с зарезервированным `PacketId(3)` и каналом доставки `NetworkChannel.Reliable`. Не используй PacketId 3 для другого прикладного протокола в той же `NetworkSession`, если создан `ReplicationChannel`.
-
-Доступные методы отправки:
-
-- `SendSpawn(connectionId, state)`;
-- `SendUpdate(connectionId, state)`;
-- `SendDespawn(connectionId, networkId)`.
-
-Отправка разрешена только узлу, для которого `authority.HasAuthority == true`. На неавторитетном узле методы возвращают `false`. При включённом Peer Protocol отправка в negotiating/closing connection также возвращает false через общий фильтр сессии. Методы адресованы конкретному `ConnectionId`; для отправки нескольким клиентам приложение выбирает соединения и вызывает методы для каждого из них.
-
-Канал на authority подписывается на `NetworkSession.ApplicationConnectionReady` и автоматически отправляет этому соединению Spawn-сообщения для всех существующих отображений в карте, чьи локальные сущности ещё существуют. В raw-режиме это происходит после transport establishment, в protocol mode — только после admission (после `PeerAdmitted`, если соединение остаётся допущенным). Создавай канал до наступления Ready. Начальный Spawn — синхронизация уже известных сущностей, но не гарантированная доставка snapshot до клиента или Game Session join. NET-02 обрабатывает отклонённую отправку: если любой initial Spawn возвращает `false` (например, transport window/queue или размер сообщения не позволяют его принять), authority прекращает initial sync и вызывает `NetworkSession.Disconnect`. Raw connection закрывается сразу, protocol admission отзывается с последующим закрытием по CloseAck/deadline либо немедленно при отказе управляющей отправки. Некоторые ранее принятые Spawn могли достичь клиента; атомарной доставки и автоматической очистки replica World при disconnect пока нет. Для сущностей, появившихся после готовности клиента, приложение должно отправить Spawn самостоятельно.
-
-Последующие Update и Despawn автоматически не генерируются. Приложение само определяет частоту синхронизации, вызывает `Capture` и отправляет нужные состояния. Канал не подписывается на изменения произвольных ECS-компонентов и не выполняет обход World каждый кадр.
-
-На принимающей стороне сообщение обрабатывается только при выполнении условий:
-
-1. Локальный узел не является authority.
-2. Соединение существует в `NetworkSession`; если включён Peer Protocol, сама сессия пропускает прикладные пакеты только для admitted peers.
-3. Endpoint соединения равен endpoint переданного `authorityNode`.
-
-Spawn, Update и Despawn передаются в `ReplicationEntityService`. Некорректные входные состояния, приводящие к `InvalidDataException` или `InvalidOperationException`, игнорируются каналом. Сообщения от endpoint, отличного от настроенного authority endpoint, не применяются.
-
-Endpoint-фильтр не является аутентификацией peer. Он не заменяет проверку подлинности узла, шифрование или защиту транспортного протокола.
-
-`ReplicationChannel.Dispose()` отписывается от событий соединения и освобождает внутренний `NetworkMessageChannel`. Он не владеет `NetworkSession`, `World`, картой или сервисами и не освобождает их.
+Оба канала используют Reliable `ReplicationStreamProtocol.EnvelopePacketId` (5). Старый PacketId 3 и ReplicationChannel удалены; совместимость со старым форматом не предоставляется.
 
 ## 8. Типовой порядок интеграции
 
-Для обычного authority-to-client сценария последовательность настройки выглядит так:
+1. Создать World, NetworkEntityMap, registry и зарегистрировать одинаковые схемы компонентов на сервере и клиенте.
+2. Создать ReplicationStateService и ReplicationEntityService. На сервере создать synchronizer и ServerReplicationService, на клиенте ClientReplicationService.
+3. Создать соответствующие каналы поверх protocol-enabled NetworkSession. Серверная функция binding version связывает допуск с актуальной Game Session membership.
+4. После admission и игровой привязки вызвать серверный TryRegisterPeer; на клиенте явно выбрать admitted authority через TryBindAuthority до получения snapshot.
+5. После завершения simulation tick на сервере выполнить Reconcile и CaptureCompletedState с возрастающим tick. Частоту захвата определяет композиция приложения.
+6. В сетевой фазе вызывать NetworkSession.Update и соответствующий channel.Update. Клиентское применение выполняется на owning application thread, вне сетевого callback.
+7. При disconnect/restore обработать lifecycle до нового потока. Освобождать каналы до сервисов и session/World.
 
-1. Создать `NetworkEntityMap` для игрового `World`.
-2. Зарегистрировать каждый реплицируемый value-type компонент и его `IBinarySerializer<T>` в `ReplicatedComponentRegistry`.
-3. Создать `ReplicationStateService` и `ReplicationEntityService`.
-4. Создать `FixedNetworkAuthority` или другую реализацию `INetworkAuthority`.
-5. Создать `NetworkIdentityMapSynchronizer` и `ReplicationChannel`.
-6. На authority добавлять сущностям `NetworkIdentity.Pending` и вызывать `Reconcile()`.
-7. При создании сущности после подключения клиентов захватить её состояние и отправить Spawn нужным соединениям.
-8. При изменении реплицируемых данных захватывать новый полный snapshot и отправлять Update.
-9. При удалении сетевой сущности отправлять Despawn каждому клиенту, которому она была известна.
-
-Пример центральной части update loop:
-
-```csharp
-// Вызывается на authority после изменения игровых компонентов.
-identitySynchronizer.Reconcile();
-
-var snapshot = stateService.Capture(
-    world,
-    entityMap,
-    entity,
-    SerializationContext.Default);
-
-replicationChannel.SendUpdate(
-    clientConnectionId,
-    snapshot);
-
-// В отдельном сценарии удаления:
-// replicationChannel.SendDespawn(clientConnectionId, networkId);
-```
-
-`NetworkSession.Update()` продолжает вызываться приложением согласно обычному сетевому update loop. `ReplicationChannel` не запускает собственный поток polling и не заменяет обновление session.
-
-Клиентский input, команды игрока и запросы на изменение мира не отправляются через этот канал: текущая реализация разрешает отправку репликационных сообщений только authority. Для клиентских команд требуется отдельный прикладной протокол и отдельные правила проверки authority.
-
-## 8.1. Явный допуск к репликации (NET-04)
-
-Существующий конструктор сохраняет автоматический initial sync. Для Game Session используйте overload с `manualInitialSync: true`, `canReplicate` и `bindingVersion`. Последний возвращает ненулевую версию текущей игровой привязки либо 0 при её отсутствии. После обработки admission приложение вызывает `TryInitialSync(connection)`; публичные SendSpawn/SendUpdate/SendDespawn запрещены до завершения initial sync и при смене/отзыве привязки. Повторный sync той же версии возвращает false. Ready означает успешную отправку baseline, не подтверждение применения клиентом. См. [Game Sessions API](Networking-GameSessions.md).
+Игровые команды передаются отдельно через command ingress NET-05. Локальный игрок Listen Server может представлять authoritative World напрямую. См. [Game Sessions API](Networking-GameSessions.md).
 
 ## 9. Ограничения текущей реализации
 
-1. Репликация ориентирована на authority-to-client; клиент не может через `ReplicationChannel` отправлять Spawn, Update или Despawn на сервер.
-2. Нет автоматического обнаружения изменившихся компонентов, периодического snapshot scheduler или автоматической рассылки всем клиентам.
-3. Нет delta compression, выборочной релевантности сущностей (interest management), приоритизации, интерполяции, prediction или rollback.
-4. Компоненты должны быть явно зарегистрированы. Согласование строковых ID и совместимости бинарных схем между версиями приложения остаётся ответственностью приложения.
-5. Update передаёт полный набор зарегистрированных компонентов сущности, а не отдельные изменившиеся поля.
-6. Нет встроенной аутентификации peer или шифрования. Проверка endpoint authority в `ReplicationChannel` не должна рассматриваться как механизм безопасности.
-7. Authority и его назначение задаются внешней сетевой архитектурой; автоматической выборки нового authority или migration здесь нет.
-8. `NetworkIdentityMapSynchronizer.Reconcile()` нужно вызывать явно. Уничтожение сущности очищает карту через событие World сразу, но изменение компонента identity обнаруживается при следующем Reconcile.
-9. Начальная синхронизация отправляет Spawn одним burst для текущих записей карты при `ApplicationConnectionReady` в автоматическом режиме или при явном `TryInitialSync` в ручном режиме. Если начальная отправка не помещается в transport limits, соединение закрывается; snapshot scheduling, дробление, transactional apply и очистка replica World остаются будущими задачами. Успешная отправка не означает доставку или обработку всех Spawn. Последующие SendSpawn/SendUpdate/SendDespawn возвращают результат отправки: приложение обрабатывает false самостоятельно.
-10. До использования с недоверенными данными требуется отдельная проверка deserialization budgets: текущий ReplicationMessageSerializer ограничивает component count через SerializationContext, но выделяет массив до чтения элементов. Лимит размера transport packet сам по себе не ограничивает такие выделения; задавай контекст под реальные сетевые схемы и проверяй count относительно доступных данных в сериализаторах.
+- Full-state publication: нет delta, compression, per-client interest, interpolation, prediction или rollback.
+- Registry требует согласованных ID и бинарных схем; NetworkIdentity управляется lifecycle и не регистрируется как обычный replicated component.
+- Owning application thread; конкурентное изменение registry не поддерживается. Lookup кэширует только зарегистрированные IDs, а не входящие строки.
+- Admission и binding не заменяют authentication, encryption и production transport security.
+- Encoded byte budgets не являются пределом полного heap footprint. Payload копируется; кэш encoded state живёт в пределах кадра.
+- Нет гарантии атомарного применения всего snapshot или rollback при исключении ECS mutation. При fault очищаются принадлежащие потоку реплики.
+- Полная Desktop/Browser игровая композиция и WASM performance отдельно не подтверждены.
 
 ## 10. Проверки реализации
 
-В `Engine.Tests/Networking/Replication` находятся проверки трёх основных сценариев:
-
-- `NetworkIdentityMapSynchronizerTests` — регистрация существующих identity, назначение ID authority, ожидание ID неавторитетным узлом, удаление отображения при удалении компонента, немедленная очистка при уничтожении сущности и обнаружение дублирующихся ID.
-- `NetworkIdentityReplicationIntegrationTests` — захват состояния по сетевому ID, отказ захвата после снятия identity и применение Spawn к уже существующей локальной сущности.
-- `ReplicationChannelTests` — Spawn/Update/Despawn, отклонение сообщений от не-authority peer, запрет отправки с неавторитетного узла, начальная синхронизация новых соединений, отсутствие отправки до admission, закрытие соединения при переполнении initial sync в raw/protocol modes и порядок начальной синхронизации с последующими Update/Despawn.
-
-Это покрытие проверяет перечисленные сценарии реализации, но не является проверкой безопасности недоверенной сети, совместимости разных версий схем или масштабирования большого числа клиентов.
+NET-06 проверен на master `81fb57272199e592c8bfb76f948313d2075cf4cf`. Тесты Replication охватывают identity, state apply, envelope validation, lookup Unicode/unknown/invalid UTF-8/new registration, snapshot lifecycle, reconnect/restore и bounded queues; интеграционные сценарии включают ServerComposition, loopback и UDP. Локальная регрессия Release подтверждена разработчиком; независимый повторный запуск не выполнялся. Финальные измерения и ограничения приведены в [ROADMAP NET](../roadmaps/NET.md#этап-7-authoritative-replication).
 
 ## 11. Связанные документы
 

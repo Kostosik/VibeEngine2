@@ -71,25 +71,35 @@ BomberMan использует собственную BoardState и BoardPhysics
 ## 4. Этап 1. Engine.UI — единый runtime workflow
 
 **Приоритет:** P1.  
-**Текущее состояние:** Engine.UI имеет widgets, layout, focus, pointer/key routing, screens, overlays, UiAsset и UiActionRuntime. Общий опциональный lifecycle остаётся задачей этого этапа. Browser ITextInput реализован в WEB-UI-01 для проверенного desktop-browser baseline; полноценный WebGL Font Manager не завершён. Платформенные ограничения и результаты проверок ведутся в [ROADMAP_WEB, этап 2](WEB.md#этап-2-browser-input-и-ui-integration).
+**Статус:** READY WITH LIMITATIONS — общая архитектурная основа реализована; не является архитектурным блокером начала MMO. Проверенная ревизия кода: `cc54c35bb250d1bb148c9e72fe5159e1009999ad` (2026-12-25).
 
-### Задачи
+### Результат реализации SYSTEMS-UI-01–06
 
-1.1. [ ] Определить опциональный UI lifecycle contract для игры: создание, Update, Render, Resize и Dispose. Не делать Engine.UI обязательной зависимостью Engine.Runtime для игр без UI.
+- Опциональный `IUiRuntime` в Engine.Core; EngineGame владеет созданным UI, синхронизирует логический viewport, вызывает Update/Render и Dispose. Engine.Runtime не зависит от Engine.UI; headless-игры не создают UI.
+- Phased input: обновление backend, UI routing, фильтрация игровых actions, затем game/runtime update. Удерживаемые привязки подавляются до нейтрального состояния; Mouse.Scroll — только в потреблённом кадре.
+- UiSystem владеет деревом, focus/capture, screens/overlays и опциональным UiActionRuntime. EventBus и графические ресурсы заимствуются; общий TextureResourceManager принадлежит EngineRuntime.
+- Sandbox переведён на CreateUi, общий lifecycle и UiAsset/UiActionRuntime. Игровые правила остаются в Game.
+- Целевые тесты UI/Input/Runtime и сборка Sandbox успешны по сообщениям разработчика. Полная итоговая Release-сборка решения и полный регрессионный набор отдельно не подтверждены; визуальная проверка Desktop и сквозная Browser integration не подтверждены.
 
-1.2. [ ] Подключить общий lifecycle к Host/EngineGame через явную optional composition. Проверить порядок относительно game input, update и rendering. Browser-specific адаптация принадлежит ROADMAP_WEB.
+### Input Performance Benchmark
 
-1.3. Browser ITextInput — [WEB-UI-01](WEB.md#web-ui-01--результат-интеграции-2026-12-20); оставшиеся платформенные ограничения ведутся в ROADMAP_WEB.
+.NET 8.0.34, 16 логических процессоров, Release; локальный результат разработчика, команда `dotnet run --project Engine.Benchmarks/Engine.Benchmarks.csproj -c Release -- input`.
 
-1.4. Browser UI rendering и интеграционные проверки — [ROADMAP_WEB, этап 2](WEB.md#этап-2-browser-input-и-ui-integration).
+| Действия / привязки | Без потребления, нс/кадр | Keyboard consumed, нс/кадр | Held bindings suppressed, нс/кадр | Б/кадр |
+|---|---:|---:|---:|---:|
+| 32 / 64 | 1980.8 | 3403.3 | 3403.3 | 0 |
+| 128 / 256 | 7800.9 | 14209.6 | 14419.2 | 0 |
 
-1.5. [ ] Проверить общие контракты UiAsset/UiAssetLoader/UiActionRuntime и Desktop workflow. Игровые UI actions должны обращаться к общим событиям/командам. Browser-specific загрузка и проверки принадлежат ROADMAP_WEB.
+Синтетический benchmark Input, не всего UI. Относительно предыдущего замера рост 0.8–4.0%; существенная регрессия не выявлена, статистическая значимость не установлена.
 
-1.6. [ ] Сохранить единое игровое состояние и поведение независимо от представления. Стратегия Engine.UI/DOM и браузерная оболочка принадлежат ROADMAP_WEB.
+### Остаточные ограничения и владельцы
 
-1.7. [ ] Добавить целевые общие проверки lifecycle, input focus, text entry, resize, render/dispose и повторного запуска сессии; платформенные Browser проверки ведутся в ROADMAP_WEB.
+- Browser-specific композиция, resize/DPI, focus/text и сквозные проверки — [WEB, этап 2](WEB.md#этап-2-browser-input-и-ui-integration). WEB-UI-01 и WEB-UI-02 реализованы с платформенными ограничениями.
+- Browser Content composition и декодирование ресурсов — WEB, этап 3.
+- Потребление на уровне устройства, точные input contexts/composites — SYSTEMS, этап 4. Custom IInput без IPhasedInput сохраняет прежний workflow без автоматической фильтрации.
+- Независимое подключение pointer/text router, реентерабельность пользовательских обработчиков — ROADMAP UI; DebugConsoleOverlay lifecycle — Tooling.
 
-**Критерий:** общий опциональный Engine.UI workflow не зависит от конкретного backend. Сквозная работа на Desktop и Browser подтверждается совместно с ROADMAP_WEB; HTML оболочка не должна заменять каждый игровой экран.
+**Критерий общей архитектуры:** выполнен. Сквозная поддержка Desktop/Browser не объявляется подтверждённой без соответствующих платформенных проверок.
 
 ## 5. Этап 2. 2D Physics и Tilemap Collision
 

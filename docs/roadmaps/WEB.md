@@ -60,7 +60,7 @@ WEB-UI-01 завершён для проверенного desktop-browser basel
 
 `Engine.UI` — общая retained-mode подсистема и использует `IGraphicsDevice`; в ней нет обязательной зависимости от Desktop Host. Однако стандартный Browser Host не создаёт и не обслуживает `UiSystem` в lifecycle игры.
 
-Текущий `UiSystem` создаёт `UiInputRouter` только при наличии одновременно `IPointerInput` и `ITextInput`. После WEB-UI-01 Browser Host предоставляет оба контракта через `EngineRuntimeServices`; Desktop Host передаёт существующий `window.TextInput`, прежние сигнатуры конструкторов Runtime сохранены. Рендеринг текста через WebGL реализован; автоматическая интеграция lifecycle `UiSystem` остаётся отдельной задачей, поэтому полный интерактивный Engine.UI workflow ещё не завершён.
+Текущий `UiSystem` создаёт `UiInputRouter` только при наличии одновременно `IPointerInput` и `ITextInput`. После WEB-UI-01 Browser Host предоставляет оба контракта через `EngineRuntimeServices`; Desktop Host передаёт существующий `window.TextInput`, прежние сигнатуры конструкторов Runtime сохранены. Рендеринг текста через WebGL реализован; общий опциональный lifecycle `IUiRuntime` реализован в EngineGame (SYSTEMS, этап 1); браузерная композиция и проверки остаются отдельной задачей, поэтому полный интерактивный Engine.UI workflow ещё не завершён.
 
 В BomberMan lobby, кнопки Start/Stop, список игроков, connection diagnostics и HUD вынесены в HTML/CSS/JavaScript. Это рабочая браузерная оболочка конкретной игры, но не общий UI workflow VibeEngine2.
 
@@ -131,7 +131,7 @@ BomberMan имеет собственный WASM project, script публика�
 - [x] **WEB-UI-01 — Browser Text Input:** добавить Browser `ITextInput`, DOM textarea/JS Interop, Unicode и специальные клавиши, focus/blur, очистку и повторное создание сессии; сохранить совместимость Desktop Input.
 - [x] **WEB-UI-02 — WebGL Font Manager:** общий FontManager, GPU-атласы, текстовые команды и базовый Engine.UI rendering подтверждены в Browser Integration. READY WITH LIMITATIONS.
 - [ ] Расширить подтверждение IME, clipboard и системной клавиатуры за пределами проверенного desktop-browser baseline; проверить отсутствие одновременной обработки keyboard events игровыми bindings и UI text controls.
-- [ ] Интегрировать общий опциональный UI lifecycle из [ROADMAP_SYSTEMS, этап 1](SYSTEMS.md#4-этап-1-engineui--единый-runtime-workflow) в Browser Host; не реализовывать второй общий lifecycle и не делать Engine.UI обязательным для всех игр.
+- [ ] Использовать реализованный общий опциональный UI lifecycle из [ROADMAP_SYSTEMS, этап 1](SYSTEMS.md#4-этап-1-engineui--единый-runtime-workflow) в браузерной композиции игры; не реализовывать второй общий lifecycle и не делать Engine.UI обязательным для всех игр.
 - [ ] Проверить UI rendering через WebGL Graphics, widgets, clipping, fonts/text rendering, `UiAsset` loading, widget layout, pointer/key routing, focus, resize и UiActionRuntime; использовать общие контракты SYSTEMS.
 - [ ] Определить стратегию для смешанного UI: Engine.UI для игровых экранов и DOM overlay для HTML оболочки, загрузочных страниц и нативных web controls. Не дублировать игровое состояние и поведение в C# UI и JS UI; DOM bridge не содержит игровых правил.
 - [~] Добавить проверки на resize, device pixel ratio, focus loss, keyboard/text entry и повторное создание Browser session. Focus loss, keyboard/text entry и повторное создание сессии проверены в WEB-UI-01; resize/DPI и полный UiSystem render/dispose lifecycle остаются открытыми.

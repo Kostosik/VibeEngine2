@@ -11,6 +11,7 @@ using Engine.UI.Core;
 using Engine.UI.Input;
 using Engine.UI.Layout;
 using Engine.UI.Styling;
+using Engine.Tests.UI.Helpers;
 
 namespace Engine.Tests.UI.Layout;
 
@@ -21,7 +22,7 @@ public sealed class UiScrollViewTests
     public void Render_AppliesRotationAndRestoresContext()
     {
         var graphics =
-            new RecordingGraphicsDevice();
+            new RecordingGraphicsDevice(new TestFontManager());
 
         var context =
             new UiRenderContext(
@@ -318,44 +319,7 @@ public sealed class UiScrollViewTests
     {
     }
 
-    private sealed class TestFontManager : IFontManager
-    {
-        public FontHandle DefaultFont =>
-            FontHandle.Invalid;
-
-        public FontHandle Create(
-            ReadOnlyMemory<byte> data,
-            FontDescription description) =>
-            throw new NotSupportedException();
-
-        public bool Exists(
-            FontHandle font) =>
-            throw new NotSupportedException();
-
-        public FontGlyph GetGlyph(
-            FontHandle font,
-            int codepoint) =>
-            throw new NotSupportedException();
-
-        public float GetKerning(
-            FontHandle font,
-            int leftCodepoint,
-            int rightCodepoint) =>
-            throw new NotSupportedException();
-
-        public FontMetrics GetMetrics(
-            FontHandle font) =>
-            throw new NotSupportedException();
-
-        public void Destroy(
-            FontHandle font) =>
-            throw new NotSupportedException();
-
-        public FontTextMetrics MeasureText(
-            FontHandle font,
-            string text) =>
-            throw new NotSupportedException();
-    }
+    
 
     private sealed class TestPointerInput : IPointerInput
     {
@@ -414,43 +378,4 @@ public sealed class UiScrollViewTests
             return false;
         }
     }
-
-
-    private sealed class RecordingGraphicsDevice
-        : IGraphicsDevice
-    {
-        public IRenderGraphExtensionRegistry RenderGraphExtensions => new RenderGraphExtensionRegistry();
-        public List<IRenderCommand> Commands { get; } = new();
-
-        public ITextureManager Textures => null!;
-
-        public IFontManager Fonts { get; } =
-    new TestFontManager();
-
-        public IGraphicsBufferManager Buffers => null!;
-
-        public IShaderManager Shaders => null!;
-
-        public IRenderTargetManager RenderTargets => null!;
-
-        public RenderPipeline Pipeline => null!;
-
-        public void BeginFrame()
-        {
-        }
-
-        public void Submit(
-            IRenderCommand command)
-        {
-            Commands.Add(command);
-        }
-
-        public void EndFrame()
-        {
-        }
-
-        public void Resize(int x, int y, int width, int height) { }
-        public void Dispose() { }
-    }
-
 }

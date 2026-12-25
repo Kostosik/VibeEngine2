@@ -162,16 +162,43 @@ public sealed class UiScreenManager
 
     public void Clear()
     {
-        if (CurrentScreen is not null)
-        {
-            CurrentScreen.OnExit();
-        }
+        var current = CurrentScreen;
 
-        _host.ClearChildren();
+        List<Exception>? errors = null;
+
+        try
+        {
+            current?.OnExit();
+        }
+        catch (Exception exception)
+        {
+            (errors ??= new()).Add(exception);
+        }
 
         _stack.Clear();
 
-        _focus.ClearFocus();
+        try
+        {
+            _host.ClearChildren();
+        }
+        catch (Exception exception)
+        {
+            (errors ??= new()).Add(exception);
+        }
+
+        try
+        {
+            _focus.ClearFocus();
+        }
+        catch (Exception exception)
+        {
+            (errors ??= new()).Add(exception);
+        }
+
+        if (errors is not null)
+        {
+            throw new AggregateException(errors);
+        }
     }
 
     private static void EnsureRootCanAttach(

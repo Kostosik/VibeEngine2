@@ -57,11 +57,14 @@ public abstract class UiContainer : UiWidget
             return false;
         }
 
-        // Уведомляем виджет, пока связь с родителем
-        // ещё сохранена.
-        child.NotifyDetachingFromTree();
-
-        child.Parent = null;
+        try
+        {
+            child.NotifyDetachingFromTree();
+        }
+        finally
+        {
+            child.Parent = null;
+        }
 
         return true;
     }
@@ -69,18 +72,24 @@ public abstract class UiContainer : UiWidget
     public virtual void ClearChildren()
     {
         var children = _children.ToArray();
+        List<Exception>? errors = null;
 
         foreach (var child in children)
         {
-            child.NotifyDetachingFromTree();
+            try
+            {
+                RemoveChild(child);
+            }
+            catch (Exception exception)
+            {
+                (errors ??= new()).Add(exception);
+            }
         }
 
-        foreach (var child in children)
+        if (errors is not null)
         {
-            child.Parent = null;
+            throw new AggregateException(errors);
         }
-
-        _children.Clear();
     }
 
     public override void Update(

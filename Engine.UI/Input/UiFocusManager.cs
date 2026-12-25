@@ -36,14 +36,17 @@ public sealed class UiFocusManager
     {
         if (widget is null)
         {
-            if (FocusedWidget is not null)
+            var previousFocus = FocusedWidget;
+
+            if (previousFocus is null)
             {
-                FocusedWidget.IsFocused =
-                    false;
+                return;
             }
 
-            FocusedWidget =
-                null;
+            FocusedWidget = null;
+
+            previousFocus.IsFocused = false;
+            previousFocus.RaiseFocusChanged(false);
 
             return;
         }
@@ -80,7 +83,12 @@ public sealed class UiFocusManager
     {
         SetFocus(null);
     }
+    public void Reset()
+    {
+        _scopes.Clear();
 
+        ClearFocus();
+    }
     public void MoveNext()
     {
         Move(1);

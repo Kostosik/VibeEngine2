@@ -108,15 +108,17 @@ public sealed class ReplicatedComponentRegistry
         public abstract void Apply(
             Engine.ECS.World world,
             Engine.ECS.Entities.EntityId entity);
+
+        public abstract void Clear();
     }
 
     private sealed class PreparedComponent<T> :
         PreparedComponent
         where T : struct
     {
-        private readonly T _value;
+        private T _value;
 
-        public PreparedComponent(T value)
+        public void SetValue(T value)
         {
             _value = value;
         }
@@ -134,6 +136,11 @@ public sealed class ReplicatedComponentRegistry
                 world.Add(entity, _value);
             }
         }
+
+        public override void Clear()
+        {
+            _value = default;
+        }
     }
 
     public abstract class Entry
@@ -146,9 +153,10 @@ public sealed class ReplicatedComponentRegistry
     Engine.ECS.World world,
     Engine.ECS.Entities.EntityId entity);
 
-        internal abstract PreparedComponent Prepare(
+        internal abstract void Prepare(
             ReadOnlySpan<byte> payload,
-            SerializationContext context);
+            SerializationContext context,
+            ReplicationApplyWorkspace workspace);
 
         public abstract byte[] Capture(
             Engine.ECS.World world,
@@ -189,16 +197,32 @@ public sealed class ReplicatedComponentRegistry
             return world.Has<T>(entity);
         }
 
-        internal override PreparedComponent Prepare(
+        internal override void Prepare(
             ReadOnlySpan<byte> payload,
-            SerializationContext context)
+            SerializationContext context,
+            ReplicationApplyWorkspace workspace)
         {
             var value = BinarySerializer.Deserialize(
                 payload,
                 _serializer,
                 context);
 
-            return new PreparedComponent<T>(value);
+            if (!workspace.TryGetPrepared(
+                    this,
+                    out var prepared))
+            {
+                prepared = new PreparedComponent<T>();
+
+                workspace.RegisterPrepared(
+                    this,
+                    prepared);
+            }
+
+            var typed = (PreparedComponent<T>)prepared;
+
+            workspace.PreparedComponents.Add(typed);
+
+            typed.SetValue(value);
         }
 
         public Entry(
@@ -283,12 +307,24 @@ public sealed class ReplicatedComponentRegistry
         }
 
         public override void Apply(
-    Engine.ECS.World world,
-    Engine.ECS.Entities.EntityId entity,
-    ReadOnlySpan<byte> payload,
-    SerializationContext context)
+            Engine.ECS.World world,
+            Engine.ECS.Entities.EntityId entity,
+            ReadOnlySpan<byte> payload,
+            SerializationContext context)
         {
-            Prepare(payload, context).Apply(world, entity);
+            var value = BinarySerializer.Deserialize(
+                payload,
+                _serializer,
+                context);
+
+            if (world.Has<T>(entity))
+            {
+                world.Get<T>(entity) = value;
+            }
+            else
+            {
+                world.Add(entity, value);
+            }
         }
     }
 

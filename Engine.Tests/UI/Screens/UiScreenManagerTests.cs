@@ -7,6 +7,28 @@ namespace Engine.Tests.UI.Screens;
 public sealed class UiScreenManagerTests
 {
     [Fact]
+    public void Clear_WhenOnExitThrows_ClearsScreenState()
+    {
+        var manager = new UiScreenManager(
+            new UiFocusManager());
+
+        var screen = new ThrowingScreen();
+
+        manager.Replace(screen);
+
+        var exception = Assert.Throws<AggregateException>(
+            manager.Clear);
+
+        Assert.Single(exception.InnerExceptions);
+
+        Assert.Equal(0, manager.Count);
+        Assert.Null(manager.CurrentScreen);
+        Assert.Null(screen.Root.Parent);
+
+        manager.Clear();
+    }
+
+    [Fact]
     public void Update_UpdatesOnlyCurrentScreen()
     {
         var focus =
@@ -75,6 +97,20 @@ public sealed class UiScreenManagerTests
             double deltaSeconds)
         {
             UpdateCount++;
+        }
+    }
+
+    private sealed class ThrowingScreen : UiScreen
+    {
+        public ThrowingScreen()
+            : base(new UiPanel())
+        {
+        }
+
+        public override void OnExit()
+        {
+            throw new InvalidOperationException(
+                "Screen exit failed.");
         }
     }
 }

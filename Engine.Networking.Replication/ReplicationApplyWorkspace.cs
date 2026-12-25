@@ -8,12 +8,34 @@ internal sealed class ReplicationApplyWorkspace
 {
     private bool _active;
 
+    private readonly Dictionary<
+        ReplicatedComponentRegistry.Entry,
+        ReplicatedComponentRegistry.PreparedComponent>
+        _preparedCache =
+            new(ReferenceEqualityComparer.Instance);
+
     public HashSet<string> IncomingIds { get; } =
         new(StringComparer.Ordinal);
 
     public List<ReplicatedComponentRegistry.PreparedComponent>
         PreparedComponents
     { get; } = new();
+
+    public bool TryGetPrepared(
+        ReplicatedComponentRegistry.Entry entry,
+        out ReplicatedComponentRegistry.PreparedComponent prepared)
+    {
+        return _preparedCache.TryGetValue(
+            entry,
+            out prepared!);
+    }
+
+    public void RegisterPrepared(
+        ReplicatedComponentRegistry.Entry entry,
+        ReplicatedComponentRegistry.PreparedComponent prepared)
+    {
+        _preparedCache.Add(entry, prepared);
+    }
 
     public void Begin(int componentCount)
     {
@@ -33,6 +55,11 @@ internal sealed class ReplicationApplyWorkspace
 
     public void End()
     {
+        foreach (var component in PreparedComponents)
+        {
+            component.Clear();
+        }
+
         IncomingIds.Clear();
 
         PreparedComponents.Clear();

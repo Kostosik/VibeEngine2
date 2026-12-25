@@ -85,7 +85,67 @@ public sealed class UiInputRouter
 
         UpdateTextInput(deltaSeconds);
     }
+    public void Reset()
+    {
+        _backspaceRepeatTimer = BackspaceRepeatDelay;
 
+        try
+        {
+            _dragDrop.Cancel();
+        }
+        finally
+        {
+            ResetPointerState();
+        }
+    }
+
+    private void ResetPointerState()
+    {
+        var hovered = _hoveredWidget;
+
+        _hoveredWidget = null;
+
+        if (_pressedWidget is not null)
+        {
+            _pressedWidget.IsPressed = false;
+            _pressedWidget = null;
+        }
+
+        if (_middlePressedWidget is not null)
+        {
+            _middlePressedWidget.IsPressed = false;
+            _middlePressedWidget = null;
+        }
+
+        if (_rightPressedWidget is not null)
+        {
+            _rightPressedWidget.IsPressed = false;
+            _rightPressedWidget = null;
+        }
+
+        if (_capturedWidget is not null)
+        {
+            _capturedWidget.IsPressed = false;
+        }
+
+        ClearCapture();
+
+        try
+        {
+            if (hovered is not null)
+            {
+                hovered.IsHovered = false;
+
+                hovered.RaisePointerLeave(
+                    new UiPointerEvent(
+                        _pointer.Position));
+            }
+        }
+        finally
+        {
+            UpdateCursor();
+        }
+    }
     private void UpdatePointer()
     {
         var position =

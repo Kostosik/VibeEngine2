@@ -9,8 +9,9 @@ using Engine.UI.Styling;
 
 namespace Engine.UI.Core;
 
-public sealed class UiSystem
+public sealed class UiSystem : IDisposable
 {
+    private bool _disposed;
     private readonly UiRenderContext _renderContext;
     public UiOverlayLayer Overlays { get; }
     private int _width;
@@ -124,6 +125,7 @@ public sealed class UiSystem
     UiWidget widget,
     Vector2 position)
     {
+        EnsureNotDisposed();
         Overlays.Show(
             widget,
             position);
@@ -180,6 +182,7 @@ public sealed class UiSystem
     public void HideOverlay(
         UiWidget widget)
     {
+        EnsureNotDisposed();
         Overlays.Hide(
             widget);
     }
@@ -187,6 +190,7 @@ public sealed class UiSystem
     public void AddOverlay(
     UiWidget widget)
     {
+        EnsureNotDisposed();
         ArgumentNullException.ThrowIfNull(
             widget);
 
@@ -197,6 +201,7 @@ public sealed class UiSystem
     public bool RemoveOverlay(
         UiWidget widget)
     {
+        EnsureNotDisposed();
         ArgumentNullException.ThrowIfNull(
             widget);
 
@@ -215,6 +220,7 @@ public sealed class UiSystem
         int width,
         int height)
     {
+        EnsureNotDisposed();
         if (width <= 0)
             throw new ArgumentOutOfRangeException(
                 nameof(width));
@@ -227,9 +233,10 @@ public sealed class UiSystem
         _height = height;
     }
 
-    public void Update(
-        double deltaSeconds)
+    public void Update(double deltaSeconds)
     {
+        EnsureNotDisposed();
+
         Layout();
 
         _inputRouter?.Update(deltaSeconds);
@@ -249,9 +256,52 @@ public sealed class UiSystem
 
     public void Render()
     {
+        EnsureNotDisposed();
         Layout();
 
         Root.Render(
             _renderContext);
+    }
+
+    private void EnsureNotDisposed()
+    {
+        ObjectDisposedException.ThrowIf(
+            _disposed,
+            this);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+
+        List<Exception>? errors = null;
+
+        void Cleanup(Action action)
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception exception)
+            {
+                (errors ??= new()).Add(exception);
+            }
+        }
+
+        Cleanup(() => _inputRouter?.Reset());
+        Cleanup(Screens.Clear);
+        Cleanup(ClearOverlays);
+        Cleanup(Root.ClearChildren);
+        Cleanup(Focus.Reset);
+
+        if (errors is not null)
+        {
+            throw new AggregateException(errors);
+        }
     }
 }

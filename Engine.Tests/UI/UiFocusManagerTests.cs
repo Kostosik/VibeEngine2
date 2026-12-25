@@ -8,6 +8,41 @@ namespace Engine.Tests.UI;
 public sealed class UiFocusManagerTests
 {
     [Fact]
+    public void Reset_ClearsFocusAndScopes()
+    {
+        var root = new UiRoot();
+        var panel = new UiPanel();
+        var widget = new FocusTrackingWidget();
+
+        root.AddChild(panel);
+        panel.AddChild(widget);
+
+        var focus = new UiFocusManager();
+
+        _ = new UiInputRouter(
+            root,
+            new TestPointerInput(),
+            new TestTextInput(),
+            focus);
+
+        focus.EnterScope(panel, widget);
+
+        Assert.Same(panel, focus.ActiveScope);
+        Assert.Same(widget, focus.FocusedWidget);
+
+        focus.Reset();
+
+        Assert.Null(focus.ActiveScope);
+        Assert.Null(focus.FocusedWidget);
+        Assert.False(widget.IsFocused);
+        Assert.Equal(1, widget.FocusLostCount);
+
+        focus.Reset();
+
+        Assert.Equal(1, widget.FocusLostCount);
+    }
+
+    [Fact]
     public void FocusedWidget_WhenParentBecomesInvisible_LosesFocus()
     {
         var root =
@@ -136,6 +171,23 @@ public sealed class UiFocusManagerTests
             TextInputKey key)
         {
             return false;
+        }
+    }
+    private sealed class FocusTrackingWidget : UiWidget
+    {
+        public int FocusLostCount { get; private set; }
+
+        public FocusTrackingWidget()
+        {
+            Focusable = true;
+        }
+
+        protected override void OnFocusChanged(bool isFocused)
+        {
+            if (!isFocused)
+            {
+                FocusLostCount++;
+            }
         }
     }
 }

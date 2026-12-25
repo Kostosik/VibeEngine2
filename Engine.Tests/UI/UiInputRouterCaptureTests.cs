@@ -9,6 +9,51 @@ namespace Engine.Tests.UI;
 public sealed class UiInputRouterCaptureTests
 {
     [Fact]
+    public void Reset_ClearsPointerInteraction()
+    {
+        var root = new UiRoot();
+        var widget = new CapturingWidget();
+
+        root.AddChild(widget);
+
+        root.Arrange(
+            new UiRect(0, 0, 100, 100));
+
+        var pointer = new TestPointerInput
+        {
+            Position = new Vector2(50, 50),
+            LeftPressed = true
+        };
+
+        var router = new UiInputRouter(
+            root,
+            pointer,
+            new EmptyTextInput(),
+            new UiFocusManager());
+
+        router.Update();
+
+        Assert.True(widget.IsPressed);
+        Assert.True(widget.IsHovered);
+
+        router.Reset();
+
+        Assert.False(widget.IsPressed);
+        Assert.False(widget.IsHovered);
+        Assert.Equal(0, widget.PointerUpCount);
+        pointer.LeftPressed = false;
+        pointer.LeftDown = false;
+        pointer.LeftReleased = true;
+
+        router.Update();
+
+        Assert.Equal(0, widget.PointerUpCount);
+        router.Reset();
+
+        Assert.Equal(0, widget.PointerUpCount);
+    }
+
+    [Fact]
     public void CapturedWidget_WhenParentBecomesInvisible_StopsReceivingPointerEvents()
     {
         var root = new UiRoot();

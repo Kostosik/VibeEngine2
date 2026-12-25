@@ -177,11 +177,10 @@ public sealed class ReplicationStateService
                         $"Replicated component '{component.Id}' " +
                         "is not registered.");
                 }
-
-                prepared.Add(
-                    entry.Prepare(
-                        component.Payload.Span,
-                        context));
+                entry.Prepare(
+                    component.Payload.Span,
+                    context,
+                    workspace);
             }
 
             // Remove components absent from the full state.

@@ -26,6 +26,11 @@ public sealed class BrowserIntegrationGame : EngineGame
     private static readonly InputAction MoveDown = new("MoveDown");
     private static readonly InputAction MoveLeft = new("MoveLeft");
     private static readonly InputAction MoveRight = new("MoveRight");
+    private static readonly InputAction MoveObject =
+    new("MoveObject");
+
+    private static readonly InputAction ResizeObject =
+        new("ResizeObject");
     private readonly ReadOnlyMemory<byte> _fontData;
 
     private FontHandle _font;
@@ -67,6 +72,13 @@ public sealed class BrowserIntegrationGame : EngineGame
         BindMovement(MoveDown, "S", "Down");
         BindMovement(MoveLeft, "A", "Left");
         BindMovement(MoveRight, "D", "Right");
+        InputActions.Bind(
+    MoveObject,
+    new InputBinding("Mouse.Left"));
+
+        InputActions.Bind(
+            ResizeObject,
+            new InputBinding("Mouse.Scroll"));
     }
 
     private void BindMovement(
@@ -281,21 +293,24 @@ public sealed class BrowserIntegrationGame : EngineGame
         {
             var camera = Runtime.Services.Camera;
 
-            if (pointer.IsPressed(InputMouseButton.Left))
+            if (input.IsPressed(MoveObject))
             {
-                _position = camera.ScreenToWorld(pointer.Position);
+                _position = camera.ScreenToWorld(
+                    pointer.Position);
             }
-            else if (pointer.IsDown(InputMouseButton.Left))
+            else if (input.IsDown(MoveObject))
             {
                 _position += new Vector2(
                     pointer.RelativeDelta.X / camera.Zoom,
                     -pointer.RelativeDelta.Y / camera.Zoom);
             }
 
-            if (pointer.ScrollDelta != 0.0f)
+            var scroll = input.GetValue(ResizeObject);
+
+            if (scroll != 0.0f)
             {
                 _objectSize = System.Math.Clamp(
-                    _objectSize + pointer.ScrollDelta * 16.0f,
+                    _objectSize + scroll * 16.0f,
                     64.0f,
                     192.0f);
             }

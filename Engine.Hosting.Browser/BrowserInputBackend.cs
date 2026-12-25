@@ -145,27 +145,72 @@ public sealed class BrowserInputBackend :
             return 0.0f;
         }
 
-        const string prefix = "Keyboard.";
+        var path = binding.Path;
 
-        if (!binding.Path.StartsWith(
-                prefix,
+        const string keyboardPrefix = "Keyboard.";
+        const string mousePrefix = "Mouse.";
+
+        if (path.StartsWith(
+                keyboardPrefix,
                 StringComparison.OrdinalIgnoreCase))
         {
-            return 0.0f;
+            var keyName = path[keyboardPrefix.Length..];
+
+            if (string.IsNullOrWhiteSpace(keyName))
+            {
+                return 0.0f;
+            }
+
+            return BrowserInputInterop.IsKeyDown(
+                _keyboard,
+                keyName)
+                    ? 1.0f
+                    : 0.0f;
         }
 
-        var keyName = binding.Path[prefix.Length..];
-
-        if (string.IsNullOrWhiteSpace(keyName))
+        if (path.StartsWith(
+                mousePrefix,
+                StringComparison.OrdinalIgnoreCase))
         {
-            return 0.0f;
+            return GetMouseValue(
+                path.AsSpan(mousePrefix.Length));
         }
 
-        return BrowserInputInterop.IsKeyDown(
-            _keyboard,
-            keyName)
-                ? 1.0f
-                : 0.0f;
+        return 0.0f;
+    }
+
+    private float GetMouseValue(
+    ReadOnlySpan<char> controlName)
+    {
+        if (controlName.Equals(
+                "Left",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return _leftButton ? 1.0f : 0.0f;
+        }
+
+        if (controlName.Equals(
+                "Right",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return _rightButton ? 1.0f : 0.0f;
+        }
+
+        if (controlName.Equals(
+                "Middle",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return _middleButton ? 1.0f : 0.0f;
+        }
+
+        if (controlName.Equals(
+                "Scroll",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return _scrollDelta;
+        }
+
+        return 0.0f;
     }
 
     public IReadOnlyList<char> Characters

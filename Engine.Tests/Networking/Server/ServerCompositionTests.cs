@@ -515,7 +515,6 @@ public sealed class ServerCompositionTests
                 ToolingEnabled = false
             });
 
-
         var replicationRegistry =
             new ReplicatedComponentRegistry();
 
@@ -535,7 +534,15 @@ public sealed class ServerCompositionTests
                     NetworkProtocolRole.Client,
                     Identity),
 
-                ReplicationRegistry = replicationRegistry
+                ReplicationRegistry = replicationRegistry,
+
+                TickCoordinatorOptions =
+                    new ClientTickCoordinatorOptions
+                    {
+                        InitialRoundTripTime = TimeSpan.Zero,
+                        SafetyTicks = 1,
+                        MaxSampleAge = TimeSpan.FromSeconds(10)
+                    }
             });
 
         var game = new ServerProbeGame(
@@ -570,6 +577,15 @@ public sealed class ServerCompositionTests
             ClientCompositionState.Connecting,
             client.State);
 
+        Assert.False(client.CanSendCommands);
+
+        Assert.False(
+            client.TryGetTargetTick(out _));
+
+        Assert.False(
+            client.SendCommand(
+                new AddValueCommand(100)));
+
         Assert.False(
             client.SendCommand(
                 new Tick(1),
@@ -600,6 +616,22 @@ public sealed class ServerCompositionTests
 
         Assert.True(
             server.IsPeerReady(remotePeer.ConnectionId));
+
+        Assert.True(client.CanSendCommands);
+
+        Assert.True(
+            client.TryEstimateServerTick(
+                out var estimatedTick));
+
+        Assert.True(
+            estimatedTick.Value >= server.NextTick.Value);
+
+        Assert.True(
+            client.TryGetTargetTick(
+                out var targetTick));
+
+        Assert.True(
+            targetTick.Value > estimatedTick.Value);
 
         Assert.Equal(1, client.ReplicaCount);
 
@@ -648,7 +680,7 @@ public sealed class ServerCompositionTests
 
         game.FixedUpdate(
             new SimulationTime(
-                Fixed32.FromRatio(1, 20),
+                runtime.SimulationRate.SimulationDelta,
                 new Tick(1)));
 
         // Remote command is unauthorized.
@@ -668,7 +700,52 @@ public sealed class ServerCompositionTests
                 local.Id,
                 game.ReplicatedEntity));
 
-        // Tick 2: remote participant owns the entity.
+        // Automatically scheduled remote command.
+
+        Assert.True(
+            client.TryGetTargetTick(
+                out var automaticTargetTick));
+
+        Assert.True(
+            automaticTargetTick.Value >=
+                server.NextTick.Value);
+
+        Assert.True(
+            automaticTargetTick.Value -
+                server.NextTick.Value <= 8);
+
+        Assert.True(
+            client.SendCommand(
+                new AddValueCommand(5)));
+
+        game.Update(default);
+
+        // Receiving a command must not execute it immediately.
+
+        Assert.Equal(10, game.Value);
+        Assert.Equal(10, game.CompletedValue);
+
+        // Advance through the admissible command window.
+
+        var lastAutomaticTick =
+            server.NextTick + 8UL;
+
+        while (server.NextTick.Value <=
+               lastAutomaticTick.Value)
+        {
+            game.FixedUpdate(
+                new SimulationTime(
+                    runtime.SimulationRate.SimulationDelta,
+                    server.NextTick));
+        }
+
+        Assert.Equal(15, game.Value);
+        Assert.Equal(15, game.CompletedValue);
+
+        // Remote participant owns the entity.
+        // Explicitly scheduled commands remain supported.
+
+        var explicitTargetTick = server.NextTick;
 
         Assert.Equal(
             CommandSubmissionResult.Accepted,
@@ -677,67 +754,90 @@ public sealed class ServerCompositionTests
 
         Assert.True(
             client.SendCommands(
-                new Tick(2),
+                explicitTargetTick,
                 new ICommand[]
                 {
-            new AddValueCommand(20),
+                new AddValueCommand(20),
 
-            // Invalid game command value.
-            new AddValueCommand(1000)
+                // Invalid game command value.
+                new AddValueCommand(1000)
                 }));
 
         game.Update(default);
 
-        Assert.Equal(10, game.Value);
+        Assert.Equal(15, game.Value);
 
         game.FixedUpdate(
             new SimulationTime(
-                Fixed32.FromRatio(1, 20),
-                new Tick(2)));
+                runtime.SimulationRate.SimulationDelta,
+                explicitTargetTick));
 
         // Local command and invalid remote command are rejected.
 
-        Assert.Equal(30, game.Value);
-        Assert.Equal(30, game.CompletedValue);
+        Assert.Equal(35, game.Value);
+        Assert.Equal(35, game.CompletedValue);
 
         // Send late input.
 
         Assert.True(
             client.SendCommand(
-                new Tick(2),
+                explicitTargetTick,
                 new AddValueCommand(100)));
 
         game.Update(default);
 
-        // Tick 3 proceeds without valid input.
+        // Simulation proceeds without valid input.
 
         game.FixedUpdate(
             new SimulationTime(
-                Fixed32.FromRatio(1, 20),
-                new Tick(3)));
+                runtime.SimulationRate.SimulationDelta,
+                server.NextTick));
 
-        Assert.Equal(30, game.Value);
-        Assert.Equal(30, game.CompletedValue);
-        Assert.Equal(3, game.CompletedStepCount);
+        Assert.Equal(35, game.Value);
+        Assert.Equal(35, game.CompletedValue);
 
-        // Tick 4 proceeds without receiving any packets.
+        var completedStepCount =
+            game.CompletedStepCount;
+
+        // Simulation proceeds without receiving any packets.
 
         game.FixedUpdate(
             new SimulationTime(
-                Fixed32.FromRatio(1, 20),
-                new Tick(4)));
+                runtime.SimulationRate.SimulationDelta,
+                server.NextTick));
 
-        Assert.Equal(30, game.Value);
-        Assert.Equal(30, game.CompletedValue);
-        Assert.Equal(4, game.CompletedStepCount);
+        Assert.Equal(35, game.Value);
+        Assert.Equal(35, game.CompletedValue);
+
+        Assert.Equal(
+            completedStepCount + 1,
+            game.CompletedStepCount);
+
+        // ServerProbeGame publishes replication on even ticks.
+
+        var lastPublishedTick = new Tick(
+            (server.NextTick.Value - 1) & ~1UL);
+
+        // Disconnect clears replication and timing state.
 
         client.Disconnect();
 
         Assert.False(client.IsReady);
+        Assert.False(client.CanSendCommands);
+
+        Assert.False(
+            client.TryEstimateServerTick(out _));
+
+        Assert.False(
+            client.TryGetTargetTick(out _));
 
         Assert.False(
             client.SendCommand(
-                new Tick(5),
+                new AddValueCommand(100)));
+
+        Assert.False(
+            client.SendCommand(
+                server.NextTick,
                 new AddValueCommand(100)));
 
         for (var i = 0; i < 10; i++)
@@ -751,6 +851,14 @@ public sealed class ServerCompositionTests
             ClientCompositionState.Disconnected,
             client.State);
 
+        Assert.False(client.CanSendCommands);
+
+        Assert.False(
+            client.TryEstimateServerTick(out _));
+
+        Assert.False(
+            client.TryGetTargetTick(out _));
+
         Assert.Equal(0, client.ReplicaCount);
 
         Assert.False(clientWorld.Exists(replicaEntity));
@@ -763,6 +871,22 @@ public sealed class ServerCompositionTests
             new NetworkEndpoint(
                 endpoint.Host,
                 endpoint.Port));
+
+        Assert.Equal(
+            ClientCompositionState.Connecting,
+            client.State);
+
+        Assert.False(client.CanSendCommands);
+
+        Assert.False(
+            client.TryEstimateServerTick(out _));
+
+        Assert.False(
+            client.TryGetTargetTick(out _));
+
+        Assert.False(
+            client.SendCommand(
+                new AddValueCommand(100)));
 
         for (var i = 0; i < 10; i++)
         {
@@ -784,7 +908,7 @@ public sealed class ServerCompositionTests
             clientWorld.Exists(reconnectedEntity));
 
         Assert.Equal(
-            new Tick(4),
+            lastPublishedTick,
             client.LastServerTick);
 
         client.Dispose();

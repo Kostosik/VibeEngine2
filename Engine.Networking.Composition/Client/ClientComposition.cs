@@ -29,7 +29,11 @@ public sealed class ClientComposition : IDisposable
     private readonly ClientReplicationChannel _replicationChannel;
 
     private readonly NetworkCommandSender _commandSender;
+    private readonly IClock _tickClock;
 
+    private readonly ClientTickSyncChannel _tickSyncChannel;
+
+    private readonly ClientTickCoordinator _tickCoordinator;
     private ConnectionId _connectionId;
     private ulong _commandSequence;
     private bool _operationInProgress;
@@ -73,7 +77,7 @@ public sealed class ClientComposition : IDisposable
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.Protocol);
         ArgumentNullException.ThrowIfNull(options.ReplicationRegistry);
-
+        ArgumentNullException.ThrowIfNull(options.TickCoordinatorOptions);
         if (options.Protocol.Role != NetworkProtocolRole.Client)
         {
             throw new ArgumentException(
@@ -84,7 +88,7 @@ public sealed class ClientComposition : IDisposable
         NetworkSession? session = null;
         ClientReplicationService? replication = null;
         ClientReplicationChannel? replicationChannel = null;
-
+        ClientTickSyncChannel? tickSyncChannel = null;
         try
         {
             session = new NetworkSession(
@@ -118,12 +122,25 @@ public sealed class ClientComposition : IDisposable
                 session,
                 commandRegistry,
                 options.CommandLimits);
+            var tickClock = new StopwatchClock();
 
+            var tickCoordinator = new ClientTickCoordinator(
+                tickClock,
+                options.TickCoordinatorOptions);
+
+            tickSyncChannel = new ClientTickSyncChannel(
+                session,
+                tickClock);
             _session = session;
             _entityMap = entityMap;
             _replication = replication;
             _replicationChannel = replicationChannel;
-            _commandSender = commandSender;
+            _commandSender = commandSender; 
+            _tickClock = tickClock;
+
+            _tickCoordinator = tickCoordinator;
+
+            _tickSyncChannel = tickSyncChannel;
             _session.ApplicationConnectionReady +=
                 OnApplicationConnectionReady;
 
@@ -132,6 +149,7 @@ public sealed class ClientComposition : IDisposable
         }
         catch
         {
+            ReleaseAfterInitializationFailure(tickSyncChannel);
             ReleaseAfterInitializationFailure(replicationChannel);
             ReleaseAfterInitializationFailure(replication);
             ReleaseAfterInitializationFailure(session);
@@ -259,6 +277,55 @@ public sealed class ClientComposition : IDisposable
             throw new InvalidOperationException(
                 "Failed to bind the authoritative connection.");
         }
+
+        if (!_tickSyncChannel.TryBindAuthority(
+                connection.Id))
+        {
+            _replicationChannel.Disconnect();
+
+            throw new InvalidOperationException(
+                "Failed to bind the simulation timing authority.");
+        }
+    }
+
+    private void UpdateTickCoordination()
+    {
+        _tickSyncChannel.Update();
+
+        if (_disconnectRequested ||
+            LastConnectionFailure is not null ||
+            !_connectionId.IsValid ||
+            _tickSyncChannel.AuthorityConnection !=
+                _connectionId ||
+            _replicationChannel.AuthorityConnection !=
+                _connectionId)
+        {
+            ResetTickCoordination();
+
+            return;
+        }
+
+        if (_tickSyncChannel.LatestSample is { } sample)
+        {
+            _tickCoordinator.ObserveSample(sample);
+        }
+
+        if (_session.Protocol is { } protocol &&
+            protocol.TryGetPeer(
+                _connectionId,
+                out var peer) &&
+            peer?.RoundTripTime is { } roundTripTime)
+        {
+            _tickCoordinator.ObserveRoundTripTime(
+                roundTripTime);
+        }
+    }
+
+    private void ResetTickCoordination()
+    {
+        _tickSyncChannel.Reset();
+
+        _tickCoordinator.Reset();
     }
 
     public void Start(
@@ -279,6 +346,7 @@ public sealed class ClientComposition : IDisposable
             try
             {
                 _session.Start(endpoint);
+                _tickClock.Start();
             }
             finally
             {
@@ -306,7 +374,7 @@ public sealed class ClientComposition : IDisposable
                 throw new InvalidOperationException(
                     "Client composition already has a connection.");
             }
-
+            ResetTickCoordination();
             var connection = _session.Connect(endpoint);
 
             _connectionId = connection.Id;
@@ -336,6 +404,7 @@ public sealed class ClientComposition : IDisposable
             _session.Update();
 
             _replicationChannel.Update();
+            UpdateTickCoordination();
         }
         finally
         {
@@ -400,6 +469,64 @@ public sealed class ClientComposition : IDisposable
     public bool IsReady =>
         State == ClientCompositionState.Ready;
 
+    public bool TryEstimateServerTick(out Tick tick)
+    {
+        ObjectDisposedException.ThrowIf(
+            _disposed,
+            this);
+
+        tick = default;
+
+        return IsStarted &&
+            !_disconnectRequested &&
+            _tickCoordinator.TryEstimateServerTick(
+                out tick);
+    }
+
+    public bool TryGetTargetTick(out Tick targetTick)
+    {
+        ObjectDisposedException.ThrowIf(
+            _disposed,
+            this);
+
+        targetTick = default;
+
+        return IsReady &&
+            _tickCoordinator.TryGetTargetTick(
+                out targetTick);
+    }
+
+    public bool CanSendCommands =>
+        TryGetTargetTick(out _);
+
+    public bool SendCommand(ICommand command)
+    {
+        EnsureStarted();
+
+        ArgumentNullException.ThrowIfNull(command);
+
+        return TryGetTargetTick(out var targetTick) &&
+            SendCommand(targetTick, command);
+    }
+
+    public bool SendCommands(
+        IReadOnlyList<ICommand> commands)
+    {
+        EnsureStarted();
+
+        ArgumentNullException.ThrowIfNull(commands);
+
+        if (commands.Count == 0)
+        {
+            throw new ArgumentException(
+                "At least one command is required.",
+                nameof(commands));
+        }
+
+        return TryGetTargetTick(out var targetTick) &&
+            SendCommands(targetTick, commands);
+    }
+
     private static void ReleaseAfterInitializationFailure(
         IDisposable? resource)
     {
@@ -457,7 +584,7 @@ public sealed class ClientComposition : IDisposable
             }
 
             _disconnectRequested = true;
-
+            ResetTickCoordination();
             if (_replicationChannel.AuthorityConnection.IsValid)
             {
                 _replicationChannel.Disconnect();
@@ -493,7 +620,7 @@ public sealed class ClientComposition : IDisposable
         {
             return;
         }
-
+        ResetTickCoordination();
         _connectionId = default;
 
         _commandSequence = 0;
@@ -535,7 +662,11 @@ public sealed class ClientComposition : IDisposable
                 (errors ??= new()).Add(exception);
             }
         }
+        Release(_tickSyncChannel);
 
+        _tickCoordinator.Reset();
+
+        _tickClock.Stop();
         Release(_replicationChannel);
 
         Release(_replication);

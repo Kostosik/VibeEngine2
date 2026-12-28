@@ -32,6 +32,12 @@ public sealed class ClientCompositionOptions
         init;
     } = new();
 
+    public ClientTickCoordinatorOptions TickCoordinatorOptions
+    {
+        get;
+        init;
+    } = new();
+
     public ClientReplicationOptions ReplicationOptions
     {
         get;

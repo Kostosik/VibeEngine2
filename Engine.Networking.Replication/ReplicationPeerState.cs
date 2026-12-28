@@ -64,7 +64,11 @@ internal sealed class ReplicationPeerState
         get;
         private set;
     }
-
+    public ReplicationPeerFaultReason FaultReason
+    {
+        get;
+        private set;
+    }
     public int KnownEntityCount =>
         _knownEntities.Count;
 
@@ -208,11 +212,25 @@ internal sealed class ReplicationPeerState
         return true;
     }
 
-    public void MarkFaulted()
+    public void MarkFaulted(
+        ReplicationPeerFaultReason reason)
     {
+        if (reason == ReplicationPeerFaultReason.None)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(reason));
+        }
+
+        if (State == ServerReplicationPeerState.Faulted)
+        {
+            return;
+        }
+
         Publication.Clear();
 
         Snapshot.Clear();
+
+        FaultReason = reason;
 
         State = ServerReplicationPeerState.Faulted;
     }

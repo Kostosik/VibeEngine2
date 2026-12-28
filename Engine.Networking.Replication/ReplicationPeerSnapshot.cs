@@ -5,7 +5,7 @@ internal sealed class ReplicationPeerSnapshot
     private ReplicationSnapshot? _snapshot;
 
     private int _cursor;
-
+    public ReplicationSnapshot? Snapshot => _snapshot;
     public bool IsActive =>
         _snapshot is not null;
 

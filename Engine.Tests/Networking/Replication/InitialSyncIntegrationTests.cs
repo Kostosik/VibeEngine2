@@ -827,6 +827,259 @@ public sealed class InitialSyncIntegrationTests
     }
 
     [Fact]
+    public void Snapshot_Backpressure_DoesNotBlockNewPeer()
+    {
+        using var fixture = new Fixture();
+
+        var entity = fixture.CreateEntity(100, 42);
+
+        var server = fixture.Server;
+        var slowPeer = new ConnectionId(2);
+
+        server.CaptureCompletedState(new Tick(10));
+
+        Assert.True(server.TryAddPeer(slowPeer, 1));
+
+        // Slow peer cannot accept its initial snapshot.
+        Assert.Equal(
+            0,
+            server.Update((_, _) => false));
+
+        Assert.True(server.HasActiveInitialSnapshot);
+
+        // Authoritative state changes.
+        fixture.ServerWorld.Get<TestComponent>(entity) =
+            new TestComponent(99);
+
+        server.CaptureCompletedState(new Tick(11));
+
+        // A new peer must receive the latest frame.
+        fixture.Connect();
+
+        Assert.Equal(
+            3,
+            server.Update((connectionId, payload) =>
+                connectionId != slowPeer &&
+                fixture.Deliver(connectionId, payload)));
+
+        Assert.Equal(3, fixture.Client.Update());
+
+        Assert.True(fixture.Client.IsReady);
+
+        Assert.Equal(99, fixture.GetClientValue(100));
+
+        Assert.Equal(
+            new Tick(11),
+            fixture.Client.LastServerTick);
+
+        Assert.True(fixture.Confirm());
+
+        fixture.AssertPeerState(
+            ServerReplicationPeerState.Ready);
+
+        Assert.True(
+            server.TryGetPeerState(slowPeer, out var state));
+
+        Assert.Equal(
+            ServerReplicationPeerState.AwaitingSnapshot,
+            state);
+
+        // Removing the blocked peer releases its snapshot.
+        Assert.True(server.RemovePeer(slowPeer));
+
+        Assert.False(server.HasActiveInitialSnapshot);
+
+        Assert.False(server.HasActivePublication);
+
+        Assert.False(server.HasPendingFrame);
+    }
+
+    [Fact]
+    public void RetainedFrameBudget_CountsSharedFrameOnceAndEvictsOldest()
+    {
+        const int frameBudget = 16 * 1024;
+
+        using var fixture = new Fixture(
+            new ServerReplicationOptions
+            {
+                MaxCapturedBytes = frameBudget,
+                MaxRetainedFrameBytes = frameBudget
+            });
+
+        // Determine the encoded size of one entity.
+        fixture.CreateEntity(100, 42);
+
+        var server = fixture.Server;
+        var serializer = new ReplicationEnvelopeSerializer();
+
+        server.CaptureCompletedState(new Tick(1));
+
+        fixture.Connect();
+
+        var entityBytes = 0;
+
+        server.Update((_, payload) =>
+        {
+            var envelope =
+                serializer.Deserialize(payload.Span);
+
+            if (envelope.Operation ==
+                ReplicationStreamOperation.Spawn)
+            {
+                entityBytes = payload.Length;
+            }
+
+            return true;
+        });
+
+        Assert.True(entityBytes > 0);
+
+        Assert.True(server.RemovePeer(fixture.Connection));
+
+        // Fill more than half of the retained frame budget.
+        var entityCount = frameBudget / entityBytes / 2 + 1;
+
+        for (var i = 1; i < entityCount; i++)
+        {
+            fixture.CreateEntity((ulong)(100 + i), 42);
+        }
+
+        server.CaptureCompletedState(new Tick(10));
+
+        var retainedBytes = server.RetainedFrameBytes;
+
+        Assert.True(retainedBytes > frameBudget / 2);
+
+        Assert.True(retainedBytes <= frameBudget);
+
+        var firstPeer = new ConnectionId(2);
+        var secondPeer = new ConnectionId(3);
+        var newPeer = new ConnectionId(4);
+
+        Assert.True(server.TryAddPeer(firstPeer, 1));
+        Assert.True(server.TryAddPeer(secondPeer, 1));
+
+        Assert.Equal(
+            0,
+            server.Update((_, _) => false));
+
+        // Shared frame must be counted only once.
+        Assert.Equal(
+            retainedBytes,
+            server.RetainedFrameBytes);
+
+        Assert.True(
+            server.TryGetPeerState(firstPeer, out var firstState));
+
+        Assert.Equal(
+            ServerReplicationPeerState.AwaitingSnapshot,
+            firstState);
+
+        Assert.True(
+            server.TryGetPeerState(secondPeer, out var secondState));
+
+        Assert.Equal(
+            ServerReplicationPeerState.AwaitingSnapshot,
+            secondState);
+
+        // Backpressure is not a replication fault.
+        Assert.False(
+            server.TryGetPeerFaultReason(firstPeer, out _));
+
+        Assert.False(
+            server.TryGetPeerFaultReason(secondPeer, out _));
+
+        Assert.True(server.HasActiveInitialSnapshot);
+
+        // A second distinct frame exceeds the total budget.
+        server.CaptureCompletedState(new Tick(11));
+
+        Assert.True(
+            server.TryGetPeerState(firstPeer, out firstState));
+
+        Assert.Equal(
+            ServerReplicationPeerState.Faulted,
+            firstState);
+
+        Assert.True(
+            server.TryGetPeerState(secondPeer, out secondState));
+
+        Assert.Equal(
+            ServerReplicationPeerState.Faulted,
+            secondState);
+
+        // Both peers must report the actual fault reason.
+        Assert.True(
+            server.TryGetPeerFaultReason(
+                firstPeer,
+                out var firstReason));
+
+        Assert.Equal(
+            ReplicationPeerFaultReason.RetainedFrameBudgetExceeded,
+            firstReason);
+
+        Assert.True(
+            server.TryGetPeerFaultReason(
+                secondPeer,
+                out var secondReason));
+
+        Assert.Equal(
+            ReplicationPeerFaultReason.RetainedFrameBudgetExceeded,
+            secondReason);
+
+        Assert.False(server.HasActiveInitialSnapshot);
+
+        Assert.Equal(new Tick(11), server.LastCapturedTick);
+
+        // Only the latest frame remains retained.
+        Assert.Equal(
+            retainedBytes,
+            server.RetainedFrameBytes);
+
+        // New peers can still start synchronization.
+        Assert.True(server.TryAddPeer(newPeer, 1));
+
+        Assert.True(
+            server.Update((connectionId, payload) =>
+            {
+                Assert.Equal(newPeer, connectionId);
+
+                var envelope =
+                    serializer.Deserialize(payload.Span);
+
+                Assert.Equal(
+                    new Tick(11),
+                    envelope.ServerTick);
+
+                return true;
+            }) > 0);
+
+        Assert.True(
+            server.TryGetPeerState(newPeer, out var newState));
+
+        Assert.True(
+            newState is
+                ServerReplicationPeerState.SendingSnapshot or
+                ServerReplicationPeerState.AwaitingConfirmation);
+
+        Assert.False(
+            server.TryGetPeerFaultReason(newPeer, out _));
+
+        // New synchronization shares the latest frame.
+        Assert.Equal(
+            retainedBytes,
+            server.RetainedFrameBytes);
+
+        // Disposed service must reject diagnostic queries.
+        server.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() =>
+        {
+            _ = server.RetainedFrameBytes;
+        });
+    }
+
+    [Fact]
     public void RejectedSend_PreservesPeerAndResumesSnapshot()
     {
         using var fixture = new Fixture();

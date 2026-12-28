@@ -11,8 +11,6 @@ namespace Engine.Networking.Replication;
 /// </summary>
 public sealed class ServerReplicationService : IDisposable
 {
-    private ReplicationSnapshot? _initialSnapshot;
-
     private bool _prioritizeInitialSync = true;
 
     private int _nextSnapshotPeerIndex;
@@ -119,6 +117,22 @@ public sealed class ServerReplicationService : IDisposable
 
     public int PeerCount => _peers.Count;
 
+    /// <summary>
+    /// Combined encoded size of distinct retained frames.
+    /// Does not represent actual managed memory usage.
+    /// </summary>
+    public long RetainedFrameBytes
+    {
+        get
+        {
+            EnsureAvailable();
+
+            return IsWorldStateCurrent
+                ? CalculateRetainedFrameBytes()
+                : 0;
+        }
+    }
+
     public bool HasActivePublication
     {
         get
@@ -141,9 +155,26 @@ public sealed class ServerReplicationService : IDisposable
         }
     }
 
-    public bool HasActiveInitialSnapshot =>
-        IsWorldStateCurrent &&
-        _initialSnapshot is not null;
+    public bool HasActiveInitialSnapshot
+    {
+        get
+        {
+            if (!IsWorldStateCurrent)
+            {
+                return false;
+            }
+
+            foreach (var peer in _peers.Values)
+            {
+                if (peer.Snapshot.IsActive)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
 
     /// <summary>
     /// Indicates whether the latest captured frame
@@ -241,7 +272,6 @@ public sealed class ServerReplicationService : IDisposable
         peer.Publication.Clear();
         peer.Snapshot.Clear();
 
-        ReleaseInitialSnapshotIfFinished();
         CompletePublicationIfFinished();
 
         return true;
@@ -266,6 +296,28 @@ public sealed class ServerReplicationService : IDisposable
 
         return true;
     }
+
+    public bool TryGetPeerFaultReason(
+    ConnectionId connectionId,
+    out ReplicationPeerFaultReason reason)
+    {
+        EnsureAvailable();
+
+        if (_peers.TryGetValue(
+                connectionId,
+                out var peer) &&
+            peer.State == ServerReplicationPeerState.Faulted)
+        {
+            reason = peer.FaultReason;
+
+            return true;
+        }
+
+        reason = ReplicationPeerFaultReason.None;
+
+        return false;
+    }
+
     public bool IsPeerBindingCurrent(
     ConnectionId connectionId,
     ulong bindingVersion)
@@ -344,7 +396,8 @@ public sealed class ServerReplicationService : IDisposable
 
         if (elapsed >= _options.InitialSyncTimeout)
         {
-            peer.MarkFaulted();
+            peer.MarkFaulted(
+    ReplicationPeerFaultReason.InitialSyncTimeout);
 
             return false;
         }
@@ -358,14 +411,16 @@ public sealed class ServerReplicationService : IDisposable
         }
         catch (InvalidDataException)
         {
-            peer.MarkFaulted();
+            peer.MarkFaulted(
+    ReplicationPeerFaultReason.InvalidSnapshotConfirmation);
 
             return false;
         }
 
         if (!peer.TryConfirmSnapshot(envelope))
         {
-            peer.MarkFaulted();
+            peer.MarkFaulted(
+                ReplicationPeerFaultReason.InvalidSnapshotConfirmation);
 
             return false;
         }
@@ -404,6 +459,7 @@ public sealed class ServerReplicationService : IDisposable
             _lastCapturedTick = serverTick;
 
             _hasCapturedFrame = true;
+            EnforceRetainedFrameBudget();
         }
         finally
         {
@@ -586,8 +642,12 @@ public sealed class ServerReplicationService : IDisposable
                 _options.MaxBytesPerPeerPerUpdate);
 
         var sentPackets = 0;
+        var snapshot = peer.Snapshot.Snapshot
+            ?? throw new InvalidOperationException(
+                "Active peer has no initial snapshot.");
+
         var cache = _peers.Count > 1
-            ? _initialSnapshot!.GetEncodedStateCache()
+            ? snapshot.GetEncodedStateCache()
             : null;
         while (peerBudget.RemainingPackets > 0 &&
                globalBudget.RemainingPackets > 0 &&
@@ -621,24 +681,6 @@ public sealed class ServerReplicationService : IDisposable
         return sentPackets;
     }
 
-    private void ReleaseInitialSnapshotIfFinished()
-    {
-        if (_initialSnapshot is null)
-        {
-            return;
-        }
-
-        foreach (var peer in _peers.Values)
-        {
-            if (peer.Snapshot.IsActive)
-            {
-                return;
-            }
-        }
-
-        _initialSnapshot = null;
-    }
-
     private void ExpireInitialSyncs()
     {
         foreach (var peer in _peers.Values)
@@ -656,11 +698,9 @@ public sealed class ServerReplicationService : IDisposable
 
             if (elapsed >= _options.InitialSyncTimeout)
             {
-                peer.MarkFaulted();
+                peer.MarkFaulted(ReplicationPeerFaultReason.InitialSyncTimeout);
             }
         }
-
-        ReleaseInitialSnapshotIfFinished();
     }
 
     private int SendInitialSnapshots(
@@ -717,8 +757,6 @@ public sealed class ServerReplicationService : IDisposable
         }
 
         _sendPeers.Clear();
-
-        ReleaseInitialSnapshotIfFinished();
 
         return sentPackets;
     }
@@ -794,7 +832,7 @@ public sealed class ServerReplicationService : IDisposable
 
             if (elapsed >= _options.PublicationTimeout)
             {
-                peer.MarkFaulted();
+                peer.MarkFaulted(ReplicationPeerFaultReason.PublicationTimeout);
             }
         }
     }
@@ -888,7 +926,7 @@ public sealed class ServerReplicationService : IDisposable
         }
         catch
         {
-            peer.MarkFaulted();
+            peer.MarkFaulted(ReplicationPeerFaultReason.SendFailure);
 
             throw;
         }
@@ -912,11 +950,11 @@ public sealed class ServerReplicationService : IDisposable
 
             Include(_latestFrame);
 
-            Include(_initialSnapshot?.Frame);
-
             foreach (var peer in _peers.Values)
             {
                 Include(peer.Publication.Frame);
+
+                Include(peer.Snapshot.Snapshot?.Frame);
             }
 
             return total;
@@ -926,6 +964,72 @@ public sealed class ServerReplicationService : IDisposable
             _retainedFrames.Clear();
         }
     }
+
+    private CapturedReplicationFrame? FindOldestRetainedFrame()
+    {
+        CapturedReplicationFrame? oldest = null;
+
+        void Consider(CapturedReplicationFrame? frame)
+        {
+            if (frame is null ||
+                ReferenceEquals(frame, _latestFrame))
+            {
+                return;
+            }
+
+            if (oldest is null ||
+                frame.ServerTick.Value < oldest.ServerTick.Value)
+            {
+                oldest = frame;
+            }
+        }
+
+        foreach (var peer in _peers.Values)
+        {
+            Consider(peer.Publication.Frame);
+
+            Consider(peer.Snapshot.Snapshot?.Frame);
+        }
+
+        return oldest;
+    }
+
+    private void ReleaseRetainedFrame(
+        CapturedReplicationFrame frame)
+    {
+        foreach (var peer in _peers.Values)
+        {
+            if (ReferenceEquals(
+                    peer.Publication.Frame,
+                    frame) ||
+                ReferenceEquals(
+                    peer.Snapshot.Snapshot?.Frame,
+                    frame))
+            {
+                peer.MarkFaulted(
+                    ReplicationPeerFaultReason
+                        .RetainedFrameBudgetExceeded);
+            }
+        }
+    }
+
+    private void EnforceRetainedFrameBudget()
+    {
+        while (CalculateRetainedFrameBytes() >
+               _options.MaxRetainedFrameBytes)
+        {
+            var oldest = FindOldestRetainedFrame();
+
+            if (oldest is null)
+            {
+                throw new InvalidOperationException(
+                    "Retained frame budget cannot be satisfied.");
+            }
+
+            ReleaseRetainedFrame(oldest);
+        }
+    }
+
     private void CompletePublicationIfFinished()
     {
         foreach (var peer in _peers.Values)
@@ -939,8 +1043,7 @@ public sealed class ServerReplicationService : IDisposable
 
     private void TryBeginInitialSync()
     {
-        if (_initialSnapshot is not null ||
-            _latestFrame is null)
+        if (_latestFrame is not { } frame)
         {
             return;
         }
@@ -954,6 +1057,20 @@ public sealed class ServerReplicationService : IDisposable
             return;
         }
 
+        ReplicationSnapshot? snapshot = null;
+
+        // Reuse a snapshot of the same captured frame.
+        foreach (var peer in _peers.Values)
+        {
+            if (peer.Snapshot.Snapshot is { } existing &&
+                ReferenceEquals(existing.Frame, frame))
+            {
+                snapshot = existing;
+
+                break;
+            }
+        }
+
         foreach (var peer in _peers.Values)
         {
             if (peer.State !=
@@ -963,10 +1080,9 @@ public sealed class ServerReplicationService : IDisposable
                 continue;
             }
 
-            _initialSnapshot ??=
-                new ReplicationSnapshot(_latestFrame);
+            snapshot ??= new ReplicationSnapshot(frame);
 
-            peer.Snapshot.Begin(_initialSnapshot);
+            peer.Snapshot.Begin(snapshot);
 
             availableSlots--;
 
@@ -1017,13 +1133,11 @@ public sealed class ServerReplicationService : IDisposable
 
         foreach (var peer in _peers.Values)
         {
-            peer.MarkFaulted();
+            peer.MarkFaulted(ReplicationPeerFaultReason.WorldRestored);
         }
 
 
         _latestFrame = null;
-
-        _initialSnapshot = null;
 
         _lastCapturedTick = default;
 
@@ -1063,7 +1177,6 @@ public sealed class ServerReplicationService : IDisposable
 
         _peers.Clear();
         _latestFrame = null;
-        _initialSnapshot = null;
         _disposed = true;
     }
 }

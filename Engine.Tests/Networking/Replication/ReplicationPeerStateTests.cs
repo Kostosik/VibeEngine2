@@ -125,7 +125,12 @@ public sealed class ReplicationPeerStateTests
     {
         var peer = CreateReadyPeer();
 
-        peer.MarkFaulted();
+        peer.MarkFaulted(
+    ReplicationPeerFaultReason.PublicationTimeout);
+
+        Assert.Equal(
+            ReplicationPeerFaultReason.PublicationTimeout,
+            peer.FaultReason);
 
         Assert.Equal(
             ServerReplicationPeerState.Faulted,

@@ -9,7 +9,7 @@ using Engine.Hosting.Server;
 using Engine.Networking.Composition.Server;
 using Engine.Networking.Connections;
 using Engine.Networking.GameSessions.Commands;
-using Engine.Networking.GameSessions.Integration;
+using Engine.Networking.Composition.Client;
 using Engine.Networking.GameSessions.Participants;
 using Engine.Networking.GameSessions.Sessions;
 using Engine.Networking.Protocol;
@@ -516,17 +516,6 @@ public sealed class ServerCompositionTests
             });
 
 
-        using var client = new NetworkSession(
-            new LoopbackTransport(),
-            new NetworkProtocolOptions(
-                NetworkProtocolRole.Client,
-                Identity));
-
-        var clientCommands =
-            new NetworkCommandSender(
-                client,
-                registry);
-
         var replicationRegistry =
             new ReplicatedComponentRegistry();
 
@@ -536,29 +525,18 @@ public sealed class ServerCompositionTests
 
         using var clientWorld = new World();
 
-        var clientMap = new NetworkEntityMap(clientWorld);
+        using var client = new ClientComposition(
+            new LoopbackTransport(),
+            clientWorld,
+            registry,
+            new ClientCompositionOptions
+            {
+                Protocol = new NetworkProtocolOptions(
+                    NetworkProtocolRole.Client,
+                    Identity),
 
-        var clientStateService =
-            new ReplicationStateService(replicationRegistry);
-
-        using var clientReplication =
-            new ClientReplicationService(
-                clientWorld,
-                clientMap,
-                new ReplicationEntityService(
-                    clientStateService),
-                SerializationContext.Default);
-
-        using var clientChannel =
-            new ClientReplicationChannel(
-                client,
-                clientReplication);
-
-        client.ApplicationConnectionReady += connection =>
-        {
-            Assert.True(
-                clientChannel.TryBindAuthority(connection.Id));
-        };
+                ReplicationRegistry = replicationRegistry
+            });
 
         var game = new ServerProbeGame(
             runtime,
@@ -570,46 +548,67 @@ public sealed class ServerCompositionTests
 
         game.Initialize();
 
+        Assert.Equal(
+            ClientCompositionState.Stopped,
+            client.State);
+
         client.Start(
             new NetworkListenEndpoint(
                 "server-simulation-client",
                 28304));
 
-        var connection = client.Connect(
+        Assert.Equal(
+            ClientCompositionState.Disconnected,
+            client.State);
+
+        client.Connect(
             new NetworkEndpoint(
                 endpoint.Host,
                 endpoint.Port));
 
+        Assert.Equal(
+            ClientCompositionState.Connecting,
+            client.State);
+
+        Assert.False(
+            client.SendCommand(
+                new Tick(1),
+                new AddValueCommand(100)));
+
         for (var i = 0; i < 10; i++)
         {
             client.Update();
-            clientChannel.Update();
 
             game.Update(default);
         }
 
-        Assert.True(
-            Assert.Single(server.Protocol.Peers)
-                .ClientId.IsValid);
-
         var remotePeer =
             Assert.Single(server.Protocol.Peers);
 
-        var hasPeerState = server.TryGetReplicationPeerState(
-    remotePeer.ConnectionId,
-    out var peerState);
+        Assert.True(remotePeer.ClientId.IsValid);
 
         Assert.True(
-            clientReplication.IsReady,
-            $"Client state: {clientReplication.State}; " +
-            $"Server state: {peerState}; " +
-            $"Has peer state: {hasPeerState}; " +
-            $"Replication peers: {server.ReplicationPeerCount}; " +
-            $"Pending packets: {clientReplication.PendingPackets}; " +
-            $"Authority bound: {clientChannel.AuthorityConnection.IsValid}");
+            client.IsReady,
+            $"Client state: {client.State}; " +
+            $"Fault: {client.LastFault}; " +
+            $"Connection failure: {client.LastConnectionFailure}; " +
+            $"Pending packets: {client.PendingReplicationPackets}");
+
+        Assert.Equal(
+            ClientCompositionState.Ready,
+            client.State);
 
         Assert.True(
             server.IsPeerReady(remotePeer.ConnectionId));
+
+        Assert.Equal(1, client.ReplicaCount);
+
+        Assert.True(
+            client.TryGetEntity(
+                new NetworkEntityId(100),
+                out var replicaEntity));
+
+        Assert.True(clientWorld.Exists(replicaEntity));
 
         var membership =
             Assert.IsType<GameSession>(server.Membership);
@@ -638,15 +637,9 @@ public sealed class ServerCompositionTests
                 new AddValueCommand(10)));
 
         Assert.True(
-            clientCommands.Send(
-                connection.Id,
-                new NetworkCommandEnvelope(
-                    1,
-                    new Tick(1),
-                    new ICommand[]
-                    {
-                new AddValueCommand(100)
-                    })));
+            client.SendCommand(
+                new Tick(1),
+                new AddValueCommand(100)));
 
         game.Update(default);
 
@@ -683,18 +676,15 @@ public sealed class ServerCompositionTests
                 new AddValueCommand(100)));
 
         Assert.True(
-            clientCommands.Send(
-                connection.Id,
-                new NetworkCommandEnvelope(
-                    2,
-                    new Tick(2),
-                    new ICommand[]
-                    {
-                new AddValueCommand(20),
+            client.SendCommands(
+                new Tick(2),
+                new ICommand[]
+                {
+            new AddValueCommand(20),
 
-                // Invalid game command value.
-                new AddValueCommand(1000)
-                    })));
+            // Invalid game command value.
+            new AddValueCommand(1000)
+                }));
 
         game.Update(default);
 
@@ -710,29 +700,12 @@ public sealed class ServerCompositionTests
         Assert.Equal(30, game.Value);
         Assert.Equal(30, game.CompletedValue);
 
-        // Send duplicate and late input.
+        // Send late input.
 
         Assert.True(
-            clientCommands.Send(
-                connection.Id,
-                new NetworkCommandEnvelope(
-                    2,
-                    new Tick(3),
-                    new ICommand[]
-                    {
-                new AddValueCommand(100)
-                    })));
-
-        Assert.True(
-            clientCommands.Send(
-                connection.Id,
-                new NetworkCommandEnvelope(
-                    3,
-                    new Tick(2),
-                    new ICommand[]
-                    {
-                new AddValueCommand(100)
-                    })));
+            client.SendCommand(
+                new Tick(2),
+                new AddValueCommand(100)));
 
         game.Update(default);
 
@@ -757,6 +730,77 @@ public sealed class ServerCompositionTests
         Assert.Equal(30, game.Value);
         Assert.Equal(30, game.CompletedValue);
         Assert.Equal(4, game.CompletedStepCount);
+
+        client.Disconnect();
+
+        Assert.False(client.IsReady);
+
+        Assert.False(
+            client.SendCommand(
+                new Tick(5),
+                new AddValueCommand(100)));
+
+        for (var i = 0; i < 10; i++)
+        {
+            client.Update();
+
+            game.Update(default);
+        }
+
+        Assert.Equal(
+            ClientCompositionState.Disconnected,
+            client.State);
+
+        Assert.Equal(0, client.ReplicaCount);
+
+        Assert.False(clientWorld.Exists(replicaEntity));
+
+        Assert.Empty(server.Protocol.Peers);
+
+        // Connect again using the same composition.
+
+        client.Connect(
+            new NetworkEndpoint(
+                endpoint.Host,
+                endpoint.Port));
+
+        for (var i = 0; i < 10; i++)
+        {
+            client.Update();
+
+            game.Update(default);
+        }
+
+        Assert.True(client.IsReady);
+
+        Assert.Equal(1, client.ReplicaCount);
+
+        Assert.True(
+            client.TryGetEntity(
+                new NetworkEntityId(100),
+                out var reconnectedEntity));
+
+        Assert.True(
+            clientWorld.Exists(reconnectedEntity));
+
+        Assert.Equal(
+            new Tick(4),
+            client.LastServerTick);
+
+        client.Dispose();
+
+        Assert.Equal(
+            ClientCompositionState.Disposed,
+            client.State);
+
+        Assert.Equal(0, client.ReplicaCount);
+
+        Assert.False(
+            clientWorld.Exists(reconnectedEntity));
+
+        // Dispose must be idempotent.
+
+        client.Dispose();
 
         game.Shutdown();
     }

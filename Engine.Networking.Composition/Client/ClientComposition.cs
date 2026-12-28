@@ -45,6 +45,30 @@ public sealed class ClientComposition : IDisposable
     public ConnectionId ConnectionId =>
     _connectionId;
 
+    public NetworkClientId LocalClientId
+    {
+        get
+        {
+            if (!IsStarted ||
+                _disconnectRequested ||
+                !_connectionId.IsValid)
+            {
+                return NetworkClientId.Invalid;
+            }
+
+            if (_session.Protocol is { } protocol &&
+                protocol.TryGetPeer(
+                    _connectionId,
+                    out var peer) &&
+                peer is { State: NetworkPeerState.Admitted })
+            {
+                return peer.ClientId;
+            }
+
+            return NetworkClientId.Invalid;
+        }
+    }
+
     public Exception? LastFault =>
         _replication.Fault ??
         _replicationChannel.LastFault;

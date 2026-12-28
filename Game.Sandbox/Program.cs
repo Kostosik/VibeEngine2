@@ -1,9 +1,82 @@
 ﻿using Engine.Hosting.Desktop;
+using Engine.Hosting.Desktop.SilkNet;
+using Engine.Hosting.Server;
 using Engine.Serialization.Content;
 using Engine.Serialization.UI;
 using Engine.UI.Assets;
 using Game.Sandbox;
-using Engine.Hosting.Desktop.SilkNet;
+using Engine.Networking.Connections;
+using Game.Sandbox.Multiplayer.Server;
+using Game.Sandbox.Multiplayer.Client;
+
+if (args.Any(
+        arg => string.Equals(
+            arg,
+            "--dedicated-server",
+            StringComparison.OrdinalIgnoreCase)))
+{
+    using var cancellation =
+        new CancellationTokenSource();
+
+    ConsoleCancelEventHandler cancelHandler =
+        (_, eventArgs) =>
+        {
+            eventArgs.Cancel = true;
+            cancellation.Cancel();
+        };
+
+    Console.CancelKeyPress += cancelHandler;
+
+    try
+    {
+        await DedicatedServerHost.RunAsync(
+            runtime => new MultiplayerDedicatedGame(
+                runtime,
+                new NetworkListenEndpoint(
+                    "0.0.0.0",
+                    27015)),
+
+            cancellationToken: cancellation.Token);
+    }
+    finally
+    {
+        Console.CancelKeyPress -= cancelHandler;
+    }
+
+    return;
+}
+
+if (args.Any(
+        arg => string.Equals(
+            arg,
+            "--multiplayer-client",
+            StringComparison.OrdinalIgnoreCase)))
+{
+    var multiplayerActions =
+        new MultiplayerInputActions();
+
+    SilkNetDesktopHost.Run(
+        runtime => new MultiplayerClientGame(
+            runtime,
+            new NetworkEndpoint(
+                "127.0.0.1",
+                27015),
+            multiplayerActions),
+
+        new DesktopGameHostOptions
+        {
+            Title = "VibeEngine2 - Multiplayer Client",
+            Width = 1280,
+            Height = 720,
+            VSync = true,
+
+            InputActions =
+                multiplayerActions.ActionMap
+        });
+
+    return;
+}
+
 
 if (args.Any(
         arg => string.Equals(

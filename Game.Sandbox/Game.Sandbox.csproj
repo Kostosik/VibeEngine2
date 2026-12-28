@@ -33,6 +33,11 @@
     <ProjectReference Include="..\Engine.Tooling\Engine.Tooling.csproj" />
     <ProjectReference Include="..\Engine.UI\Engine.UI.csproj" />
     <ProjectReference Include="..\Engine.World\Engine.Worlds.csproj" />
+	<ProjectReference Include="..\Engine.Hosting.Server\Engine.Hosting.Server.csproj" />
+	<ProjectReference Include="..\Engine.Networking\Engine.Networking.csproj" />
+	<ProjectReference Include="..\Engine.Networking.Composition\Engine.Networking.Composition.csproj" />
+	<ProjectReference Include="..\Engine.Networking.GameSessions\Engine.Networking.GameSessions.csproj" />
+	<ProjectReference Include="..\Engine.Networking.Replication\Engine.Networking.Replication.csproj" />
   </ItemGroup>
 
   <ItemGroup>

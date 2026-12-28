@@ -14,8 +14,12 @@ namespace Game.Sandbox.Multiplayer.Client;
 
 public sealed class MultiplayerClientGame : EngineGame
 {
-    private readonly NetworkEndpoint _endpoint;
+    private readonly System.Diagnostics.Stopwatch _updateClock =
+    System.Diagnostics.Stopwatch.StartNew();
 
+    private ClientCompositionState _lastState;
+    private readonly NetworkEndpoint _endpoint;
+    private readonly NetworkListenEndpoint _localEndpoint;
     private readonly MultiplayerInputActions _actions;
 
     private ClientComposition? _client;
@@ -27,10 +31,12 @@ public sealed class MultiplayerClientGame : EngineGame
     public MultiplayerClientGame(
         EngineRuntime runtime,
         NetworkEndpoint endpoint,
+        NetworkListenEndpoint localEndpoint,
         MultiplayerInputActions actions)
         : base(runtime)
     {
         _endpoint = endpoint;
+        _localEndpoint = localEndpoint;
         _actions = actions;
     }
 
@@ -54,14 +60,38 @@ public sealed class MultiplayerClientGame : EngineGame
 
     protected override void OnInitialize()
     {
-        _client!.Start();
+        _client!.Start(_localEndpoint);
 
         _client.Connect(_endpoint);
     }
 
     protected override void OnUpdate(TimeSnapshot time)
     {
+        var elapsed = _updateClock.Elapsed;
+
+        _updateClock.Restart();
+
+        if (elapsed.TotalMilliseconds > 250)
+        {
+            Console.WriteLine(
+                $"Client update gap: {elapsed.TotalMilliseconds:F0} ms");
+        }
+
         _client!.Update();
+
+        if (_lastState != _client.State)
+        {
+            Console.WriteLine(
+                $"Client state: {_lastState} -> {_client.State}");
+
+            Console.WriteLine(
+                $"Connection failure: {_client.LastConnectionFailure}");
+
+            Console.WriteLine(
+                $"Replication fault: {_client.LastFault}");
+
+            _lastState = _client.State;
+        }
 
         ResolveLocalPlayer();
 

@@ -42,8 +42,8 @@ public sealed class MultiplayerInputActions
             (input.IsDown(MoveLeft) ? 1 : 0);
 
         var y =
-            (input.IsDown(MoveDown) ? 1 : 0) -
-            (input.IsDown(MoveUp) ? 1 : 0);
+            (input.IsDown(MoveUp) ? 1 : 0) -
+            (input.IsDown(MoveDown) ? 1 : 0);
 
         return (x, y);
     }

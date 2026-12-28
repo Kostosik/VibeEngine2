@@ -93,7 +93,7 @@ public sealed class MultiplayerServer :
 
                 SimulationRate = runtime.SimulationRate
             });
-
+        _server.Protocol.PeerClosed += OnPeerClosed;
         try
         {
             _subscription =
@@ -106,7 +106,16 @@ public sealed class MultiplayerServer :
             throw;
         }
     }
-
+    private void OnPeerClosed(
+    NetworkPeer peer,
+    NetworkPeerCloseReason reason)
+    {
+        Console.WriteLine(
+            $"[{DateTime.Now:HH:mm:ss.fff}] " +
+            $"Peer closed: {peer.ConnectionId}, " +
+            $"Reason: {reason}, " +
+            $"Remote reason: {peer.RemoteCloseReason}");
+    }
     public int PlayerCount =>
         _players.Count;
 
@@ -425,6 +434,7 @@ public sealed class MultiplayerServer :
 
         try
         {
+            _server.Protocol.PeerClosed -= OnPeerClosed;
             _server.Dispose();
         }
         finally

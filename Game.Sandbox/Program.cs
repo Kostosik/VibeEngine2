@@ -49,9 +49,64 @@ if (args.Any(
 if (args.Any(
         arg => string.Equals(
             arg,
+            "--listen-server",
+            StringComparison.OrdinalIgnoreCase)))
+{
+    var multiplayerActions =
+        new MultiplayerInputActions();
+
+    SilkNetDesktopHost.Run(
+        runtime => new MultiplayerListenGame(
+            runtime,
+            new NetworkListenEndpoint(
+                "0.0.0.0",
+                27015),
+            multiplayerActions),
+
+        new DesktopGameHostOptions
+        {
+            Title = "VibeEngine2 - Listen Server",
+            Width = 1280,
+            Height = 720,
+            VSync = true,
+
+            InputActions =
+                multiplayerActions.ActionMap
+        });
+
+    return;
+}
+
+if (args.Any(
+        arg => string.Equals(
+            arg,
             "--multiplayer-client",
             StringComparison.OrdinalIgnoreCase)))
 {
+    var localPort = 27016;
+
+    var portIndex = Array.FindIndex(
+        args,
+        arg => string.Equals(
+            arg,
+            "--local-port",
+            StringComparison.OrdinalIgnoreCase));
+
+    if (portIndex >= 0)
+    {
+        if (portIndex + 1 >= args.Length ||
+            !int.TryParse(
+                args[portIndex + 1],
+                out localPort) ||
+            localPort is < 1 or > 65535)
+        {
+            Console.Error.WriteLine(
+                "Invalid --local-port value.");
+
+            return;
+        }
+    }
+
     var multiplayerActions =
         new MultiplayerInputActions();
 
@@ -61,14 +116,17 @@ if (args.Any(
             new NetworkEndpoint(
                 "127.0.0.1",
                 27015),
+            new NetworkListenEndpoint(
+                "127.0.0.1",
+                localPort),
             multiplayerActions),
 
         new DesktopGameHostOptions
         {
-            Title = "VibeEngine2 - Multiplayer Client",
+            Title = $"VibeEngine2 - Client ({localPort})",
             Width = 1280,
             Height = 720,
-            VSync = true,
+            VSync = false,
 
             InputActions =
                 multiplayerActions.ActionMap

@@ -69,7 +69,8 @@ public sealed class ClientComposition : IDisposable
         INetworkTransport transport,
         World world,
         ReplayCommandRegistry commandRegistry,
-        ClientCompositionOptions options)
+        ClientCompositionOptions options,
+        IClock? tickClock = null)
     {
         ArgumentNullException.ThrowIfNull(transport);
         ArgumentNullException.ThrowIfNull(world);
@@ -122,7 +123,7 @@ public sealed class ClientComposition : IDisposable
                 session,
                 commandRegistry,
                 options.CommandLimits);
-            var tickClock = new StopwatchClock();
+            tickClock ??= new StopwatchClock();
 
             var tickCoordinator = new ClientTickCoordinator(
                 tickClock,

@@ -21,6 +21,7 @@ using Engine.Networking.Transport;
 using Engine.Runtime;
 using Engine.Serialization.Binary;
 using Engine.Serialization.Types;
+using Engine.Tests.Application;
 
 namespace Engine.Tests.Networking.Server;
 
@@ -522,6 +523,9 @@ public sealed class ServerCompositionTests
             "engine.transform2d",
             new WorldTransform2DSerializer());
 
+        var serverClock = new TestClock();
+        var clientClock = new TestClock();
+
         using var clientWorld = new World();
 
         using var client = new ClientComposition(
@@ -540,18 +544,46 @@ public sealed class ServerCompositionTests
                     new ClientTickCoordinatorOptions
                     {
                         InitialRoundTripTime = TimeSpan.Zero,
-                        SafetyTicks = 1,
-                        MaxSampleAge = TimeSpan.FromSeconds(10)
+                        SafetyTicks = 1
                     }
-            });
+            },
+            clientClock);
 
         var game = new ServerProbeGame(
             runtime,
             registry,
             endpoint,
-            replicationRegistry: replicationRegistry);
+            replicationRegistry: replicationRegistry,
+            tickClock: serverClock);
 
         using var server = game.Server;
+
+        // Test helpers.
+
+        void Pump()
+        {
+            for (var i = 0; i < 10; i++)
+            {
+                client.Update();
+                game.Update(default);
+            }
+        }
+
+        void Step()
+        {
+            game.FixedUpdate(
+                new SimulationTime(
+                    runtime.SimulationRate.SimulationDelta,
+                    server.NextTick));
+        }
+
+        void Connect()
+        {
+            client.Connect(
+                new NetworkEndpoint(
+                    endpoint.Host,
+                    endpoint.Port));
+        }
 
         game.Initialize();
 
@@ -568,19 +600,16 @@ public sealed class ServerCompositionTests
             ClientCompositionState.Disconnected,
             client.State);
 
-        client.Connect(
-            new NetworkEndpoint(
-                endpoint.Host,
-                endpoint.Port));
+        // Initial connection.
+
+        Connect();
 
         Assert.Equal(
             ClientCompositionState.Connecting,
             client.State);
 
         Assert.False(client.CanSendCommands);
-
-        Assert.False(
-            client.TryGetTargetTick(out _));
+        Assert.False(client.TryGetTargetTick(out _));
 
         Assert.False(
             client.SendCommand(
@@ -591,12 +620,7 @@ public sealed class ServerCompositionTests
                 new Tick(1),
                 new AddValueCommand(100)));
 
-        for (var i = 0; i < 10; i++)
-        {
-            client.Update();
-
-            game.Update(default);
-        }
+        Pump();
 
         var remotePeer =
             Assert.Single(server.Protocol.Peers);
@@ -607,8 +631,7 @@ public sealed class ServerCompositionTests
             client.IsReady,
             $"Client state: {client.State}; " +
             $"Fault: {client.LastFault}; " +
-            $"Connection failure: {client.LastConnectionFailure}; " +
-            $"Pending packets: {client.PendingReplicationPackets}");
+            $"Connection failure: {client.LastConnectionFailure}");
 
         Assert.Equal(
             ClientCompositionState.Ready,
@@ -623,15 +646,19 @@ public sealed class ServerCompositionTests
             client.TryEstimateServerTick(
                 out var estimatedTick));
 
-        Assert.True(
-            estimatedTick.Value >= server.NextTick.Value);
+        Assert.Equal(
+            server.NextTick,
+            estimatedTick);
 
         Assert.True(
             client.TryGetTargetTick(
                 out var targetTick));
 
-        Assert.True(
-            targetTick.Value > estimatedTick.Value);
+        Assert.Equal(
+            server.NextTick + 1UL,
+            targetTick);
+
+        // Initial replication.
 
         Assert.Equal(1, client.ReplicaCount);
 
@@ -678,17 +705,14 @@ public sealed class ServerCompositionTests
         Assert.Equal(0, game.Value);
         Assert.Equal(0, game.CompletedValue);
 
-        game.FixedUpdate(
-            new SimulationTime(
-                runtime.SimulationRate.SimulationDelta,
-                new Tick(1)));
+        Step();
 
-        // Remote command is unauthorized.
+        // Unauthorized remote command is rejected.
 
         Assert.Equal(10, game.Value);
         Assert.Equal(10, game.CompletedValue);
 
-        // Transfer ownership to the remote participant.
+        // Transfer ownership.
 
         Assert.True(
             membership.TransferOwnership(
@@ -700,19 +724,15 @@ public sealed class ServerCompositionTests
                 local.Id,
                 game.ReplicatedEntity));
 
-        // Automatically scheduled remote command.
+        // Tick 2: automatically scheduled remote command.
 
         Assert.True(
             client.TryGetTargetTick(
                 out var automaticTargetTick));
 
-        Assert.True(
-            automaticTargetTick.Value >=
-                server.NextTick.Value);
-
-        Assert.True(
-            automaticTargetTick.Value -
-                server.NextTick.Value <= 8);
+        Assert.Equal(
+            server.NextTick,
+            automaticTargetTick);
 
         Assert.True(
             client.SendCommand(
@@ -720,30 +740,14 @@ public sealed class ServerCompositionTests
 
         game.Update(default);
 
-        // Receiving a command must not execute it immediately.
-
         Assert.Equal(10, game.Value);
-        Assert.Equal(10, game.CompletedValue);
 
-        // Advance through the admissible command window.
-
-        var lastAutomaticTick =
-            server.NextTick + 8UL;
-
-        while (server.NextTick.Value <=
-               lastAutomaticTick.Value)
-        {
-            game.FixedUpdate(
-                new SimulationTime(
-                    runtime.SimulationRate.SimulationDelta,
-                    server.NextTick));
-        }
+        Step();
 
         Assert.Equal(15, game.Value);
         Assert.Equal(15, game.CompletedValue);
 
-        // Remote participant owns the entity.
-        // Explicitly scheduled commands remain supported.
+        // Tick 3: explicit command scheduling.
 
         var explicitTargetTick = server.NextTick;
 
@@ -758,8 +762,6 @@ public sealed class ServerCompositionTests
                 new ICommand[]
                 {
                 new AddValueCommand(20),
-
-                // Invalid game command value.
                 new AddValueCommand(1000)
                 }));
 
@@ -767,17 +769,15 @@ public sealed class ServerCompositionTests
 
         Assert.Equal(15, game.Value);
 
-        game.FixedUpdate(
-            new SimulationTime(
-                runtime.SimulationRate.SimulationDelta,
-                explicitTargetTick));
+        Step();
 
-        // Local command and invalid remote command are rejected.
+        // Unauthorized local and invalid remote commands
+        // are rejected.
 
         Assert.Equal(35, game.Value);
         Assert.Equal(35, game.CompletedValue);
 
-        // Send late input.
+        // Tick 4: late command is rejected.
 
         Assert.True(
             client.SendCommand(
@@ -786,50 +786,33 @@ public sealed class ServerCompositionTests
 
         game.Update(default);
 
-        // Simulation proceeds without valid input.
-
-        game.FixedUpdate(
-            new SimulationTime(
-                runtime.SimulationRate.SimulationDelta,
-                server.NextTick));
+        Step();
 
         Assert.Equal(35, game.Value);
         Assert.Equal(35, game.CompletedValue);
+        Assert.Equal(4, game.CompletedStepCount);
 
-        var completedStepCount =
-            game.CompletedStepCount;
+        // Tick 5: simulation proceeds without packets.
 
-        // Simulation proceeds without receiving any packets.
-
-        game.FixedUpdate(
-            new SimulationTime(
-                runtime.SimulationRate.SimulationDelta,
-                server.NextTick));
+        Step();
 
         Assert.Equal(35, game.Value);
         Assert.Equal(35, game.CompletedValue);
+        Assert.Equal(5, game.CompletedStepCount);
 
-        Assert.Equal(
-            completedStepCount + 1,
-            game.CompletedStepCount);
-
-        // ServerProbeGame publishes replication on even ticks.
+        // Replication is published on even ticks.
 
         var lastPublishedTick = new Tick(
             (server.NextTick.Value - 1) & ~1UL);
 
-        // Disconnect clears replication and timing state.
+        // Disconnect.
 
         client.Disconnect();
 
         Assert.False(client.IsReady);
         Assert.False(client.CanSendCommands);
-
-        Assert.False(
-            client.TryEstimateServerTick(out _));
-
-        Assert.False(
-            client.TryGetTargetTick(out _));
+        Assert.False(client.TryEstimateServerTick(out _));
+        Assert.False(client.TryGetTargetTick(out _));
 
         Assert.False(
             client.SendCommand(
@@ -840,63 +823,38 @@ public sealed class ServerCompositionTests
                 server.NextTick,
                 new AddValueCommand(100)));
 
-        for (var i = 0; i < 10; i++)
-        {
-            client.Update();
-
-            game.Update(default);
-        }
+        Pump();
 
         Assert.Equal(
             ClientCompositionState.Disconnected,
             client.State);
 
         Assert.False(client.CanSendCommands);
-
-        Assert.False(
-            client.TryEstimateServerTick(out _));
-
-        Assert.False(
-            client.TryGetTargetTick(out _));
+        Assert.False(client.TryEstimateServerTick(out _));
 
         Assert.Equal(0, client.ReplicaCount);
-
         Assert.False(clientWorld.Exists(replicaEntity));
-
         Assert.Empty(server.Protocol.Peers);
 
-        // Connect again using the same composition.
+        // Reconnect using the same composition.
 
-        client.Connect(
-            new NetworkEndpoint(
-                endpoint.Host,
-                endpoint.Port));
+        Connect();
 
         Assert.Equal(
             ClientCompositionState.Connecting,
             client.State);
 
         Assert.False(client.CanSendCommands);
-
-        Assert.False(
-            client.TryEstimateServerTick(out _));
-
-        Assert.False(
-            client.TryGetTargetTick(out _));
+        Assert.False(client.TryEstimateServerTick(out _));
+        Assert.False(client.TryGetTargetTick(out _));
 
         Assert.False(
             client.SendCommand(
                 new AddValueCommand(100)));
 
-        for (var i = 0; i < 10; i++)
-        {
-            client.Update();
-
-            game.Update(default);
-        }
+        Pump();
 
         Assert.True(client.IsReady);
-
         Assert.Equal(1, client.ReplicaCount);
 
         Assert.True(
@@ -910,6 +868,88 @@ public sealed class ServerCompositionTests
         Assert.Equal(
             lastPublishedTick,
             client.LastServerTick);
+
+        // Previous timing information must not survive
+        // reconnect.
+
+        Assert.False(client.CanSendCommands);
+        Assert.False(client.TryGetTargetTick(out _));
+
+        // Publish a fresh timing sample.
+
+        serverClock.Advance(
+            TimeSpan.FromMilliseconds(100));
+
+        clientClock.Advance(
+            TimeSpan.FromMilliseconds(100));
+
+        Pump();
+
+        Assert.True(client.CanSendCommands);
+
+        Assert.True(
+            client.TryEstimateServerTick(
+                out var reconnectedEstimatedTick));
+
+        Assert.Equal(
+            server.NextTick,
+            reconnectedEstimatedTick);
+
+        Assert.True(
+            client.TryGetTargetTick(
+                out var reconnectedTargetTick));
+
+        Assert.Equal(
+            server.NextTick + 1UL,
+            reconnectedTargetTick);
+
+        // Grant ownership to the new participant.
+
+        var reconnectedPeer =
+            Assert.Single(server.Protocol.Peers);
+
+        Assert.True(
+            server.IsPeerReady(
+                reconnectedPeer.ConnectionId));
+
+        Assert.True(
+            membership.TryGetParticipantByClient(
+                reconnectedPeer.ClientId,
+                out var reconnectedParticipant));
+
+        Assert.True(
+            membership.GrantOwnership(
+                reconnectedParticipant!.Id,
+                game.ReplicatedEntity));
+
+        // Automatic scheduling works after reconnect.
+
+        Assert.True(
+            client.SendCommand(
+                new AddValueCommand(7)));
+
+        game.Update(default);
+
+        Assert.Equal(35, game.Value);
+
+        // Tick 6: command must not execute early.
+
+        Step();
+
+        Assert.Equal(35, game.Value);
+
+        // Tick 7: execute the scheduled command.
+
+        Assert.Equal(
+            reconnectedTargetTick,
+            server.NextTick);
+
+        Step();
+
+        Assert.Equal(42, game.Value);
+        Assert.Equal(42, game.CompletedValue);
+
+        // Dispose.
 
         client.Dispose();
 
@@ -961,7 +1001,7 @@ public sealed class ServerCompositionTests
             NetworkListenEndpoint listenEndpoint,
             ReplicatedComponentRegistry? replicationRegistry = null,
             Func<NetworkPeer, bool>? admissionPolicy = null,
-            Action<ServerProbeGame>? stepCompleted = null)
+            Action<ServerProbeGame>? stepCompleted = null, IClock? tickClock = null)
             : base(runtime)
         {
             _listenEndpoint = listenEndpoint;
@@ -975,7 +1015,9 @@ public sealed class ServerCompositionTests
                 AuthorizeCommand,
                 createLocalParticipant: true,
                 replicationRegistry: replicationRegistry,
-                admissionPolicy: admissionPolicy, simulationRate: runtime.SimulationRate);
+                admissionPolicy: admissionPolicy,
+                simulationRate: runtime.SimulationRate,
+                tickClock: tickClock);
 
 
             ReplicationEnabled = replicationRegistry is not null;
@@ -1108,7 +1150,7 @@ public sealed class ServerCompositionTests
     CommandAuthorizationPolicy authorize,
     bool createLocalParticipant = false,
     ReplicatedComponentRegistry? replicationRegistry = null,
-    Func<NetworkPeer, bool>? admissionPolicy = null, SimulationRate? simulationRate = null)
+    Func<NetworkPeer, bool>? admissionPolicy = null, SimulationRate? simulationRate = null, IClock? tickClock = null)
     {
         return new ServerComposition(
             new LoopbackTransport(),
@@ -1138,7 +1180,7 @@ public sealed class ServerCompositionTests
                 CreateLocalParticipant = createLocalParticipant,
                 SimulationRate =
                     simulationRate ?? new SimulationRate(20),
-            });
+            },tickClock);
     }
 
     private static bool RejectCommand(

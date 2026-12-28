@@ -71,7 +71,8 @@ public sealed class ServerComposition : IDisposable
         World world,
         CommandQueue commandQueue,
         ReplayCommandRegistry commandRegistry,
-        ServerCompositionOptions options)
+        ServerCompositionOptions options,
+        IClock? tickClock = null)
     {
         ArgumentNullException.ThrowIfNull(transport);
         ArgumentNullException.ThrowIfNull(world);
@@ -198,7 +199,8 @@ public sealed class ServerComposition : IDisposable
             _replicationChannel = replicationChannel;
             _tickSyncChannel = new ServerTickSyncChannel(
                 session,
-                options.TickSyncOptions);
+                options.TickSyncOptions,
+                tickClock);
         }
         catch
         {

@@ -851,7 +851,8 @@ public sealed class ServerCompositionTests
                 AuthorizeCommand,
                 createLocalParticipant: true,
                 replicationRegistry: replicationRegistry,
-                admissionPolicy: admissionPolicy);
+                admissionPolicy: admissionPolicy, simulationRate: runtime.SimulationRate);
+
 
             ReplicationEnabled = replicationRegistry is not null;
         }
@@ -983,7 +984,7 @@ public sealed class ServerCompositionTests
     CommandAuthorizationPolicy authorize,
     bool createLocalParticipant = false,
     ReplicatedComponentRegistry? replicationRegistry = null,
-    Func<NetworkPeer, bool>? admissionPolicy = null)
+    Func<NetworkPeer, bool>? admissionPolicy = null, SimulationRate? simulationRate = null)
     {
         return new ServerComposition(
             new LoopbackTransport(),
@@ -1010,7 +1011,9 @@ public sealed class ServerCompositionTests
 
                 AdmissionPolicy = admissionPolicy,
 
-                CreateLocalParticipant = createLocalParticipant
+                CreateLocalParticipant = createLocalParticipant,
+                SimulationRate =
+                    simulationRate ?? new SimulationRate(20),
             });
     }
 

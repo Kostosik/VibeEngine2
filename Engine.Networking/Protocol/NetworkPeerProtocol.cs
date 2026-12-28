@@ -284,12 +284,22 @@ public sealed class NetworkPeerProtocol
 
             case ProtocolMessage.Pong pong
                 when peer.State == NetworkPeerState.Admitted:
-                if (peer.OutstandingPing == pong.Sequence)
+
+                if (peer.OutstandingPing != 0 &&
+                    peer.OutstandingPing == pong.Sequence)
                 {
+                    var now = _clock.Elapsed;
+
+                    peer.RoundTripTime =
+                        now - peer.LastPingAttemptAt;
+
                     peer.OutstandingPing = 0;
-                    peer.LastHeartbeatConfirmedAt = _clock.Elapsed;
-                    peer.LastPingAttemptAt = peer.LastHeartbeatConfirmedAt;
+
+                    peer.LastHeartbeatConfirmedAt = now;
+
+                    peer.LastPingAttemptAt = now;
                 }
+
                 break;
 
             case ProtocolMessage.Close close:
@@ -730,6 +740,7 @@ public sealed class NetworkPeerProtocol
         peer.PendingHello = null;
         peer.OutstandingPing = 0;
         peer.PendingPong = 0;
+        peer.RoundTripTime = null;
         peer.AwaitingCloseAck = false;
         peer.CloseStartedAt = _clock.Elapsed;
         peer.CloseReason = reason;

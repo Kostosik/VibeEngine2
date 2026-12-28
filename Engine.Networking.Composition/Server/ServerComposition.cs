@@ -41,6 +41,12 @@ public sealed class ServerComposition : IDisposable
 
     private readonly ServerReplicationChannel _replicationChannel;
 
+    private readonly ServerTickSyncChannel _tickSyncChannel;
+
+    private readonly SimulationRate _simulationRate;
+
+    private readonly int _maxFutureTicks;
+
     private readonly List<ConnectionId>
         _replicationCandidates = new();
 
@@ -89,6 +95,20 @@ public sealed class ServerComposition : IDisposable
                 nameof(options),
                 "Initial simulation tick must be greater than zero.");
         }
+        ArgumentNullException.ThrowIfNull(options.TickSyncOptions);
+
+        ArgumentNullException.ThrowIfNull(options.CommandIngressOptions);
+
+        if (!options.SimulationRate.IsValid)
+        {
+            throw new ArgumentException(
+                "Valid simulation rate is required.",
+                nameof(options));
+        }
+
+        _simulationRate = options.SimulationRate;
+
+        _maxFutureTicks = options.CommandIngressOptions.MaxFutureTicks;
 
         _initialTick = options.InitialTick;
 
@@ -176,6 +196,9 @@ public sealed class ServerComposition : IDisposable
                 ResolveBindingVersion);
 
             _replicationChannel = replicationChannel;
+            _tickSyncChannel = new ServerTickSyncChannel(
+                session,
+                options.TickSyncOptions);
         }
         catch
         {
@@ -330,6 +353,11 @@ public sealed class ServerComposition : IDisposable
             _membership.ProcessPendingAdmissions();
 
             RegisterReplicationPeers();
+
+            _tickSyncChannel.Update(
+                _ingress.NextTick,
+                _simulationRate.TicksPerSecond,
+                _maxFutureTicks);
 
             _replicationChannel.Update();
         }

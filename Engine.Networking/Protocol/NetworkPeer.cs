@@ -37,7 +37,11 @@ public sealed class NetworkPeer
 
     // The reason reported by the remote peer is informational, not authoritative.
     public NetworkPeerCloseReason? RemoteCloseReason { get; internal set; }
-
+    /// <summary>
+    /// Last measured heartbeat round-trip time.
+    /// Null until the first matching Pong is received.
+    /// </summary>
+    public TimeSpan? RoundTripTime { get; internal set; }
     internal TimeSpan HandshakeStartedAt { get; set; }
 
     internal TimeSpan CloseStartedAt { get; set; }

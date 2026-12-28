@@ -76,7 +76,8 @@ public sealed class NetworkSession :
     /// Optional client/server protocol. Null preserves raw transport semantics.
     /// </summary>
     public NetworkPeerProtocol? Protocol { get; }
-
+    public NetworkTransportCapabilities TransportCapabilities =>
+    _transport.Capabilities;
     public bool IsStarted =>
         _started;
 

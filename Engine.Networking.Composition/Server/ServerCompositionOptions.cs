@@ -12,6 +12,10 @@ namespace Engine.Networking.Composition.Server;
 
 public sealed class ServerCompositionOptions
 {
+    public required SimulationRate SimulationRate { get; init; }
+
+    public ServerTickSyncOptions TickSyncOptions { get; init; }
+        = new();
     public NetworkCommandLimits CommandLimits { get; init; }
     = new();
 

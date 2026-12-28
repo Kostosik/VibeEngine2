@@ -74,6 +74,81 @@ public sealed class NetworkPeerLifecycleTests
     }
 
     [Fact]
+    public void Heartbeat_MatchingPongUpdatesRoundTripTime()
+    {
+        using var pair = new Pair();
+
+        var peer = pair.ServerPeer;
+
+        Assert.Null(peer.RoundTripTime);
+
+        pair.ServerClock.Advance(
+            TimeSpan.FromSeconds(2));
+
+        pair.Server.Update();
+
+        var sequence = peer.OutstandingPing;
+
+        Assert.NotEqual(0UL, sequence);
+        Assert.Null(peer.RoundTripTime);
+
+        pair.ServerClock.Advance(
+            TimeSpan.FromMilliseconds(100));
+
+        pair.Client.Update();
+        pair.Server.Update();
+
+        Assert.Equal(
+            TimeSpan.FromMilliseconds(100),
+            peer.RoundTripTime);
+
+        Assert.Equal(0UL, peer.OutstandingPing);
+
+        // A duplicate Pong must not replace the measurement.
+
+        pair.ServerClock.Advance(
+            TimeSpan.FromMilliseconds(50));
+
+        Assert.True(
+            pair.ClientTransport.Send(
+                pair.ClientPeer.ConnectionId,
+                ProtocolMessageSerializer.CreatePacket(
+                    new ProtocolMessage.Pong(sequence))));
+
+        pair.Server.Update();
+
+        Assert.Equal(
+            TimeSpan.FromMilliseconds(100),
+            peer.RoundTripTime);
+
+        // A new measurement replaces the previous one.
+
+        pair.ServerClock.Advance(
+            TimeSpan.FromSeconds(2));
+
+        pair.Server.Update();
+
+        Assert.NotEqual(0UL, peer.OutstandingPing);
+
+        pair.ServerClock.Advance(
+            TimeSpan.FromMilliseconds(150));
+
+        pair.Client.Update();
+        pair.Server.Update();
+
+        Assert.Equal(
+            TimeSpan.FromMilliseconds(150),
+            peer.RoundTripTime);
+
+        // Disconnect invalidates the measurement.
+
+        Assert.True(
+            pair.Server.Disconnect(peer.ConnectionId));
+
+        Assert.Null(peer.RoundTripTime);
+    }
+
+    [Fact]
     public void Heartbeat_MatchingPongsKeepBothAdmittedBeyondTimeout()
     {
         using var pair = new Pair();
@@ -115,7 +190,7 @@ public sealed class NetworkPeerLifecycleTests
         Assert.True(pair.ClientTransport.Send(pair.ClientPeer.ConnectionId, GamePacket));
         pair.Server.Update();
         Assert.True(peer.ClientId.IsValid);
-
+        Assert.Null(peer.RoundTripTime);
         pair.ServerClock.Advance(TimeSpan.FromSeconds(8));
         pair.Server.Update();
 
@@ -168,7 +243,7 @@ public sealed class NetworkPeerLifecycleTests
         protocol.Update();
         Assert.Equal(0UL, peer.OutstandingPing);
         Assert.True(peer.ClientId.IsValid);
-
+        Assert.Null(peer.RoundTripTime);
         clock.Advance(TimeSpan.FromSeconds(8));
         protocol.Update();
         Assert.Equal(NetworkPeerCloseReason.HeartbeatTimeout, peer.CloseReason);

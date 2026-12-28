@@ -9,6 +9,94 @@ namespace Engine.Tests.Networking.Replication;
 public sealed class ServerReplicationServiceTests
 {
     [Fact]
+    public void InitialSnapshot_Backpressure_RetriesWithoutAdvancingSequence()
+    {
+        using var world = new World();
+        using var service = CreateService(world);
+
+        var connection = new ConnectionId(1);
+
+        service.CaptureCompletedState(new Tick(10));
+
+        Assert.True(service.TryAddPeer(connection, 1));
+
+        var serializer = new ReplicationEnvelopeSerializer();
+
+        var rejected = new List<ReplicationEnvelope>();
+        var accepted = new List<ReplicationEnvelope>();
+
+        // Transport temporarily rejects SnapshotBegin.
+        Assert.Equal(
+            0,
+            service.Update(
+                (_, payload) =>
+                {
+                    rejected.Add(
+                        serializer.Deserialize(payload.Span));
+
+                    return false;
+                }));
+
+        Assert.True(
+            service.TryGetPeerState(connection, out var state));
+
+        Assert.Equal(
+            ServerReplicationPeerState.AwaitingSnapshot,
+            state);
+
+        Assert.True(service.HasActiveInitialSnapshot);
+
+        var rejectedEnvelope = Assert.Single(rejected);
+
+        // Transport becomes available again.
+        Assert.Equal(
+            2,
+            service.Update(
+                (_, payload) =>
+                {
+                    accepted.Add(
+                        serializer.Deserialize(payload.Span));
+
+                    return true;
+                }));
+
+        Assert.Equal(2, accepted.Count);
+
+        Assert.Equal(
+            ReplicationStreamOperation.SnapshotBegin,
+            accepted[0].Operation);
+
+        Assert.Equal(
+            ReplicationStreamOperation.SnapshotEnd,
+            accepted[1].Operation);
+
+        Assert.Equal(
+            rejectedEnvelope.Sequence,
+            accepted[0].Sequence);
+
+        Assert.Equal(
+            rejectedEnvelope.Epoch,
+            accepted[0].Epoch);
+
+        Assert.Equal(
+            rejectedEnvelope.ServerTick,
+            accepted[0].ServerTick);
+
+        Assert.Equal(
+            accepted[0].Sequence + 1,
+            accepted[1].Sequence);
+
+        Assert.True(
+            service.TryGetPeerState(connection, out state));
+
+        Assert.Equal(
+            ServerReplicationPeerState.AwaitingConfirmation,
+            state);
+
+        Assert.False(service.HasActiveInitialSnapshot);
+    }
+
+    [Fact]
     public void Capture_RejectsReentrancyAndRecovers()
     {
         using var world = new World();
@@ -73,7 +161,7 @@ public sealed class ServerReplicationServiceTests
             new Tick(10),
             service.LastCapturedTick);
 
-        Assert.True(service.HasPendingFrame);
+        Assert.False(service.HasPendingFrame);
 
         Assert.False(service.HasActivePublication);
 
@@ -203,7 +291,7 @@ public sealed class ServerReplicationServiceTests
             new Tick(12),
             service.LastCapturedTick);
 
-        Assert.True(service.HasPendingFrame);
+        Assert.False(service.HasPendingFrame);
 
         Assert.False(service.HasActivePublication);
 

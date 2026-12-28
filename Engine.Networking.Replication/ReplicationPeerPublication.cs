@@ -6,7 +6,9 @@ internal sealed class ReplicationPeerPublication
         _operations = new();
 
     private int _cursor;
+    public CapturedReplicationFrame? Frame { get; private set; }
 
+    public long StartedAt { get; private set; }
     public bool IsActive { get; private set; }
 
     public bool IsCompleted =>
@@ -16,9 +18,10 @@ internal sealed class ReplicationPeerPublication
         _operations.Count - _cursor;
 
     public void Begin(
-        CapturedReplicationFrame frame,
-        ReplicationPeerState peer,
-        ReplicationOperationPlanner planner)
+    CapturedReplicationFrame frame,
+    ReplicationPeerState peer,
+    ReplicationOperationPlanner planner,
+    long startedAt)
     {
         if (IsActive)
         {
@@ -30,6 +33,9 @@ internal sealed class ReplicationPeerPublication
             frame,
             peer,
             _operations);
+
+        Frame = frame;
+        StartedAt = startedAt;
 
         _cursor = 0;
 
@@ -72,6 +78,9 @@ internal sealed class ReplicationPeerPublication
         _operations.Clear();
 
         _cursor = 0;
+
+        Frame = null;
+        StartedAt = 0;
 
         IsActive = false;
     }

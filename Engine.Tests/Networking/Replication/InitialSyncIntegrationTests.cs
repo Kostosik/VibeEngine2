@@ -668,7 +668,166 @@ public sealed class InitialSyncIntegrationTests
     }
 
     [Fact]
-    public void RejectedSend_FaultsPeerAndReleasesSnapshot()
+    public void LivePublication_Backpressure_DoesNotBlockOtherPeers()
+    {
+        using var fixture = new Fixture();
+
+        fixture.CreateEntity(100, 42);
+
+        var server = fixture.Server;
+        var serializer = new ReplicationEnvelopeSerializer();
+
+        var slowPeer = new ConnectionId(1);
+        var fastPeer = new ConnectionId(2);
+
+        server.CaptureCompletedState(new Tick(10));
+
+        Assert.True(server.TryAddPeer(slowPeer, 1));
+        Assert.True(server.TryAddPeer(fastPeer, 1));
+
+        var slowPackets = new List<ReplicationEnvelope>();
+        var fastPackets = new List<ReplicationEnvelope>();
+
+        bool Deliver(
+            ConnectionId connectionId,
+            ReadOnlyMemory<byte> payload)
+        {
+            var envelope = serializer.Deserialize(payload.Span);
+
+            if (connectionId == slowPeer)
+            {
+                slowPackets.Add(envelope);
+            }
+            else
+            {
+                Assert.Equal(fastPeer, connectionId);
+
+                fastPackets.Add(envelope);
+            }
+
+            return true;
+        }
+
+        // Complete initial snapshots for both peers.
+        Assert.Equal(6, server.Update(Deliver));
+
+        void Confirm(
+            ConnectionId connectionId,
+            ReplicationEnvelope snapshotEnd)
+        {
+            Assert.Equal(
+                ReplicationStreamOperation.SnapshotEnd,
+                snapshotEnd.Operation);
+
+            var confirmation = new ReplicationEnvelope(
+                snapshotEnd.Epoch,
+                snapshotEnd.Sequence,
+                snapshotEnd.ServerTick,
+                ReplicationStreamOperation.SnapshotApplied);
+
+            Assert.True(
+                server.TryAcceptSnapshotConfirmation(
+                    connectionId,
+                    1,
+                    serializer.Serialize(confirmation)));
+        }
+
+        Confirm(slowPeer, slowPackets[^1]);
+        Confirm(fastPeer, fastPackets[^1]);
+
+        var slowSequence = slowPackets[^1].Sequence;
+        var fastSequence = fastPackets[^1].Sequence;
+
+        slowPackets.Clear();
+        fastPackets.Clear();
+
+        // Slow peer cannot accept live replication.
+        bool DeliverWithBackpressure(
+            ConnectionId connectionId,
+            ReadOnlyMemory<byte> payload)
+        {
+            if (connectionId == slowPeer)
+            {
+                return false;
+            }
+
+            return Deliver(connectionId, payload);
+        }
+
+        server.CaptureCompletedState(new Tick(11));
+
+        Assert.Equal(
+            1,
+            server.Update(DeliverWithBackpressure));
+
+        server.CaptureCompletedState(new Tick(12));
+
+        Assert.Equal(
+            1,
+            server.Update(DeliverWithBackpressure));
+
+        server.CaptureCompletedState(new Tick(13));
+
+        Assert.Equal(
+            1,
+            server.Update(DeliverWithBackpressure));
+
+        Assert.Empty(slowPackets);
+
+        Assert.Equal(
+            new ulong[] { 11, 12, 13 },
+            fastPackets.Select(packet => packet.ServerTick.Value));
+
+        Assert.Equal(
+            new[]
+            {
+            fastSequence + 1,
+            fastSequence + 2,
+            fastSequence + 3
+            },
+            fastPackets.Select(packet => packet.Sequence));
+
+        Assert.True(
+            server.TryGetPeerState(slowPeer, out var state));
+
+        Assert.Equal(
+            ServerReplicationPeerState.Ready,
+            state);
+
+        Assert.True(server.HasActivePublication);
+
+        // Slow peer becomes available again.
+        Assert.Equal(1, server.Update(Deliver));
+
+        // It finishes tick 11, then skips directly to tick 13.
+        Assert.Equal(1, server.Update(Deliver));
+
+        Assert.Equal(
+            new ulong[] { 11, 13 },
+            slowPackets.Select(packet => packet.ServerTick.Value));
+
+        Assert.Equal(
+            new[]
+            {
+            slowSequence + 1,
+            slowSequence + 2
+            },
+            slowPackets.Select(packet => packet.Sequence));
+
+        Assert.All(
+            slowPackets,
+            packet => Assert.Equal(
+                ReplicationStreamOperation.Update,
+                packet.Operation));
+
+        Assert.Equal(3, fastPackets.Count);
+
+        Assert.False(server.HasActivePublication);
+        Assert.False(server.HasPendingFrame);
+    }
+
+    [Fact]
+    public void RejectedSend_PreservesPeerAndResumesSnapshot()
     {
         using var fixture = new Fixture();
 
@@ -685,16 +844,21 @@ public sealed class InitialSyncIntegrationTests
                 (_, _) => false));
 
         fixture.AssertPeerState(
-            ServerReplicationPeerState.Faulted);
+            ServerReplicationPeerState.AwaitingSnapshot);
 
-        Assert.False(
+        Assert.True(
             fixture.Server.HasActiveInitialSnapshot);
 
         Assert.Equal(
-            0,
+            3,
             fixture.Server.Update(
-                (_, _) => throw new InvalidOperationException(
-                    "Faulted peer must not send packets.")));
+                (_, _) => true));
+
+        fixture.AssertPeerState(
+            ServerReplicationPeerState.AwaitingConfirmation);
+
+        Assert.False(
+            fixture.Server.HasActiveInitialSnapshot);
     }
 
     [Fact]

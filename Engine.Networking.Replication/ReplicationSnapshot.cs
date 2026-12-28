@@ -33,7 +33,7 @@ internal sealed class ReplicationSnapshot
     public ulong StateRestoreVersion { get; }
 
     public int EncodedBytes { get; }
-
+    internal CapturedReplicationFrame Frame => _frame;
     public int Count => _states.Length;
     internal ReplicationEncodedStateCache GetEncodedStateCache()
     {

@@ -62,8 +62,9 @@ public sealed class ReplicationOperationPlannerTests
         publication.Begin(
             frame,
             peer,
-            new ReplicationOperationPlanner());
-
+            new ReplicationOperationPlanner(),
+            startedAt: 0);
+        Assert.Same(frame, publication.Frame);
         Assert.Equal(3, publication.RemainingCount);
 
         Assert.True(
@@ -124,7 +125,7 @@ public sealed class ReplicationOperationPlannerTests
             peer.KnowsEntity(new NetworkEntityId(300)));
 
         publication.Clear();
-
+        Assert.Null(publication.Frame);
         Assert.False(publication.IsActive);
 
         Assert.Equal(0, publication.RemainingCount);

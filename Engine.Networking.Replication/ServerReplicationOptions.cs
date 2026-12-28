@@ -14,7 +14,12 @@ public sealed class ServerReplicationOptions
 
     public int MaxCapturedBytes { get; init; } =
         32 * 1024 * 1024;
-
+    /// <summary>
+    /// Maximum combined encoded size of distinct retained
+    /// replication frames, including the latest frame.
+    /// </summary>
+    public long MaxRetainedFrameBytes { get; init; } =
+        128L * 1024 * 1024;
     public int MaxPeers { get; init; } =
         256;
 
@@ -80,7 +85,13 @@ public sealed class ServerReplicationOptions
                 "Capture budget must allow at least " +
                 "one maximum-sized packet.");
         }
-
+        if (MaxRetainedFrameBytes < MaxCapturedBytes)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(MaxRetainedFrameBytes),
+                "Retained frame budget must allow at least " +
+                "one maximum-sized captured frame.");
+        }
         if (MaxPacketsPerPeerPerUpdate >
             MaxPacketsPerUpdate)
         {

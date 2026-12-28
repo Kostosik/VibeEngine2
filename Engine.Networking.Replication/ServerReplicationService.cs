@@ -18,15 +18,14 @@ public sealed class ServerReplicationService : IDisposable
     private int _nextSnapshotPeerIndex;
     private readonly ReplicationEnvelopeSerializer
     _serializer;
-
+    private readonly HashSet<CapturedReplicationFrame>
+    _retainedFrames = new();
     private readonly TimeProvider _timeProvider;
 
     private readonly List<ReplicationPeerState>
         _sendPeers = new();
 
     private int _nextPeerIndex;
-
-    private long _publicationStartedAt;
 
     private bool _updating;
 
@@ -43,10 +42,8 @@ public sealed class ServerReplicationService : IDisposable
         ConnectionId,
         ReplicationPeerState> _peers = new();
 
-    private CapturedReplicationFrame? _activeFrame;
-
     private CapturedReplicationFrame? _latestFrame;
-    private Tick? _lastStartedPublicationTick;
+
     private ulong _lastEpoch;
 
     private ulong _observedStateRestoreVersion;
@@ -122,15 +119,7 @@ public sealed class ServerReplicationService : IDisposable
 
     public int PeerCount => _peers.Count;
 
-    public bool HasActivePublication =>
-        IsWorldStateCurrent &&
-        _activeFrame is not null;
-
-    public bool HasActiveInitialSnapshot =>
-        IsWorldStateCurrent &&
-        _initialSnapshot is not null;
-
-    public bool HasPendingFrame
+    public bool HasActivePublication
     {
         get
         {
@@ -138,19 +127,49 @@ public sealed class ServerReplicationService : IDisposable
             {
                 return false;
             }
-            if (_latestFrame is not { } frame)
+
+            foreach (var peer in _peers.Values)
             {
-                return false;
+                if (peer.Publication.IsActive &&
+                    !peer.Publication.IsCompleted)
+                {
+                    return true;
+                }
             }
 
-            if (_lastStartedPublicationTick != frame.ServerTick)
+            return false;
+        }
+    }
+
+    public bool HasActiveInitialSnapshot =>
+        IsWorldStateCurrent &&
+        _initialSnapshot is not null;
+
+    /// <summary>
+    /// Indicates whether the latest captured frame
+    /// is awaiting live publication for at least one peer.
+    /// Returns false when no peer requires publication.
+    /// </summary>
+    public bool HasPendingFrame
+    {
+        get
+        {
+            if (!IsWorldStateCurrent ||
+                _latestFrame is not { } frame)
             {
-                return true;
+                return false;
             }
 
             foreach (var peer in _peers.Values)
             {
                 if (peer.NeedsPublication(frame.ServerTick))
+                {
+                    return true;
+                }
+
+                if (peer.Publication.Frame is { } activeFrame &&
+                    frame.ServerTick.Value >
+                        activeFrame.ServerTick.Value)
                 {
                     return true;
                 }
@@ -392,65 +411,31 @@ public sealed class ServerReplicationService : IDisposable
         }
     }
 
-    private bool TryBeginPublication()
+    private void BeginPeerPublications()
     {
-        if (_activeFrame is not null ||
-            _latestFrame is not { } frame)
+        if (_latestFrame is not { } frame)
         {
-            return false;
+            return;
         }
 
-        var hasParticipants = false;
-
-        try
-        {
-            foreach (var peer in _peers.Values)
-            {
-                if (!peer.NeedsPublication(frame.ServerTick))
-                {
-                    continue;
-                }
-
-                peer.Publication.Begin(
-                    frame,
-                    peer,
-                    _planner);
-
-                hasParticipants = true;
-            }
-        }
-        catch
-        {
-            foreach (var peer in _peers.Values)
-            {
-                peer.Publication.Clear();
-            }
-
-            throw;
-        }
-
-        if (!hasParticipants)
-        {
-            return false;
-        }
+        var now = _timeProvider.GetTimestamp();
 
         foreach (var peer in _peers.Values)
         {
-            if (peer.Publication.IsActive)
+            if (!peer.NeedsPublication(frame.ServerTick))
             {
-                peer.MarkPublicationScheduled(
-                    frame.ServerTick);
+                continue;
             }
+
+            peer.Publication.Begin(
+                frame,
+                peer,
+                _planner,
+                now);
+
+            peer.MarkPublicationScheduled(
+                frame.ServerTick);
         }
-
-        _activeFrame = frame;
-
-        _lastStartedPublicationTick = frame.ServerTick;
-
-        _publicationStartedAt =
-            _timeProvider.GetTimestamp();
-
-        return true;
     }
 
     /// <summary>
@@ -476,7 +461,7 @@ public sealed class ServerReplicationService : IDisposable
 
             TryBeginInitialSync();
 
-            TryBeginPublication();
+            BeginPeerPublications();
 
             var globalBudget =
                 new ReplicationSendBudget(
@@ -552,8 +537,12 @@ public sealed class ServerReplicationService : IDisposable
                 _options.MaxBytesPerPeerPerUpdate);
 
         var sentPackets = 0;
+        var frame = peer.Publication.Frame
+            ?? throw new InvalidOperationException(
+                "Active publication has no captured frame.");
+
         var cache = _peers.Count > 1
-            ? _activeFrame!.GetEncodedStateCache()
+            ? frame.GetEncodedStateCache()
             : null;
         while (peerBudget.RemainingPackets > 0 &&
                globalBudget.RemainingPackets > 0 &&
@@ -563,7 +552,7 @@ public sealed class ServerReplicationService : IDisposable
             var envelope = new ReplicationEnvelope(
                 peer.Epoch,
                 peer.GetNextSequence(),
-                _activeFrame!.ServerTick,
+                frame.ServerTick,
                 operation.Operation,
                 operation.State);
 
@@ -738,11 +727,6 @@ public sealed class ServerReplicationService : IDisposable
     ReplicationPacketSender sender,
     ref ReplicationSendBudget globalBudget)
     {
-        if (_activeFrame is null)
-        {
-            return 0;
-        }
-
         CollectSendPeers();
 
         if (_sendPeers.Count == 0)
@@ -795,29 +779,23 @@ public sealed class ServerReplicationService : IDisposable
 
     private void ExpirePublication()
     {
-        if (_activeFrame is null)
-        {
-            return;
-        }
-
-        var elapsed =
-            _timeProvider.GetElapsedTime(
-                _publicationStartedAt);
-
-        if (elapsed < _options.PublicationTimeout)
-        {
-            return;
-        }
-
         foreach (var peer in _peers.Values)
         {
-            if (!peer.Publication.IsActive ||
-                peer.Publication.IsCompleted)
+            var publication = peer.Publication;
+
+            if (!publication.IsActive ||
+                publication.IsCompleted)
             {
                 continue;
             }
 
-            peer.MarkFaulted();
+            var elapsed = _timeProvider.GetElapsedTime(
+                publication.StartedAt);
+
+            if (elapsed >= _options.PublicationTimeout)
+            {
+                peer.MarkFaulted();
+            }
         }
     }
 
@@ -897,8 +875,8 @@ public sealed class ServerReplicationService : IDisposable
         {
             if (!sender(peer.ConnectionId, payload))
             {
-                peer.MarkFaulted();
-
+                // Transport backpressure does not invalidate
+                // the replication stream.
                 return false;
             }
 
@@ -915,29 +893,48 @@ public sealed class ServerReplicationService : IDisposable
             throw;
         }
     }
+    private long CalculateRetainedFrameBytes()
+    {
+        _retainedFrames.Clear();
 
+        long total = 0;
+
+        try
+        {
+            void Include(CapturedReplicationFrame? frame)
+            {
+                if (frame is not null &&
+                    _retainedFrames.Add(frame))
+                {
+                    total += frame.EncodedBytes;
+                }
+            }
+
+            Include(_latestFrame);
+
+            Include(_initialSnapshot?.Frame);
+
+            foreach (var peer in _peers.Values)
+            {
+                Include(peer.Publication.Frame);
+            }
+
+            return total;
+        }
+        finally
+        {
+            _retainedFrames.Clear();
+        }
+    }
     private void CompletePublicationIfFinished()
     {
-        if (_activeFrame is null)
-        {
-            return;
-        }
-
         foreach (var peer in _peers.Values)
         {
-            if (peer.Publication.IsActive &&
-                !peer.Publication.IsCompleted)
+            if (peer.Publication.IsCompleted)
             {
-                return;
+                peer.Publication.Clear();
             }
         }
-
-        foreach (var peer in _peers.Values)
-        {
-            peer.Publication.Clear();
-        }
-
-        _activeFrame = null;
     }
 
     private void TryBeginInitialSync()
@@ -1023,19 +1020,14 @@ public sealed class ServerReplicationService : IDisposable
             peer.MarkFaulted();
         }
 
-        _activeFrame = null;
 
         _latestFrame = null;
 
         _initialSnapshot = null;
 
-        _lastStartedPublicationTick = null;
-
         _lastCapturedTick = default;
 
         _hasCapturedFrame = false;
-
-        _publicationStartedAt = 0;
 
         _nextPeerIndex = 0;
 
@@ -1070,8 +1062,6 @@ public sealed class ServerReplicationService : IDisposable
         }
 
         _peers.Clear();
-        _activeFrame = null;
-        _lastStartedPublicationTick = null;
         _latestFrame = null;
         _initialSnapshot = null;
         _disposed = true;

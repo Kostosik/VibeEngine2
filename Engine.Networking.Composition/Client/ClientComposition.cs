@@ -125,7 +125,10 @@ public sealed class ClientComposition : IDisposable
             _replicationChannel = replicationChannel;
             _commandSender = commandSender;
             _session.ApplicationConnectionReady +=
-                 OnApplicationConnectionReady;
+                OnApplicationConnectionReady;
+
+            _session.ConnectionFailed +=
+                OnConnectionFailed;
         }
         catch
         {
@@ -307,9 +310,13 @@ public sealed class ClientComposition : IDisposable
             var connection = _session.Connect(endpoint);
 
             _connectionId = connection.Id;
+
+            _commandSequence = 0;
+
             LastConnectionFailure = null;
 
             _disconnectRequested = false;
+
             return _connectionId;
         }
         finally

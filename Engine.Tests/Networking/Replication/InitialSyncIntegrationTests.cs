@@ -398,6 +398,9 @@ public sealed class InitialSyncIntegrationTests
                 client,
                 fixture.Client);
 
+        var faults = new List<ReplicationPeerFault>();
+        serverChannel.PeerFaulted += faults.Add;
+
         var endpoint = new NetworkListenEndpoint(
             "replication-stream-server",
             28261);
@@ -519,6 +522,7 @@ public sealed class InitialSyncIntegrationTests
         Assert.Equal(0, fixture.ClientMap.Count);
 
         Assert.Equal(0, fixture.Server.PeerCount);
+        Assert.Empty(faults);
 
         Assert.False(
             clientChannel.AuthorityConnection.IsValid);
@@ -526,6 +530,176 @@ public sealed class InitialSyncIntegrationTests
         Assert.Equal(
             ClientReplicationState.Disconnected,
             fixture.Client.State);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NetworkChannel_FaultNotifications_AreIsolatedAndDeliveredOnce(
+        bool disconnectBeforeChannelUpdate)
+    {
+        var time = new ManualTimeProvider();
+
+        using var fixture = new Fixture(
+            new ServerReplicationOptions
+            {
+                InitialSyncTimeout = TimeSpan.FromSeconds(5)
+            },
+            time);
+
+        var identity = new NetworkProtocolIdentity(
+            1,
+            new Guid("12345678-1234-5678-9abc-123456789abc"),
+            3);
+
+        using var server = new NetworkSession(
+            new LoopbackTransport(),
+            new NetworkProtocolOptions(
+                NetworkProtocolRole.Server,
+                identity));
+
+        using var firstClient = new NetworkSession(
+            new LoopbackTransport(),
+            new NetworkProtocolOptions(
+                NetworkProtocolRole.Client,
+                identity));
+
+        using var secondClient = new NetworkSession(
+            new LoopbackTransport(),
+            new NetworkProtocolOptions(
+                NetworkProtocolRole.Client,
+                identity));
+
+        using var channel = new ServerReplicationChannel(
+            server,
+            fixture.Server,
+            _ => 1);
+
+        var endpoint = new NetworkListenEndpoint(
+            "replication-fault-server",
+            28271);
+
+        server.Start(endpoint);
+
+        ConnectionId Admit(
+            NetworkSession client,
+            NetworkListenEndpoint clientEndpoint)
+        {
+            client.Start(clientEndpoint);
+
+            client.Connect(
+                new NetworkEndpoint(
+                    endpoint.Host,
+                    endpoint.Port));
+
+            for (var i = 0; i < 10; i++)
+            {
+                client.Update();
+                server.Update();
+            }
+
+            var clientPeer = Assert.Single(client.Protocol!.Peers);
+            Assert.Equal(NetworkPeerState.Admitted, clientPeer.State);
+
+            var serverPeer = Assert.Single(
+                server.Protocol!.Peers.Where(
+                    peer => peer.ClientId == clientPeer.ClientId));
+
+            Assert.True(channel.TryRegisterPeer(serverPeer.ConnectionId));
+
+            return serverPeer.ConnectionId;
+        }
+
+        var first = Admit(
+            firstClient,
+            new NetworkListenEndpoint(
+                "replication-fault-first-client",
+                28272));
+
+        var second = Admit(
+            secondClient,
+            new NetworkListenEndpoint(
+                "replication-fault-second-client",
+                28273));
+
+        var faults = new List<ReplicationPeerFault>();
+        var peerCountsAtNotification = new List<int>();
+        var reentrantErrors = new List<Exception?>();
+        var failingObserverCalls = 0;
+
+        channel.PeerFaulted += _ =>
+        {
+            failingObserverCalls++;
+            throw new InvalidOperationException("Diagnostic observer failed.");
+        };
+
+        channel.PeerFaulted += fault =>
+        {
+            faults.Add(fault);
+            peerCountsAtNotification.Add(fixture.Server.PeerCount);
+
+            reentrantErrors.Add(Record.Exception(() =>
+            {
+                channel.Update();
+            }));
+
+            reentrantErrors.Add(Record.Exception(() =>
+            {
+                channel.TryRegisterPeer(fault.ConnectionId);
+            }));
+
+            reentrantErrors.Add(Record.Exception(channel.Dispose));
+        };
+
+        fixture.Server.CaptureCompletedState(new Tick(10));
+
+        // A temporary send rejection is not a terminal fault.
+        Assert.Equal(0, fixture.Server.Update((_, _) => false));
+        channel.Update();
+
+        Assert.Equal(2, fixture.Server.PeerCount);
+        Assert.Empty(faults);
+
+        time.Advance(TimeSpan.FromSeconds(5));
+
+        if (disconnectBeforeChannelUpdate)
+        {
+            // Faults may already exist when a transport disconnect arrives.
+            fixture.Server.Update((_, _) => false);
+            firstClient.Stop();
+            server.Update();
+            Assert.False(server.TryGetConnection(first, out _));
+        }
+
+        channel.Update();
+
+        Assert.Equal(2, faults.Count);
+        Assert.Contains(
+            new ReplicationPeerFault(
+                first,
+                ReplicationPeerFaultReason.InitialSyncTimeout),
+            faults);
+        Assert.Contains(
+            new ReplicationPeerFault(
+                second,
+                ReplicationPeerFaultReason.InitialSyncTimeout),
+            faults);
+
+        Assert.Equal(2, failingObserverCalls);
+        Assert.Equal(2, peerCountsAtNotification.Count);
+        Assert.All(peerCountsAtNotification, count => Assert.Equal(0, count));
+        Assert.Equal(6, reentrantErrors.Count);
+        Assert.All(
+            reentrantErrors,
+            error => Assert.IsType<InvalidOperationException>(error));
+
+        Assert.False(fixture.Server.TryGetPeerState(first, out _));
+        Assert.False(fixture.Server.TryGetPeerState(second, out _));
+
+        channel.Update();
+
+        Assert.Equal(2, faults.Count);
+        Assert.Equal(2, failingObserverCalls);
     }
 
     [Fact]

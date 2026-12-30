@@ -27,7 +27,21 @@ public sealed class ServerReplicationChannel : IDisposable
         _pendingRemovals = new();
     private readonly ReplicationPacketSender _sender;
 
+    private readonly List<ReplicationPeerFault>
+        _pendingFaults = new();
+
+    private bool _updating;
     private bool _disposed;
+
+    /// <summary>
+    /// Reports each removed faulted replication peer once, with its
+    /// original fault reason. Raised during Update on the owning thread,
+    /// after peer cleanup and any associated disconnect request.
+    /// Observer exceptions are isolated; observers must not reenter
+    /// channel operations. Ordinary disconnect and disposal do not
+    /// themselves produce a fault notification.
+    /// </summary>
+    public event Action<ReplicationPeerFault>? PeerFaulted;
 
     public ServerReplicationChannel(
         NetworkSession session,
@@ -64,7 +78,7 @@ public sealed class ServerReplicationChannel : IDisposable
     public bool TryRegisterPeer(
         ConnectionId connectionId)
     {
-        EnsureNotDisposed();
+        EnsureAvailable();
 
         if (!TryResolveBinding(
                 connectionId,
@@ -108,12 +122,24 @@ public sealed class ServerReplicationChannel : IDisposable
     private void RemoveRegisteredPeer(
         ConnectionId connectionId)
     {
-        if (!_registeredPeers.Remove(connectionId))
+        if (!_registeredPeers.Contains(connectionId))
         {
             return;
         }
 
+        // Read the primary reason while the replication state still exists.
+        var faulted = _replication.TryGetPeerFaultReason(
+            connectionId,
+            out var reason);
+
         _replication.RemovePeer(connectionId);
+        _registeredPeers.Remove(connectionId);
+
+        if (faulted)
+        {
+            _pendingFaults.Add(
+                new ReplicationPeerFault(connectionId, reason));
+        }
     }
 
     private void ClosePeer(
@@ -163,25 +189,11 @@ public sealed class ServerReplicationChannel : IDisposable
 
     public int Update()
     {
-        EnsureNotDisposed();
+        EnsureAvailable();
 
-        if (!_replication.IsWorldStateCurrent)
-        {
-            _replication.ResetAfterWorldRestore();
-        }
-
-        ProcessInvalidPeers();
-
-        if (!_session.IsStarted)
-        {
-            return 0;
-        }
+        _updating = true;
 
         try
-        {
-            return _replication.Update(_sender);
-        }
-        finally
         {
             if (!_replication.IsWorldStateCurrent)
             {
@@ -189,6 +201,62 @@ public sealed class ServerReplicationChannel : IDisposable
             }
 
             ProcessInvalidPeers();
+
+            if (!_session.IsStarted)
+            {
+                return 0;
+            }
+
+            try
+            {
+                return _replication.Update(_sender);
+            }
+            finally
+            {
+                if (!_replication.IsWorldStateCurrent)
+                {
+                    _replication.ResetAfterWorldRestore();
+                }
+
+                ProcessInvalidPeers();
+            }
+        }
+        finally
+        {
+            try
+            {
+                PublishPendingFaults();
+            }
+            finally
+            {
+                _pendingFaults.Clear();
+                _updating = false;
+            }
+        }
+    }
+
+    private void PublishPendingFaults()
+    {
+        foreach (var fault in _pendingFaults)
+        {
+            if (PeerFaulted is not { } handlers)
+            {
+                continue;
+            }
+
+            foreach (Action<ReplicationPeerFault> handler
+                     in handlers.GetInvocationList())
+            {
+                try
+                {
+                    handler(fault);
+                }
+                catch (Exception)
+                {
+                    // Diagnostic observers must not interrupt replication
+                    // cleanup, other observers or the original failure.
+                }
+            }
         }
     }
 
@@ -295,11 +363,17 @@ public sealed class ServerReplicationChannel : IDisposable
                 payload));
     }
 
-    private void EnsureNotDisposed()
+    private void EnsureAvailable()
     {
         ObjectDisposedException.ThrowIf(
             _disposed,
             this);
+
+        if (_updating)
+        {
+            throw new InvalidOperationException(
+                "Server replication channel operations are not reentrant.");
+        }
     }
 
     public void Dispose()
@@ -309,7 +383,10 @@ public sealed class ServerReplicationChannel : IDisposable
             return;
         }
 
+        EnsureAvailable();
+
         _disposed = true;
+        PeerFaulted = null;
 
         _session.PacketReceived -=
             OnPacketReceived;
@@ -325,5 +402,6 @@ public sealed class ServerReplicationChannel : IDisposable
         _registeredPeers.Clear();
 
         _pendingRemovals.Clear();
+        _pendingFaults.Clear();
     }
 }

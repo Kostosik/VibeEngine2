@@ -56,6 +56,17 @@ public sealed class ServerComposition : IDisposable
 
     private bool _disposed;
 
+    /// <summary>
+    /// Reports terminal replication faults during Update after peer
+    /// replication cleanup. Observers run on the owning application
+    /// thread; their exceptions do not interrupt composition operations.
+    /// </summary>
+    public event Action<ReplicationPeerFault>? PeerFaulted
+    {
+        add => _replicationChannel.PeerFaulted += value;
+        remove => _replicationChannel.PeerFaulted -= value;
+    }
+
     public int ReplicationPeerCount
     {
         get

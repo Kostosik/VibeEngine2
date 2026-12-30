@@ -5,6 +5,7 @@ using Engine.ECS;
 using Engine.ECS.Components;
 using Engine.ECS.Entities;
 using Engine.Physics.Components;
+using Engine.Physics.Motion;
 using Engine.Physics.Queries;
 using Engine.Physics.Shapes;
 
@@ -132,6 +133,7 @@ internal static class PhysicsQuery2DBenchmark
         Console.WriteLine();
         Console.WriteLine("Physics query benchmark complete.");
         RunShapeCasts();
+        RunMotions();
     }
 
     private static void RunShapeCasts()
@@ -179,6 +181,81 @@ internal static class PhysicsQuery2DBenchmark
                 });
             Measure("ShapeCast (long diagonal)", () => query.ShapeCast(source, longStart, longMotion, out _));
         }
+    }
+
+    private static void RunMotions()
+    {
+        Console.WriteLine();
+        Console.WriteLine("Motion: sparse static grid plus two walls (warmed query, reused contacts)");
+        Console.WriteLine($"Samples: {SampleCount}, 500 calls/sample (warmed), {CallsPerSample} calls/sample (ECS write)");
+        var mover = new Collider2D(new AabbShape2D(V(1, 1)));
+        var freeStart = new WorldTransform2D(V(-24, -40));
+        var slideStart = new WorldTransform2D(V(-18, -28));
+        var cornerStart = new WorldTransform2D(V(-18, -24));
+        var freeDelta = V(8, 4);
+        var slideDelta = V(12, 4);
+        var cornerDelta = V(12, 12);
+        var contacts = new List<PhysicsShapeCastHit2D>(4);
+
+        foreach (var count in ColliderCounts)
+        {
+            using var world = CreateWorld(count, out _);
+            Add(V(-10, -20), new Collider2D(new AabbShape2D(V(2, 20))));
+            Add(V(-20, -15), new Collider2D(new AabbShape2D(V(20, 2))));
+            var self = Add(freeStart.Position, mover);
+            var query = new PhysicsQuery2D(world);
+
+            var free = PhysicsMotion2D.Resolve(query, mover, freeStart, freeDelta, excludeEntity: self);
+            var slide = PhysicsMotion2D.Resolve(query, mover, slideStart, slideDelta);
+            var corner = PhysicsMotion2D.Resolve(query, mover, cornerStart, cornerDelta);
+            if (free.Translation != freeDelta || free.HitCount != 0 ||
+                slide.StopReason != PhysicsMotionStopReason2D.Completed || slide.HitCount != 1 ||
+                corner.StopReason != PhysicsMotionStopReason2D.Blocked || corner.HitCount != 2)
+                throw new InvalidOperationException("Motion benchmark scene did not exercise the expected paths.");
+
+            Console.WriteLine();
+            Console.WriteLine($"Colliders: {count} grid + 3");
+            Measure("ShapeCast (free)", () => query.ShapeCast(mover, freeStart, freeDelta, out _, excludeEntity: self),
+                callsPerSample: 500);
+            Measure("Motion (free)", () => PhysicsMotion2D.Resolve(query, mover, freeStart, freeDelta,
+                excludeEntity: self, contacts: contacts), callsPerSample: 500);
+            Measure("Motion (slide)", () => PhysicsMotion2D.Resolve(query, mover, slideStart, slideDelta,
+                contacts: contacts), callsPerSample: 500);
+            Measure("Motion (corner)", () => PhysicsMotion2D.Resolve(query, mover, cornerStart, cornerDelta,
+                contacts: contacts), callsPerSample: 500);
+
+            // A sequential character update takes write access after the query.
+            // Separate this cost from the warmed motion calculation: the next
+            // call must observe the changed ECS transform via the query index.
+            var alternate = false;
+            Measure("ShapeCast (ECS write)", () =>
+            {
+                var start = world.GetReadOnly<WorldTransform2D>(self);
+                var delta = alternate ? V(-1, 0) : V(1, 0);
+                var translation = query.ShapeCast(mover, start, delta, out var hit, excludeEntity: self)
+                    ? hit.SafeTranslation : delta;
+                world.Get<WorldTransform2D>(self).Position = start.Position + translation;
+                alternate = !alternate;
+            });
+            Measure("Motion (ECS write)", () =>
+            {
+                var start = world.GetReadOnly<WorldTransform2D>(self);
+                var delta = alternate ? V(-1, 0) : V(1, 0);
+                var result = PhysicsMotion2D.Resolve(query, mover, start, delta, excludeEntity: self, contacts: contacts);
+                world.Get<WorldTransform2D>(self).Position = result.Position;
+                alternate = !alternate;
+            });
+
+            EntityId Add(FixedVector2 position, Collider2D collider)
+            {
+                var entity = world.CreateEntity();
+                world.Add(entity, new WorldTransform2D(position));
+                world.Add(entity, collider);
+                return entity;
+            }
+        }
+
+        static FixedVector2 V(int x, int y) => new(Fixed32.FromInt(x), Fixed32.FromInt(y));
     }
 
     private static World CreateWorld(
@@ -233,7 +310,8 @@ internal static class PhysicsQuery2DBenchmark
     private static void Measure(
         string name,
         Action action,
-        Action? beforeSample = null)
+        Action? beforeSample = null,
+        int callsPerSample = CallsPerSample)
     {
         for (var i = 0; i < WarmupCalls; i++)
         {
@@ -252,7 +330,7 @@ internal static class PhysicsQuery2DBenchmark
 
             beforeSample?.Invoke();
 
-            for (var call = 0; call < CallsPerSample; call++)
+            for (var call = 0; call < callsPerSample; call++)
             {
                 action();
             }
@@ -264,10 +342,10 @@ internal static class PhysicsQuery2DBenchmark
                 - allocatedBefore;
 
             timesMs[sample] =
-                elapsed.TotalMilliseconds / CallsPerSample;
+                elapsed.TotalMilliseconds / callsPerSample;
 
             allocations[sample] =
-                allocated / CallsPerSample;
+                allocated / callsPerSample;
         }
 
         Array.Sort(timesMs);
@@ -275,7 +353,7 @@ internal static class PhysicsQuery2DBenchmark
 
         Console.WriteLine(
             $"  {name,-16} " +
-            $"median={timesMs[SampleCount / 2],8:F3} ms/call, " +
+            $"median={timesMs[SampleCount / 2],10:F6} ms/call, " +
             $"alloc={allocations[SampleCount / 2],8:N0} B/call");
     }
 }

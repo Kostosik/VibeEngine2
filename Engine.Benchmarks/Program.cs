@@ -27,7 +27,7 @@ if (benchmarkOptionIndex >= 0)
             "Usage: --benchmark <all|math|physics|physics-broadphase|" +
             "physics-narrowphase|physics-solver|physics-system|" +
             "graphics|runtime|tilemap|transforms|physics-queries|" +
-            "collections|diagnostics|list>"); 
+            "collections|diagnostics|navigation|list>");
         Environment.ExitCode = 2;
         return;
     }
@@ -38,6 +38,9 @@ if (benchmarkOptionIndex >= 0)
     {
         case "input":
             InputBenchmark.Run();
+            return;
+        case "navigation":
+            NavigationBenchmark.Run();
             return;
         case "replication":
             ReplicationBenchmark.Run();
@@ -102,7 +105,7 @@ if (benchmarkOptionIndex >= 0)
                 "Available benchmarks: all, math, physics, physics-broadphase, " +
                 "physics-narrowphase, physics-solver, physics-system, " +
                 "graphics, runtime, tilemap, transforms, physics-queries, " +
-                "collections, diagnostics");
+                "collections, diagnostics, navigation");
             return;
 
         default:

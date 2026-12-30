@@ -29,7 +29,33 @@ public sealed class PhysicsQuery2D
         out PhysicsShapeCastHit2D hit,
         uint layerMask = uint.MaxValue,
         bool includeTriggers = false,
-        EntityId excludeEntity = default)
+        EntityId excludeEntity = default) =>
+        ShapeCastCore(collider, start, displacement, out hit, out _, layerMask, includeTriggers, excludeEntity,
+            blockingOnly: false);
+
+    // Kinematic motion needs entry into solid geometry, not all reported
+    // surface touches. Reuse the query index, ordering, and safe-path check.
+    internal bool ShapeCastForMotion(
+        Collider2D collider,
+        WorldTransform2D start,
+        FixedVector2 displacement,
+        out PhysicsShapeCastHit2D hit,
+        out ShapeCastMath2D.RawVector motionNormal,
+        uint layerMask,
+        EntityId excludeEntity) =>
+        ShapeCastCore(collider, start, displacement, out hit, out motionNormal, layerMask, false, excludeEntity,
+            blockingOnly: true);
+
+    private bool ShapeCastCore(
+        Collider2D collider,
+        WorldTransform2D start,
+        FixedVector2 displacement,
+        out PhysicsShapeCastHit2D hit,
+        out ShapeCastMath2D.RawVector motionNormal,
+        uint layerMask,
+        bool includeTriggers,
+        EntityId excludeEntity,
+        bool blockingOnly)
     {
         if (!PhysicsColliderProxy.TryCreate(excludeEntity, collider, start, out var moving))
             throw new ArgumentException("Shape cast requires an enabled, non-degenerate source collider.", nameof(collider));
@@ -45,6 +71,7 @@ public sealed class PhysicsQuery2D
 
         var candidates = _spatialIndex.QueryBounds(swept);
         hit = default;
+        motionNormal = default;
         var found = false;
         PhysicsShapeCast2D.Contact best = default;
         EntityId bestEntity = default;
@@ -52,7 +79,7 @@ public sealed class PhysicsQuery2D
 
         foreach (var target in candidates)
         {
-            if (!Eligible(target) || !PhysicsShapeCast2D.TryCast(moving, target, displacement, out var contact))
+            if (!Eligible(target) || !PhysicsShapeCast2D.TryCast(moving, target, displacement, out var contact, blockingOnly))
                 continue;
 
             safeTime = System.Math.Min(safeTime, contact.Time.Lower);
@@ -86,6 +113,7 @@ public sealed class PhysicsQuery2D
         }
 
         hit = new PhysicsShapeCastHit2D(bestEntity, best.Normal, fraction, safeFraction, translation, best.StartedOverlapping);
+        motionNormal = best.MotionNormal;
         return true;
 
         bool Eligible(PhysicsColliderProxy target) =>
@@ -99,7 +127,7 @@ public sealed class PhysicsQuery2D
                 return true;
             foreach (var target in candidates)
             {
-                if (Eligible(target) && PhysicsShapeCast2D.TryCast(moving, target, motion, out _))
+                if (Eligible(target) && PhysicsShapeCast2D.TryCast(moving, target, motion, out _, blockingOnly))
                     return false;
             }
             return true;

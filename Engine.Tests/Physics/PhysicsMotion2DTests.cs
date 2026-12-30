@@ -191,21 +191,140 @@ public sealed class PhysicsMotion2DTests
             PhysicsMotion2D.Resolve(query, Box(), Start(0, 0), V(8, 4), maxIterations: 17));
     }
 
-    [Fact]
-    public void Resolve_GrazingStopsIfNoProgressIsPossible()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Resolve_GrazingDoesNotBlockButShapeCastStillReportsTouch(bool movingCircle, bool targetCircle)
     {
         using var world = new World();
         var circle = new Collider2D(new CircleShape2D(Fixed32.One));
-        Add(world, circle, V(0, 0));
+        var mover = movingCircle ? circle : Box();
+        var obstacle = Add(world, targetCircle ? circle : Box(), V(0, 0));
+        var query = new PhysicsQuery2D(world);
+        var start = Start(-4, 2);
+        var delta = V(8, 0);
+
+        // PHYS-03 remains a contact query, even for a non-penetrating path.
+        Assert.True(query.ShapeCast(mover, start, delta, out var touch));
+        Assert.Equal(obstacle, touch.Entity);
+        var result = PhysicsMotion2D.Resolve(query, mover, start, delta);
+        Assert.Equal(PhysicsMotionStopReason2D.Completed, result.StopReason);
+        Assert.Equal(delta, result.Translation);
+        Assert.Equal(0, result.HitCount);
+        AssertClear(query, mover, result.Position);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Resolve_OneRawUnitOfPenetrationStillBlocks(bool movingCircle, bool targetCircle)
+    {
+        using var world = new World();
+        var circle = new Collider2D(new CircleShape2D(Fixed32.One));
+        var mover = movingCircle ? circle : Box();
+        var obstacle = Add(world, targetCircle ? circle : Box(), V(0, 0));
+        var query = new PhysicsQuery2D(world);
+        var start = Start(-4, 2);
+        start.Position -= new FixedVector2(Fixed32.Zero, Fixed32.Epsilon);
+
+        var result = PhysicsMotion2D.Resolve(query, mover, start, V(8, 0), slide: false);
+
+        Assert.Equal(PhysicsMotionStopReason2D.Blocked, result.StopReason);
+        Assert.Equal(obstacle, result.LastHit.Entity);
+        Assert.True(result.Position.X < Fixed32.Zero);
+        AssertClear(query, mover, result.Position);
+    }
+
+    [Fact]
+    public void Resolve_InwardEndpointTouchRemainsBlocking()
+    {
+        using var world = new World();
+        var obstacle = Add(world, Box(), V(5, 0));
         var query = new PhysicsQuery2D(world);
 
-        var result = PhysicsMotion2D.Resolve(query, circle, Start(-3, 2), V(6, 0));
+        var result = PhysicsMotion2D.Resolve(query, Box(), Start(0, 0), V(3, 0), slide: false);
 
-        Assert.Equal(PhysicsMotionStopReason2D.NoProgress, result.StopReason);
-        Assert.InRange(result.HitCount, 2, 4);
-        Assert.Equal(Fixed32.FromInt(2), result.Position.Y);
-        Assert.InRange(result.Position.X.RawValue, -16, 0);
-        AssertClear(query, circle, result.Position);
+        Assert.Equal(PhysicsMotionStopReason2D.Blocked, result.StopReason);
+        Assert.Equal(obstacle, result.LastHit.Entity);
+        Assert.Equal(Fixed32.One, result.LastHit.Fraction);
+        Near(result.Position.X, 3);
+        AssertClear(query, Box(), result.Position);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Resolve_SlidesAcrossAdjacentWallCollidersOverMultipleTicks(int inward)
+    {
+        using var world = new World();
+        Add(world, Box(4, 2), V(0, 0));
+        Add(world, Box(4, 2), V(4, 0));
+        Add(world, Box(4, 2), V(8, 0));
+        var query = new PhysicsQuery2D(world);
+        var mover = Box(1, 1);
+        var start = Start(0, 1.5);
+        for (var tick = 0; tick < 2; tick++)
+        {
+            var result = PhysicsMotion2D.Resolve(query, mover, start, V(4, inward));
+            Assert.Equal(PhysicsMotionStopReason2D.Completed, result.StopReason);
+            Assert.Equal(V(4, 0), result.Translation);
+            AssertClear(query, mover, result.Position);
+            start.Position = result.Position;
+        }
+    }
+
+    [Fact]
+    public void Resolve_InstantaneousCornerGrazeDoesNotHideLaterBlockingContact()
+    {
+        using var world = new World();
+        var grazing = Add(world, Box(), V(0, 0));
+        var blocking = Add(world, Box(), V(3, 7));
+        var query = new PhysicsQuery2D(world);
+        var start = Start(-4, 0);
+        var delta = V(8, 8);
+
+        Assert.True(query.ShapeCast(Box(), start, delta, out var touch));
+        Assert.Equal(grazing, touch.Entity);
+        var result = PhysicsMotion2D.Resolve(query, Box(), start, delta, slide: false);
+        Assert.Equal(PhysicsMotionStopReason2D.Blocked, result.StopReason);
+        Assert.Equal(blocking, result.LastHit.Entity);
+        Assert.Equal(1, result.HitCount);
+        Near(result.Position.X, 1);
+        Near(result.Position.Y, 5);
+        AssertClear(query, Box(), result.Position);
+    }
+
+    [Theory]
+    [InlineData(29)]
+    [InlineData(30)]
+    [InlineData(35)]
+    [InlineData(73)]
+    [InlineData(84)]
+    public void Resolve_QuantizedObliqueWallAllowsSustainedSliding(int degrees)
+    {
+        using var world = new World();
+        var radians = degrees * System.Math.PI / 180;
+        var tx = System.Math.Cos(radians);
+        var ty = System.Math.Sin(radians);
+        var wall = new Collider2D(new PolygonShape2D(new[] { V(-100, -1), V(100, -1), V(100, 1), V(-100, 1) }));
+        var entity = Add(world, wall, V(0, 0));
+        world.Get<WorldTransform2D>(entity).Rotation = Fixed32.FromDouble(radians);
+        var query = new PhysicsQuery2D(world);
+        var mover = Box(0.5, 0.5);
+        var start = Start(-ty * 3, tx * 3);
+        var desired = V(tx * 1.2 + ty * 0.6, ty * 1.2 - tx * 0.6);
+        for (var tick = 0; tick < 18; tick++)
+        {
+            var result = PhysicsMotion2D.Resolve(query, mover, start, desired);
+            var progress = result.Translation.X.ToDouble() * tx + result.Translation.Y.ToDouble() * ty;
+            Assert.True(progress > 0.25, $"Wall at {degrees} degrees, tick {tick}: {result.StopReason}, progress {progress}");
+            AssertClear(query, mover, result.Position);
+            start.Position = result.Position;
+        }
     }
 
     [Theory]

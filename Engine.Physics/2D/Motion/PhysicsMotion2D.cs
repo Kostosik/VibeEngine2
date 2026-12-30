@@ -3,6 +3,7 @@ using Engine.ECS.Components;
 using Engine.ECS.Entities;
 using Engine.Physics.Components;
 using Engine.Physics.Queries;
+using static Engine.Physics.Queries.ShapeCastMath2D;
 
 namespace Engine.Physics.Motion;
 
@@ -45,14 +46,14 @@ public static class PhysicsMotion2D
         var mask = layerMask ?? collider.CollisionMask;
         var hitCount = 0;
         var lastHit = default(PhysicsShapeCastHit2D);
-        Span<FixedVector2> normals = stackalloc FixedVector2[maxIterations];
+        Span<RawVector> normals = stackalloc RawVector[maxIterations];
         var normalCount = 0;
 
         for (var iteration = 0; iteration < maxIterations; iteration++)
         {
             // Even a zero displacement must query for initial penetration.
-            if (!queries.ShapeCast(collider, current, remaining, out var hit,
-                    layerMask: mask, includeTriggers: false, excludeEntity: excludeEntity))
+            if (!queries.ShapeCastForMotion(collider, current, remaining, out var hit, out var motionNormal,
+                    mask, excludeEntity))
             {
                 current.Position += remaining;
                 return Result(PhysicsMotionStopReason2D.Completed);
@@ -71,13 +72,15 @@ public static class PhysicsMotion2D
             var residual = remaining - hit.SafeTranslation;
             if (residual == FixedVector2.Zero)
                 return Result(PhysicsMotionStopReason2D.Completed);
-            if (hit.Normal == FixedVector2.Zero)
+            if (motionNormal == default)
                 return Result(PhysicsMotionStopReason2D.Blocked);
 
             // Preserve all constraints during this call: an acute corner must
             // not reintroduce movement into a surface hit on an earlier cast.
-            if (!normals[..normalCount].Contains(hit.Normal))
-                normals[normalCount++] = hit.Normal;
+            // The public Fixed32 unit normal may point slightly into the
+            // real plane after rounding. Keep the underlying geometry direction.
+            if (!normals[..normalCount].Contains(motionNormal))
+                normals[normalCount++] = motionNormal;
 
             var projected = Project(residual, normals[..normalCount]);
             if (projected == FixedVector2.Zero)
@@ -94,9 +97,10 @@ public static class PhysicsMotion2D
             new(current.Position, current.Position - start.Position, hitCount, lastHit, reason);
     }
 
-    private static FixedVector2 Project(FixedVector2 residual, ReadOnlySpan<FixedVector2> normals)
+    private static FixedVector2 Project(FixedVector2 residual, ReadOnlySpan<RawVector> normals)
     {
-        if (IsFeasible(residual, normals))
+        var rawResidual = new RawVector(residual);
+        if (IsFeasible(rawResidual, normals))
             return residual;
 
         // In 2D the closest point of the continuous feasible cone is either
@@ -104,14 +108,14 @@ public static class PhysicsMotion2D
         // points around each exact projection; reject any inward rounding.
         // Int128 avoids Fixed32 dot/length overflow even for large motions.
         var best = FixedVector2.Zero;
-        var lengthSquared = Dot(residual, residual);
+        var lengthSquared = rawResidual.Dot(rawResidual);
         var bestDistance = lengthSquared;
         foreach (var normal in normals)
         {
-            var n2 = Dot(normal, normal);
-            var dot = Dot(residual, normal);
-            var x = FloorDiv((Int128)residual.X.RawValue * n2 - dot * normal.X.RawValue, n2);
-            var y = FloorDiv((Int128)residual.Y.RawValue * n2 - dot * normal.Y.RawValue, n2);
+            var n2 = normal.Dot(normal);
+            var dot = rawResidual.Dot(normal);
+            var x = FloorDiv((Int128)rawResidual.X * n2 - dot * normal.X, n2);
+            var y = FloorDiv((Int128)rawResidual.Y * n2 - dot * normal.Y, n2);
 
             for (var dx = 0; dx <= 1; dx++)
             for (var dy = 0; dy <= 1; dy++)
@@ -123,7 +127,8 @@ public static class PhysicsMotion2D
                     continue;
 
                 var candidate = new FixedVector2(Fixed32.FromRaw((int)rawX), Fixed32.FromRaw((int)rawY));
-                if (Dot(candidate, candidate) > lengthSquared || !IsFeasible(candidate, normals))
+                var rawCandidate = new RawVector(candidate);
+                if (rawCandidate.Dot(rawCandidate) > lengthSquared || !IsFeasible(rawCandidate, normals))
                     continue;
 
                 var differenceX = rawX - residual.X.RawValue;
@@ -142,16 +147,13 @@ public static class PhysicsMotion2D
         return best;
     }
 
-    private static bool IsFeasible(FixedVector2 vector, ReadOnlySpan<FixedVector2> normals)
+    private static bool IsFeasible(RawVector vector, ReadOnlySpan<RawVector> normals)
     {
         foreach (var normal in normals)
-            if (Dot(vector, normal) < 0)
+            if (vector.Dot(normal) < 0)
                 return false;
         return true;
     }
-
-    private static Int128 Dot(FixedVector2 left, FixedVector2 right) =>
-        (Int128)left.X.RawValue * right.X.RawValue + (Int128)left.Y.RawValue * right.Y.RawValue;
 
     private static Int128 FloorDiv(Int128 numerator, Int128 denominator)
     {

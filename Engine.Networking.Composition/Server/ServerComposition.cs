@@ -77,6 +77,16 @@ public sealed class ServerComposition : IDisposable
         }
     }
 
+    /// <summary>
+    /// Reads a point-in-time replication metrics snapshot on the owning thread.
+    /// </summary>
+    public ServerReplicationMetrics GetReplicationMetrics()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        return _replication.GetMetrics();
+    }
+
     public ServerComposition(
         INetworkTransport transport,
         World world,

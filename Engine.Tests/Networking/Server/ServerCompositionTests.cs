@@ -187,6 +187,10 @@ public sealed class ServerCompositionTests
         server.Update();
 
         Assert.Single(faults);
+        var metrics = server.GetReplicationMetrics();
+        Assert.Equal(1UL, metrics.InvalidSnapshotConfirmationCount);
+        Assert.Equal(0, metrics.ActiveInitialSyncCount);
+        Assert.Equal(0, metrics.ActivePublicationCount);
     }
 
     [Fact]

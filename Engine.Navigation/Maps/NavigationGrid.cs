@@ -17,17 +17,23 @@ public sealed class NavigationGrid : IVersionedNavigationMap
     {
         get
         {
+            if (_gate.IsReadLockHeld)
+                return new NavigationMapRevision(_identity, _version);
             _gate.EnterReadLock();
             try { return new NavigationMapRevision(_identity, _version); }
             finally { _gate.ExitReadLock(); }
         }
     }
 
+    /// <summary>Acquire a standalone grid read scope. Registered chunks must be
+    /// read consistently through their owning map instead.</summary>
     public INavigationMapReadScope AcquireRead(CancellationToken cancellationToken = default)
     {
         NavigationMapReadScope.EnterRead(_gate, cancellationToken);
         try
         {
+            if (_owner is not null)
+                throw new InvalidOperationException("Acquire a read scope from the owning navigation map for a registered chunk.");
             return new NavigationMapReadScope(_gate,
                 new NavigationMapRevision(_identity, _version),
                 Contains, ReadTraversable, ReadCost, ReadCell, UsesUnitTraversalCosts);
@@ -80,6 +86,8 @@ public sealed class NavigationGrid : IVersionedNavigationMap
 
     public bool IsTraversable(NavigationCoordinate coordinate)
     {
+        if (_gate.IsReadLockHeld)
+            return ReadTraversable(coordinate);
         _gate.EnterReadLock();
         try { return ReadTraversable(coordinate); }
         finally { _gate.ExitReadLock(); }
@@ -87,6 +95,8 @@ public sealed class NavigationGrid : IVersionedNavigationMap
 
     public float GetTraversalCost(NavigationCoordinate coordinate)
     {
+        if (_gate.IsReadLockHeld)
+            return ReadCost(coordinate);
         _gate.EnterReadLock();
         try { return ReadCost(coordinate); }
         finally { _gate.ExitReadLock(); }
@@ -94,6 +104,8 @@ public sealed class NavigationGrid : IVersionedNavigationMap
 
     public bool TryGetTraversalCost(NavigationCoordinate coordinate, out float cost)
     {
+        if (_gate.IsReadLockHeld)
+            return ReadCell(coordinate, out cost);
         _gate.EnterReadLock();
         try { return ReadCell(coordinate, out cost); }
         finally { _gate.ExitReadLock(); }

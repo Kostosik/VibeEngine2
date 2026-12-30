@@ -12,11 +12,11 @@ internal static class NavigationQueryExecution
             return NavigationQueryResult.Failure(NavigationQueryStatus.Cancelled);
 
         if (map is INavigationMapReadScope existing)
-            return search(existing).WithRevision(existing.Revision);
+            return SearchView(existing, existing.Revision);
 
         // A custom legacy map must remain stable for the entire query.
         if (map is not IVersionedNavigationMap versioned)
-            return search(map);
+            return SearchView(map, default);
 
         INavigationMapReadScope scope;
         try { scope = versioned.AcquireRead(token); }
@@ -28,7 +28,20 @@ internal static class NavigationQueryExecution
 
         using (scope)
         {
-            return search(scope).WithRevision(scope.Revision);
+            return SearchView(scope, scope.Revision);
+        }
+
+        NavigationQueryResult SearchView(INavigationMap view, NavigationMapRevision revision)
+        {
+            try
+            {
+                return search(view).WithRevision(revision);
+            }
+            catch (OperationCanceledException exception) when (
+                token.IsCancellationRequested && exception.CancellationToken == token)
+            {
+                return NavigationQueryResult.Failure(NavigationQueryStatus.Cancelled).WithRevision(revision);
+            }
         }
     }
 

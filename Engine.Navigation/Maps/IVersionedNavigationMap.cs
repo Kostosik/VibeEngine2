@@ -5,8 +5,10 @@ public interface IVersionedNavigationMap : INavigationMap
 {
     NavigationMapRevision Revision { get; }
 
-    /// <summary>Acquire and release on the same thread. Do not mutate the map
-    /// or wait for work that needs its write access while holding the scope.</summary>
+    /// <summary>Acquire and release on the same thread. Use the existing scope for
+    /// nested searches; acquiring a second scope or mutating the map while holding
+    /// it is not supported. Do not wait for work that needs its write access.
+    /// Registered chunk grids use their owning map scope, not a standalone scope.</summary>
     INavigationMapReadScope AcquireRead(CancellationToken cancellationToken = default);
 }
 

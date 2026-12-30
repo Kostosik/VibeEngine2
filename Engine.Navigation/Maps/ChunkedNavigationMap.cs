@@ -15,6 +15,8 @@ public sealed class ChunkedNavigationMap : IVersionedNavigationMap
     {
         get
         {
+            if (_gate.IsReadLockHeld)
+                return new NavigationMapRevision(_identity, _version);
             _gate.EnterReadLock();
             try { return new NavigationMapRevision(_identity, _version); }
             finally { _gate.ExitReadLock(); }
@@ -66,20 +68,35 @@ public sealed class ChunkedNavigationMap : IVersionedNavigationMap
                 nameof(chunk));
         }
 
-        _gate.EnterWriteLock();
+        if (_gate.IsReadLockHeld)
+            throw new InvalidOperationException("Cannot register a navigation chunk while holding a map read scope.");
+
+        // A standalone grid can have an outstanding read scope. Reserve ownership
+        // before taking the map lock, so that scope may still read the map while
+        // we wait. Once attached, new standalone scopes are prohibited.
+        chunk.Grid.Attach(_identity);
+        var registered = false;
         try
         {
-            if (_chunks.ContainsKey(chunk.Coordinate))
-                throw new InvalidOperationException($"Navigation chunk {chunk.Coordinate} is already registered.");
-            var version = checked(_version + 1);
-            chunk.Grid.Attach(_identity);
-            try { _chunks.Add(chunk.Coordinate, chunk); }
-            catch { chunk.Grid.Detach(_identity); throw; }
-            if (!chunk.Grid.UsesUnitTraversalCosts)
-                _nonUnitChunks++;
-            _version = version;
+            _gate.EnterWriteLock();
+            try
+            {
+                if (_chunks.ContainsKey(chunk.Coordinate))
+                    throw new InvalidOperationException($"Navigation chunk {chunk.Coordinate} is already registered.");
+                var version = checked(_version + 1);
+                _chunks.Add(chunk.Coordinate, chunk);
+                if (!chunk.Grid.UsesUnitTraversalCosts)
+                    _nonUnitChunks++;
+                _version = version;
+                registered = true;
+            }
+            finally { _gate.ExitWriteLock(); }
         }
-        finally { _gate.ExitWriteLock(); }
+        finally
+        {
+            if (!registered)
+                chunk.Grid.Detach(_identity);
+        }
     }
 
     public bool RemoveChunk(NavigationChunkCoordinate coordinate)
@@ -104,6 +121,8 @@ public sealed class ChunkedNavigationMap : IVersionedNavigationMap
 
     public bool TryGetChunk(NavigationChunkCoordinate coordinate, out NavigationChunk? chunk)
     {
+        if (_gate.IsReadLockHeld)
+            return _chunks.TryGetValue(coordinate, out chunk);
         _gate.EnterReadLock();
         try { return _chunks.TryGetValue(coordinate, out chunk); }
         finally { _gate.ExitReadLock(); }
@@ -111,6 +130,8 @@ public sealed class ChunkedNavigationMap : IVersionedNavigationMap
 
     public bool Contains(NavigationCoordinate coordinate)
     {
+        if (_gate.IsReadLockHeld)
+            return ContainsCore(coordinate);
         _gate.EnterReadLock();
         try { return ContainsCore(coordinate); }
         finally { _gate.ExitReadLock(); }
@@ -126,6 +147,8 @@ public sealed class ChunkedNavigationMap : IVersionedNavigationMap
 
     public bool IsTraversable(NavigationCoordinate coordinate)
     {
+        if (_gate.IsReadLockHeld)
+            return IsTraversableCore(coordinate);
         _gate.EnterReadLock();
         try { return IsTraversableCore(coordinate); }
         finally { _gate.ExitReadLock(); }
@@ -139,6 +162,8 @@ public sealed class ChunkedNavigationMap : IVersionedNavigationMap
 
     public float GetTraversalCost(NavigationCoordinate coordinate)
     {
+        if (_gate.IsReadLockHeld)
+            return GetTraversalCostCore(coordinate);
         _gate.EnterReadLock();
         try { return GetTraversalCostCore(coordinate); }
         finally { _gate.ExitReadLock(); }
@@ -152,6 +177,8 @@ public sealed class ChunkedNavigationMap : IVersionedNavigationMap
 
     public bool TryGetTraversalCost(NavigationCoordinate coordinate, out float cost)
     {
+        if (_gate.IsReadLockHeld)
+            return TryGetTraversalCostCore(coordinate, out cost);
         _gate.EnterReadLock();
         try { return TryGetTraversalCostCore(coordinate, out cost); }
         finally { _gate.ExitReadLock(); }

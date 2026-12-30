@@ -33,5 +33,6 @@ public sealed class NavigationPath
 
     public IReadOnlyList<NavigationCoordinate> Coordinates { get; }
 
+    /// <summary>Accumulated entry cost expressed as a double; the exact sum may be rounded.</summary>
     public double TotalCost { get; }
 }

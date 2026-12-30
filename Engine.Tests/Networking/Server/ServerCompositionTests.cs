@@ -13,6 +13,7 @@ using Engine.Networking.Composition.Client;
 using Engine.Networking.GameSessions.Participants;
 using Engine.Networking.GameSessions.Sessions;
 using Engine.Networking.Protocol;
+using Engine.Networking.Packets;
 using Engine.Networking.Replication;
 using Engine.Networking.Sessions;
 using Engine.Networking.Simulation;
@@ -94,6 +95,102 @@ public sealed class ServerCompositionTests
         Assert.Equal(
             1,
             server.Membership.BoundClientCount);
+    }
+
+    [Fact]
+    public void ServerComposition_ReportsReplicationFaultAfterCleanup()
+    {
+        var endpoint = new NetworkListenEndpoint(
+            "server-composition-replication-fault",
+            28331);
+
+        using var runtime = new EngineRuntime(
+            new EngineRuntimeOptions
+            {
+                ToolingEnabled = false
+            });
+
+        using var server = CreateServer(
+            runtime.EcsWorld,
+            runtime.Commands,
+            new ReplayCommandRegistry(),
+            endpoint,
+            RejectCommand);
+
+        using var client = new NetworkSession(
+            new LoopbackTransport(),
+            new NetworkProtocolOptions(
+                NetworkProtocolRole.Client,
+                Identity));
+
+        var faults = new List<ReplicationPeerFault>();
+        var peerCountsAtNotification = new List<int>();
+        var reentrantErrors = new List<Exception?>();
+
+        server.PeerFaulted += fault =>
+        {
+            faults.Add(fault);
+            peerCountsAtNotification.Add(server.ReplicationPeerCount);
+            reentrantErrors.Add(Record.Exception(server.Update));
+        };
+
+        server.Start(endpoint);
+
+        client.Start(
+            new NetworkListenEndpoint(
+                "server-composition-replication-fault-client",
+                28332));
+
+        var outbound = client.Connect(
+            new NetworkEndpoint(endpoint.Host, endpoint.Port));
+
+        for (var i = 0; i < 10; i++)
+        {
+            client.Update();
+            server.Update();
+        }
+
+        var connectionId = Assert.Single(server.Protocol.Peers).ConnectionId;
+
+        Assert.True(
+            server.TryGetReplicationPeerState(connectionId, out var state));
+        Assert.Equal(ServerReplicationPeerState.AwaitingConfirmation, state);
+
+        var invalidConfirmation = new ReplicationEnvelopeSerializer()
+            .Serialize(
+                new ReplicationEnvelope(
+                    ulong.MaxValue,
+                    1,
+                    new Tick(1),
+                    ReplicationStreamOperation.SnapshotApplied));
+
+        Assert.True(
+            client.Send(
+                outbound.Id,
+                new NetworkPacket(
+                    ReplicationStreamProtocol.EnvelopePacketId,
+                    NetworkChannel.Reliable,
+                    invalidConfirmation)));
+
+        server.Update();
+
+        Assert.Equal(
+            new ReplicationPeerFault(
+                connectionId,
+                ReplicationPeerFaultReason.InvalidSnapshotConfirmation),
+            Assert.Single(faults));
+        Assert.Equal(0, Assert.Single(peerCountsAtNotification));
+        Assert.IsType<InvalidOperationException>(Assert.Single(reentrantErrors));
+        Assert.False(server.TryGetReplicationPeerState(connectionId, out _));
+        Assert.False(server.IsPeerReady(connectionId));
+
+        server.Update();
+
+        Assert.Single(faults);
+        var metrics = server.GetReplicationMetrics();
+        Assert.Equal(1UL, metrics.InvalidSnapshotConfirmationCount);
+        Assert.Equal(0, metrics.ActiveInitialSyncCount);
+        Assert.Equal(0, metrics.ActivePublicationCount);
     }
 
     [Fact]

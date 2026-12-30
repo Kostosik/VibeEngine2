@@ -40,6 +40,11 @@ public sealed class ServerReplicationService : IDisposable
         ConnectionId,
         ReplicationPeerState> _peers = new();
 
+    private readonly Dictionary<ReplicationPeerFaultReason, ulong>
+        _faultCounts = new(6);
+
+    private ulong _rejectedSendCount;
+
     private CapturedReplicationFrame? _latestFrame;
 
     private ulong _lastEpoch;
@@ -131,6 +136,53 @@ public sealed class ServerReplicationService : IDisposable
                 ? CalculateRetainedFrameBytes()
                 : 0;
         }
+    }
+
+    /// <summary>
+    /// Reads cumulative counters and current gauges on the owning thread.
+    /// Gauges are zero while the authoritative World state is invalidated.
+    /// No diagnostic collection is performed for successfully sent packets.
+    /// </summary>
+    public ServerReplicationMetrics GetMetrics()
+    {
+        EnsureAvailable();
+
+        var activePublications = 0;
+        var activeInitialSyncs = 0;
+        long retainedFrameBytes = 0;
+
+        if (IsWorldStateCurrent)
+        {
+            foreach (var peer in _peers.Values)
+            {
+                if (peer.Publication.IsActive &&
+                    !peer.Publication.IsCompleted)
+                {
+                    activePublications++;
+                }
+            }
+
+            activeInitialSyncs = InitialSyncPeerCount;
+            retainedFrameBytes = CalculateRetainedFrameBytes();
+        }
+
+        return new ServerReplicationMetrics(
+            _rejectedSendCount,
+            _faultCounts.GetValueOrDefault(
+                ReplicationPeerFaultReason.InitialSyncTimeout),
+            _faultCounts.GetValueOrDefault(
+                ReplicationPeerFaultReason.PublicationTimeout),
+            _faultCounts.GetValueOrDefault(
+                ReplicationPeerFaultReason.InvalidSnapshotConfirmation),
+            _faultCounts.GetValueOrDefault(
+                ReplicationPeerFaultReason.RetainedFrameBudgetExceeded),
+            _faultCounts.GetValueOrDefault(
+                ReplicationPeerFaultReason.WorldRestored),
+            _faultCounts.GetValueOrDefault(
+                ReplicationPeerFaultReason.SendFailure),
+            activePublications,
+            activeInitialSyncs,
+            retainedFrameBytes);
     }
 
     public bool HasActivePublication
@@ -396,8 +448,9 @@ public sealed class ServerReplicationService : IDisposable
 
         if (elapsed >= _options.InitialSyncTimeout)
         {
-            peer.MarkFaulted(
-    ReplicationPeerFaultReason.InitialSyncTimeout);
+            MarkPeerFaulted(
+                peer,
+                ReplicationPeerFaultReason.InitialSyncTimeout);
 
             return false;
         }
@@ -411,15 +464,17 @@ public sealed class ServerReplicationService : IDisposable
         }
         catch (InvalidDataException)
         {
-            peer.MarkFaulted(
-    ReplicationPeerFaultReason.InvalidSnapshotConfirmation);
+            MarkPeerFaulted(
+                peer,
+                ReplicationPeerFaultReason.InvalidSnapshotConfirmation);
 
             return false;
         }
 
         if (!peer.TryConfirmSnapshot(envelope))
         {
-            peer.MarkFaulted(
+            MarkPeerFaulted(
+                peer,
                 ReplicationPeerFaultReason.InvalidSnapshotConfirmation);
 
             return false;
@@ -698,7 +753,9 @@ public sealed class ServerReplicationService : IDisposable
 
             if (elapsed >= _options.InitialSyncTimeout)
             {
-                peer.MarkFaulted(ReplicationPeerFaultReason.InitialSyncTimeout);
+                MarkPeerFaulted(
+                    peer,
+                    ReplicationPeerFaultReason.InitialSyncTimeout);
             }
         }
     }
@@ -832,7 +889,9 @@ public sealed class ServerReplicationService : IDisposable
 
             if (elapsed >= _options.PublicationTimeout)
             {
-                peer.MarkFaulted(ReplicationPeerFaultReason.PublicationTimeout);
+                MarkPeerFaulted(
+                    peer,
+                    ReplicationPeerFaultReason.PublicationTimeout);
             }
         }
     }
@@ -909,28 +968,80 @@ public sealed class ServerReplicationService : IDisposable
 
         globalBudget.Consume(size);
 
+        bool accepted;
+
         try
         {
-            if (!sender(peer.ConnectionId, payload))
-            {
-                // Transport backpressure does not invalidate
-                // the replication stream.
-                return false;
-            }
+            accepted = sender(peer.ConnectionId, payload);
+        }
+        catch
+        {
+            MarkPeerFaulted(
+                peer,
+                ReplicationPeerFaultReason.SendFailure);
+
+            throw;
+        }
+
+        // Count rejected attempts, not distinct packets.
+        if (!accepted && _rejectedSendCount != ulong.MaxValue)
+        {
+            _rejectedSendCount++;
+        }
+
+        // A sender may have restored the World before returning.
+        // In that case the stream is invalid regardless of acceptance.
+        // Preserve the actual fault reason before the outer restore reset.
+        if (!IsWorldStateCurrent)
+        {
+            MarkPeerFaulted(
+                peer,
+                ReplicationPeerFaultReason.WorldRestored);
 
             EnsureWorldStateCurrent();
+        }
 
+        if (!accepted)
+        {
+            // Ordinary backpressure leaves the replication stream unchanged.
+            return false;
+        }
+
+        try
+        {
             peer.CommitValidatedSent(envelope);
 
             return true;
         }
         catch
         {
-            peer.MarkFaulted(ReplicationPeerFaultReason.SendFailure);
+            MarkPeerFaulted(
+                peer,
+                ReplicationPeerFaultReason.SendFailure);
 
             throw;
         }
     }
+
+    private void MarkPeerFaulted(
+        ReplicationPeerState peer,
+        ReplicationPeerFaultReason reason)
+    {
+        if (peer.State == ServerReplicationPeerState.Faulted)
+        {
+            return;
+        }
+
+        peer.MarkFaulted(reason);
+
+        var count = _faultCounts.GetValueOrDefault(reason);
+
+        if (count != ulong.MaxValue)
+        {
+            _faultCounts[reason] = count + 1;
+        }
+    }
+
     private long CalculateRetainedFrameBytes()
     {
         _retainedFrames.Clear();
@@ -1006,9 +1117,9 @@ public sealed class ServerReplicationService : IDisposable
                     peer.Snapshot.Snapshot?.Frame,
                     frame))
             {
-                peer.MarkFaulted(
-                    ReplicationPeerFaultReason
-                        .RetainedFrameBudgetExceeded);
+                MarkPeerFaulted(
+                    peer,
+                    ReplicationPeerFaultReason.RetainedFrameBudgetExceeded);
             }
         }
     }
@@ -1133,7 +1244,9 @@ public sealed class ServerReplicationService : IDisposable
 
         foreach (var peer in _peers.Values)
         {
-            peer.MarkFaulted(ReplicationPeerFaultReason.WorldRestored);
+            MarkPeerFaulted(
+                peer,
+                ReplicationPeerFaultReason.WorldRestored);
         }
 
 

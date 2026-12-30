@@ -94,6 +94,7 @@ public sealed class MultiplayerServer :
                 SimulationRate = runtime.SimulationRate
             });
         _server.Protocol.PeerClosed += OnPeerClosed;
+        _server.PeerFaulted += OnReplicationPeerFaulted;
         try
         {
             _subscription =
@@ -106,6 +107,15 @@ public sealed class MultiplayerServer :
             throw;
         }
     }
+    private void OnReplicationPeerFaulted(
+        ReplicationPeerFault fault)
+    {
+        Console.WriteLine(
+            $"[{DateTime.Now:HH:mm:ss.fff}] " +
+            $"Replication fault: {fault.ConnectionId}, " +
+            $"Reason: {fault.Reason}");
+    }
+
     private void OnPeerClosed(
     NetworkPeer peer,
     NetworkPeerCloseReason reason)
@@ -434,6 +444,7 @@ public sealed class MultiplayerServer :
 
         try
         {
+            _server.PeerFaulted -= OnReplicationPeerFaulted;
             _server.Protocol.PeerClosed -= OnPeerClosed;
             _server.Dispose();
         }

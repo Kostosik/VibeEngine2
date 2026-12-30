@@ -323,6 +323,12 @@ public sealed class InitialSyncIntegrationTests
         Assert.False(
             fixture.Server.ResetAfterWorldRestore());
 
+        var metrics = fixture.Server.GetMetrics();
+        Assert.Equal(1UL, metrics.WorldRestoredCount);
+        Assert.Equal(0, metrics.ActivePublicationCount);
+        Assert.Equal(0, metrics.ActiveInitialSyncCount);
+        Assert.Equal(0L, metrics.RetainedFrameBytes);
+
         fixture.Client.Disconnect();
 
         Assert.True(
@@ -397,6 +403,9 @@ public sealed class InitialSyncIntegrationTests
             new ClientReplicationChannel(
                 client,
                 fixture.Client);
+
+        var faults = new List<ReplicationPeerFault>();
+        serverChannel.PeerFaulted += faults.Add;
 
         var endpoint = new NetworkListenEndpoint(
             "replication-stream-server",
@@ -519,6 +528,7 @@ public sealed class InitialSyncIntegrationTests
         Assert.Equal(0, fixture.ClientMap.Count);
 
         Assert.Equal(0, fixture.Server.PeerCount);
+        Assert.Empty(faults);
 
         Assert.False(
             clientChannel.AuthorityConnection.IsValid);
@@ -526,6 +536,176 @@ public sealed class InitialSyncIntegrationTests
         Assert.Equal(
             ClientReplicationState.Disconnected,
             fixture.Client.State);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NetworkChannel_FaultNotifications_AreIsolatedAndDeliveredOnce(
+        bool disconnectBeforeChannelUpdate)
+    {
+        var time = new ManualTimeProvider();
+
+        using var fixture = new Fixture(
+            new ServerReplicationOptions
+            {
+                InitialSyncTimeout = TimeSpan.FromSeconds(5)
+            },
+            time);
+
+        var identity = new NetworkProtocolIdentity(
+            1,
+            new Guid("12345678-1234-5678-9abc-123456789abc"),
+            3);
+
+        using var server = new NetworkSession(
+            new LoopbackTransport(),
+            new NetworkProtocolOptions(
+                NetworkProtocolRole.Server,
+                identity));
+
+        using var firstClient = new NetworkSession(
+            new LoopbackTransport(),
+            new NetworkProtocolOptions(
+                NetworkProtocolRole.Client,
+                identity));
+
+        using var secondClient = new NetworkSession(
+            new LoopbackTransport(),
+            new NetworkProtocolOptions(
+                NetworkProtocolRole.Client,
+                identity));
+
+        using var channel = new ServerReplicationChannel(
+            server,
+            fixture.Server,
+            _ => 1);
+
+        var endpoint = new NetworkListenEndpoint(
+            "replication-fault-server",
+            28271);
+
+        server.Start(endpoint);
+
+        ConnectionId Admit(
+            NetworkSession client,
+            NetworkListenEndpoint clientEndpoint)
+        {
+            client.Start(clientEndpoint);
+
+            client.Connect(
+                new NetworkEndpoint(
+                    endpoint.Host,
+                    endpoint.Port));
+
+            for (var i = 0; i < 10; i++)
+            {
+                client.Update();
+                server.Update();
+            }
+
+            var clientPeer = Assert.Single(client.Protocol!.Peers);
+            Assert.Equal(NetworkPeerState.Admitted, clientPeer.State);
+
+            var serverPeer = Assert.Single(
+                server.Protocol!.Peers.Where(
+                    peer => peer.ClientId == clientPeer.ClientId));
+
+            Assert.True(channel.TryRegisterPeer(serverPeer.ConnectionId));
+
+            return serverPeer.ConnectionId;
+        }
+
+        var first = Admit(
+            firstClient,
+            new NetworkListenEndpoint(
+                "replication-fault-first-client",
+                28272));
+
+        var second = Admit(
+            secondClient,
+            new NetworkListenEndpoint(
+                "replication-fault-second-client",
+                28273));
+
+        var faults = new List<ReplicationPeerFault>();
+        var peerCountsAtNotification = new List<int>();
+        var reentrantErrors = new List<Exception?>();
+        var failingObserverCalls = 0;
+
+        channel.PeerFaulted += _ =>
+        {
+            failingObserverCalls++;
+            throw new InvalidOperationException("Diagnostic observer failed.");
+        };
+
+        channel.PeerFaulted += fault =>
+        {
+            faults.Add(fault);
+            peerCountsAtNotification.Add(fixture.Server.PeerCount);
+
+            reentrantErrors.Add(Record.Exception(() =>
+            {
+                channel.Update();
+            }));
+
+            reentrantErrors.Add(Record.Exception(() =>
+            {
+                channel.TryRegisterPeer(fault.ConnectionId);
+            }));
+
+            reentrantErrors.Add(Record.Exception(channel.Dispose));
+        };
+
+        fixture.Server.CaptureCompletedState(new Tick(10));
+
+        // A temporary send rejection is not a terminal fault.
+        Assert.Equal(0, fixture.Server.Update((_, _) => false));
+        channel.Update();
+
+        Assert.Equal(2, fixture.Server.PeerCount);
+        Assert.Empty(faults);
+
+        time.Advance(TimeSpan.FromSeconds(5));
+
+        if (disconnectBeforeChannelUpdate)
+        {
+            // Faults may already exist when a transport disconnect arrives.
+            fixture.Server.Update((_, _) => false);
+            firstClient.Stop();
+            server.Update();
+            Assert.False(server.TryGetConnection(first, out _));
+        }
+
+        channel.Update();
+
+        Assert.Equal(2, faults.Count);
+        Assert.Contains(
+            new ReplicationPeerFault(
+                first,
+                ReplicationPeerFaultReason.InitialSyncTimeout),
+            faults);
+        Assert.Contains(
+            new ReplicationPeerFault(
+                second,
+                ReplicationPeerFaultReason.InitialSyncTimeout),
+            faults);
+
+        Assert.Equal(2, failingObserverCalls);
+        Assert.Equal(2, peerCountsAtNotification.Count);
+        Assert.All(peerCountsAtNotification, count => Assert.Equal(0, count));
+        Assert.Equal(6, reentrantErrors.Count);
+        Assert.All(
+            reentrantErrors,
+            error => Assert.IsType<InvalidOperationException>(error));
+
+        Assert.False(fixture.Server.TryGetPeerState(first, out _));
+        Assert.False(fixture.Server.TryGetPeerState(second, out _));
+
+        channel.Update();
+
+        Assert.Equal(2, faults.Count);
+        Assert.Equal(2, failingObserverCalls);
     }
 
     [Fact]
@@ -633,6 +813,11 @@ public sealed class InitialSyncIntegrationTests
 
         fixture.AssertPeerState(
             ServerReplicationPeerState.Faulted);
+
+        Assert.False(fixture.Server.TryAcceptSnapshotConfirmation(
+            fixture.Connection, 1, payload));
+        Assert.Equal(1UL, fixture.Server.GetMetrics()
+            .GetFaultCount(ReplicationPeerFaultReason.InvalidSnapshotConfirmation));
     }
 
     [Fact]
@@ -796,6 +981,11 @@ public sealed class InitialSyncIntegrationTests
 
         Assert.True(server.HasActivePublication);
 
+        var metrics = server.GetMetrics();
+        Assert.Equal(3UL, metrics.RejectedSendCount);
+        Assert.Equal(1, metrics.ActivePublicationCount);
+        Assert.Equal(0, metrics.ActiveInitialSyncCount);
+
         // Slow peer becomes available again.
         Assert.Equal(1, server.Update(Deliver));
 
@@ -822,6 +1012,8 @@ public sealed class InitialSyncIntegrationTests
 
         Assert.Equal(3, fastPackets.Count);
 
+        Assert.Equal(0, server.GetMetrics().ActivePublicationCount);
+        Assert.Equal(3UL, server.GetMetrics().RejectedSendCount);
         Assert.False(server.HasActivePublication);
         Assert.False(server.HasPendingFrame);
     }
@@ -967,6 +1159,10 @@ public sealed class InitialSyncIntegrationTests
         Assert.Equal(
             retainedBytes,
             server.RetainedFrameBytes);
+        var retainedMetrics = server.GetMetrics();
+        Assert.Equal(retainedBytes, retainedMetrics.RetainedFrameBytes);
+        Assert.Equal(2, retainedMetrics.ActiveInitialSyncCount);
+        Assert.Equal(2UL, retainedMetrics.RejectedSendCount);
 
         Assert.True(
             server.TryGetPeerState(firstPeer, out var firstState));
@@ -1029,6 +1225,12 @@ public sealed class InitialSyncIntegrationTests
 
         Assert.False(server.HasActiveInitialSnapshot);
 
+        var evictionMetrics = server.GetMetrics();
+        Assert.Equal(2UL, evictionMetrics.RetainedFrameBudgetExceededCount);
+        Assert.Equal(0, evictionMetrics.ActiveInitialSyncCount);
+        Assert.Equal(retainedBytes, evictionMetrics.RetainedFrameBytes);
+        Assert.Equal(0UL, retainedMetrics.RetainedFrameBudgetExceededCount);
+
         Assert.Equal(new Tick(11), server.LastCapturedTick);
 
         // Only the latest frame remains retained.
@@ -1070,8 +1272,14 @@ public sealed class InitialSyncIntegrationTests
             retainedBytes,
             server.RetainedFrameBytes);
 
+        // Releasing faulted peers must not lose cumulative fault totals.
+        Assert.True(server.RemovePeer(firstPeer));
+        Assert.True(server.RemovePeer(secondPeer));
+        Assert.Equal(2UL, server.GetMetrics().RetainedFrameBudgetExceededCount);
+
         // Disposed service must reject diagnostic queries.
         server.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => server.GetMetrics());
 
         Assert.Throws<ObjectDisposedException>(() =>
         {
@@ -1101,6 +1309,16 @@ public sealed class InitialSyncIntegrationTests
 
         Assert.True(
             fixture.Server.HasActiveInitialSnapshot);
+
+        var rejectedMetrics = fixture.Server.GetMetrics();
+        Assert.Equal(1UL, rejectedMetrics.RejectedSendCount);
+        Assert.Equal(1, rejectedMetrics.ActiveInitialSyncCount);
+        Assert.Equal(0, rejectedMetrics.ActivePublicationCount);
+        Assert.Equal(fixture.Server.RetainedFrameBytes, rejectedMetrics.RetainedFrameBytes);
+        foreach (var reason in Enum.GetValues<ReplicationPeerFaultReason>())
+        {
+            Assert.Equal(0UL, rejectedMetrics.GetFaultCount(reason));
+        }
 
         Assert.Equal(
             3,
@@ -1142,6 +1360,119 @@ public sealed class InitialSyncIntegrationTests
 
         Assert.False(
             fixture.Server.HasActiveInitialSnapshot);
+
+        var metrics = fixture.Server.GetMetrics();
+        Assert.Equal(1UL, metrics.InitialSyncTimeoutCount);
+        Assert.Equal(0, metrics.ActiveInitialSyncCount);
+
+        fixture.Server.Update(fixture.Deliver);
+        Assert.Equal(1UL, fixture.Server.GetMetrics().InitialSyncTimeoutCount);
+    }
+
+    [Fact]
+    public void Metrics_PublicationTimeout_CountsOnceAfterBackpressure()
+    {
+        var time = new ManualTimeProvider();
+        using var fixture = new Fixture(
+            new ServerReplicationOptions
+            {
+                PublicationTimeout = TimeSpan.FromSeconds(5)
+            },
+            time);
+
+        fixture.StartEmptySnapshot();
+        Assert.True(fixture.Confirm());
+        fixture.CreateEntity(100, 42);
+        fixture.Server.CaptureCompletedState(new Tick(11));
+
+        Assert.Equal(0, fixture.Server.Update((_, _) => false));
+        var blocked = fixture.Server.GetMetrics();
+        Assert.Equal(1UL, blocked.RejectedSendCount);
+        Assert.Equal(1, blocked.ActivePublicationCount);
+        Assert.Equal(0UL, blocked.PublicationTimeoutCount);
+
+        time.Advance(TimeSpan.FromSeconds(5));
+        Assert.Equal(0, fixture.Server.Update((_, _) => false));
+        fixture.AssertPeerState(ServerReplicationPeerState.Faulted);
+
+        var timedOut = fixture.Server.GetMetrics();
+        Assert.Equal(1UL, timedOut.PublicationTimeoutCount);
+        Assert.Equal(1UL, timedOut.RejectedSendCount);
+        Assert.Equal(0, timedOut.ActivePublicationCount);
+        Assert.Equal(0UL, blocked.PublicationTimeoutCount);
+
+        Assert.True(fixture.Server.RemovePeer(fixture.Connection));
+        Assert.Equal(1UL, fixture.Server.GetMetrics().PublicationTimeoutCount);
+    }
+
+    [Fact]
+    public void Metrics_SendFailure_IsNotARejectedSend()
+    {
+        using var fixture = new Fixture();
+        fixture.Server.CaptureCompletedState(new Tick(10));
+        fixture.Connect();
+
+        var failure = new InvalidOperationException("Sender failed.");
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(
+            () => fixture.Server.Update((_, _) => throw failure)));
+
+        fixture.AssertPeerState(ServerReplicationPeerState.Faulted);
+        var metrics = fixture.Server.GetMetrics();
+        Assert.Equal(1UL, metrics.SendFailureCount);
+        Assert.Equal(0UL, metrics.RejectedSendCount);
+        Assert.Equal(0, metrics.ActiveInitialSyncCount);
+
+        // World restore must preserve the first reason and not count twice.
+        var snapshot = fixture.ServerWorld.CreateSnapshot();
+        fixture.ServerWorld.RestoreSnapshot(snapshot);
+        Assert.True(fixture.Server.ResetAfterWorldRestore());
+        Assert.Equal(1UL, fixture.Server.GetMetrics().SendFailureCount);
+        Assert.Equal(0UL, fixture.Server.GetMetrics().WorldRestoredCount);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Metrics_WorldRestoredDuringSend_PreservesActualFaultReason(
+        bool accepted)
+    {
+        using var fixture = new Fixture();
+        var server = fixture.Server;
+        var snapshot = fixture.ServerWorld.CreateSnapshot();
+
+        server.CaptureCompletedState(new Tick(10));
+        fixture.Connect();
+
+        var secondPeer = new ConnectionId(2);
+        Assert.True(server.TryAddPeer(secondPeer, 1));
+
+        ConnectionId interruptedPeer = default;
+        Assert.Throws<InvalidOperationException>(() => server.Update(
+            (connectionId, _) =>
+            {
+                interruptedPeer = connectionId;
+                fixture.ServerWorld.RestoreSnapshot(snapshot);
+                return accepted;
+            }));
+
+        Assert.False(server.IsWorldStateCurrent);
+        Assert.True(server.TryGetPeerFaultReason(interruptedPeer, out var reason));
+        Assert.Equal(ReplicationPeerFaultReason.WorldRestored, reason);
+
+        Assert.True(server.ResetAfterWorldRestore());
+
+        Assert.True(server.TryGetPeerFaultReason(fixture.Connection, out reason));
+        Assert.Equal(ReplicationPeerFaultReason.WorldRestored, reason);
+        Assert.True(server.TryGetPeerFaultReason(secondPeer, out reason));
+        Assert.Equal(ReplicationPeerFaultReason.WorldRestored, reason);
+
+        var metrics = server.GetMetrics();
+        Assert.Equal(0UL, metrics.SendFailureCount);
+        Assert.Equal(2UL, metrics.WorldRestoredCount);
+        Assert.Equal(accepted ? 0UL : 1UL, metrics.RejectedSendCount);
+        Assert.Equal(0, metrics.ActiveInitialSyncCount);
+        Assert.Equal(0, metrics.ActivePublicationCount);
+        Assert.Equal(0L, metrics.RetainedFrameBytes);
     }
 
     private readonly record struct TestComponent(

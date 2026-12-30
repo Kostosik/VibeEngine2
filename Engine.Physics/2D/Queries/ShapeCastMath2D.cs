@@ -141,6 +141,19 @@ internal static class ShapeCastMath2D
         return (absolute * absolute).CompareTo(square);
     }
 
+    // Q48 circle contact vectors may be wider than a long. Preserve their
+    // direction with at most 45 magnitude bits; this bounds the largest products
+    // of a dot-product projection of any Fixed32 displacement below Int128.
+    internal static RawVector MotionDirection(Int128 x, Int128 y)
+    {
+        var max = Int128.Max(Int128.Abs(x), Int128.Abs(y));
+        var shift = max > ((Int128)1 << 44) ? (int)Int128.Log2(max) - 44 : 0;
+        // Truncate magnitudes symmetrically, keeping the sign under reflections.
+        static long Shift(Int128 value, int shift) =>
+            (long)(value < 0 ? -(Int128.Abs(value) >> shift) : value >> shift);
+        return new(Shift(x, shift), Shift(y, shift));
+    }
+
     internal static FixedVector2 Normal(RawVector v) => Normal(v.X, v.Y);
 
     internal static FixedVector2 Normal(Int128 x, Int128 y)

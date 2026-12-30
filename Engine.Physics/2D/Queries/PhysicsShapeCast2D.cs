@@ -8,9 +8,13 @@ namespace Engine.Physics.Queries;
 
 internal static class PhysicsShapeCast2D
 {
-    internal readonly record struct Contact(TimeBracket Time, FixedVector2 Normal, bool StartedOverlapping)
+    internal readonly record struct Contact(
+        TimeBracket Time, FixedVector2 Normal, bool StartedOverlapping, RawVector MotionNormal)
     {
-        public static Contact Overlap => new(default, FixedVector2.Zero, true);
+        public Contact(TimeBracket time, RawVector normal)
+            : this(time, ShapeCastMath2D.Normal(normal), false, normal) { }
+
+        public static Contact Overlap => new(default, FixedVector2.Zero, true, default);
     }
 
     public static void ValidateSource(PhysicsColliderProxy proxy)
@@ -35,7 +39,7 @@ internal static class PhysicsShapeCast2D
 
     public static bool TryCast(
         PhysicsColliderProxy moving, PhysicsColliderProxy target,
-        FixedVector2 displacement, out Contact contact)
+        FixedVector2 displacement, out Contact contact, bool blockingOnly = false)
     {
         var delta = new RawVector(displacement);
         if (!SweptBoundsIntersect(moving.Bounds, target.Bounds, delta))
@@ -50,7 +54,7 @@ internal static class PhysicsShapeCast2D
             return CastCircle(
                 new RawVector(moving.WorldPosition) - new RawVector(target.WorldPosition),
                 delta, (long)moving.Collider.Shape.Circle.Radius.RawValue +
-                target.Collider.Shape.Circle.Radius.RawValue, out contact);
+                target.Collider.Shape.Circle.Radius.RawValue, out contact, blockingOnly);
         }
 
         var aCount = aCircle ? 0 : VertexCount(moving);
@@ -70,17 +74,17 @@ internal static class PhysicsShapeCast2D
 
             if (aCircle)
                 return CastCirclePolygon(new RawVector(moving.WorldPosition),
-                    moving.Collider.Shape.Circle.Radius.RawValue, delta, b, out contact);
+                    moving.Collider.Shape.Circle.Radius.RawValue, delta, b, out contact, blockingOnly);
             if (bCircle)
             {
                 if (!CastCirclePolygon(new RawVector(target.WorldPosition),
-                        target.Collider.Shape.Circle.Radius.RawValue, -delta, a, out contact))
+                        target.Collider.Shape.Circle.Radius.RawValue, -delta, a, out contact, blockingOnly))
                     return false;
-                contact = contact with { Normal = -contact.Normal };
+                contact = contact with { Normal = -contact.Normal, MotionNormal = -contact.MotionNormal };
                 return true;
             }
 
-            return CastPolygons(a, b, delta, out contact);
+            return CastPolygons(a, b, delta, out contact, blockingOnly);
         }
         finally
         {
@@ -159,20 +163,22 @@ internal static class PhysicsShapeCast2D
 
     private static bool CastPolygons(
         ReadOnlySpan<RawVector> a, ReadOnlySpan<RawVector> b,
-        RawVector delta, out Contact contact)
+        RawVector delta, out Contact contact, bool blockingOnly)
     {
         contact = default;
         var enter = Rational.Zero;
-        var exit = Rational.One;
+        // For blocking motion, keep the exit bound beyond t=1 so an
+        // inward endpoint contact is distinct from a single-instant graze.
+        var exit = blockingOnly ? new Rational(2, 1) : Rational.One;
         RawVector entryNormal = default;
         RawVector touchNormal = default;
         var initialContact = true;
         var initialOverlap = true;
         var inward = true;
         if (!ClipAxes(a, a, b, delta, ref enter, ref exit, ref entryNormal,
-                ref touchNormal, ref initialContact, ref initialOverlap, ref inward) ||
+                ref touchNormal, ref initialContact, ref initialOverlap, ref inward, blockingOnly) ||
             !ClipAxes(b, a, b, delta, ref enter, ref exit, ref entryNormal,
-                ref touchNormal, ref initialContact, ref initialOverlap, ref inward))
+                ref touchNormal, ref initialContact, ref initialOverlap, ref inward, blockingOnly))
             return false;
 
         if (initialContact)
@@ -185,18 +191,21 @@ internal static class PhysicsShapeCast2D
             if (!inward)
                 return false;
 
-            contact = new(default, Normal(touchNormal), false);
+            contact = new(default, touchNormal);
             return true;
         }
 
-        contact = new(enter.Bracket(), Normal(entryNormal), false);
+        if (blockingOnly && (enter.CompareTo(Rational.One) > 0 || enter.CompareTo(exit) >= 0))
+            return false;
+
+        contact = new(enter.Bracket(), entryNormal);
         return true;
     }
 
     private static bool ClipAxes(
         ReadOnlySpan<RawVector> axes, ReadOnlySpan<RawVector> a, ReadOnlySpan<RawVector> b,
         RawVector delta, ref Rational enter, ref Rational exit, ref RawVector entryNormal,
-        ref RawVector touchNormal, ref bool initialContact, ref bool initialOverlap, ref bool inward)
+        ref RawVector touchNormal, ref bool initialContact, ref bool initialOverlap, ref bool inward, bool blockingOnly)
     {
         for (var i = 0; i < axes.Length; i++)
         {
@@ -217,7 +226,10 @@ internal static class PhysicsShapeCast2D
 
             if (speed == 0)
             {
-                if (maxA < minB || maxB < minA)
+                // A stationary separating/touching axis means the two
+                // interiors can never intersect during this translation.
+                if (maxA < minB || maxB < minA ||
+                    (blockingOnly && (maxA == minB || maxB == minA)))
                     return false;
                 continue;
             }
@@ -251,7 +263,7 @@ internal static class PhysicsShapeCast2D
         }
     }
 
-    private static bool CastCircle(RawVector p, RawVector delta, long radius, out Contact contact)
+    private static bool CastCircle(RawVector p, RawVector delta, long radius, out Contact contact, bool blockingOnly)
     {
         contact = default;
         var r2 = (Int128)radius * radius;
@@ -266,7 +278,7 @@ internal static class PhysicsShapeCast2D
         {
             if (b >= 0)
                 return false;
-            contact = new(default, Normal(p), false);
+            contact = new(default, p);
             return true;
         }
 
@@ -280,20 +292,27 @@ internal static class PhysicsShapeCast2D
         var cross = (UInt128)Int128.Abs(p.Cross(delta));
         if (cross != 0 && cross > ar2 / cross)
             return false;
-        var root = new Root(-b, a, ar2 - cross * cross);
+        var discriminant = ar2 - cross * cross;
+        if (blockingOnly && discriminant == 0)
+            return false;
+
+        var root = new Root(-b, a, discriminant);
         if (root.CompareTo(Rational.One) > 0)
             return false;
 
         var time = root.Bracket();
-        contact = new(time, Normal(
-            (Int128)p.X * TimeScale + (Int128)delta.X * time.Lower,
-            (Int128)p.Y * TimeScale + (Int128)delta.Y * time.Lower), false);
+        var nx = (Int128)p.X * TimeScale + (Int128)delta.X * time.Lower;
+        var ny = (Int128)p.Y * TimeScale + (Int128)delta.Y * time.Lower;
+        // Keep the public normal unchanged and retain extra precision for
+        // motion. Bound the raw direction so projection products fit Int128.
+        var motionNormal = blockingOnly ? MotionDirection(nx, ny) : default;
+        contact = new(time, Normal(nx, ny), false, motionNormal);
         return true;
     }
 
     private static bool CastCirclePolygon(
         RawVector center, long radius, RawVector delta,
-        ReadOnlySpan<RawVector> vertices, out Contact contact)
+        ReadOnlySpan<RawVector> vertices, out Contact contact, bool blockingOnly)
     {
         contact = default;
         var r2 = (UInt128)radius * (UInt128)radius;
@@ -347,7 +366,7 @@ internal static class PhysicsShapeCast2D
         {
             if (delta.Dot(touchNormal) >= 0)
                 return false;
-            contact = new(default, Normal(touchNormal), false);
+            contact = new(default, touchNormal);
             return true;
         }
 
@@ -370,11 +389,11 @@ internal static class PhysicsShapeCast2D
                 if (root.CompareTo(Rational.One) <= 0 &&
                     InSegment(root, p.Dot(edge), delta.Dot(edge), length2))
                 {
-                    SelectEarlier(new(root.Bracket(), Normal(outward), false), ref found, ref contact);
+                    SelectEarlier(new(root.Bracket(), outward), ref found, ref contact);
                 }
             }
 
-            if (CastCircle(p, delta, radius, out var vertex))
+            if (CastCircle(p, delta, radius, out var vertex, blockingOnly))
                 SelectEarlier(vertex, ref found, ref contact);
         }
         return found;

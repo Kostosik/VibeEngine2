@@ -1430,6 +1430,51 @@ public sealed class InitialSyncIntegrationTests
         Assert.Equal(0UL, fixture.Server.GetMetrics().WorldRestoredCount);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Metrics_WorldRestoredDuringSend_PreservesActualFaultReason(
+        bool accepted)
+    {
+        using var fixture = new Fixture();
+        var server = fixture.Server;
+        var snapshot = fixture.ServerWorld.CreateSnapshot();
+
+        server.CaptureCompletedState(new Tick(10));
+        fixture.Connect();
+
+        var secondPeer = new ConnectionId(2);
+        Assert.True(server.TryAddPeer(secondPeer, 1));
+
+        ConnectionId interruptedPeer = default;
+        Assert.Throws<InvalidOperationException>(() => server.Update(
+            (connectionId, _) =>
+            {
+                interruptedPeer = connectionId;
+                fixture.ServerWorld.RestoreSnapshot(snapshot);
+                return accepted;
+            }));
+
+        Assert.False(server.IsWorldStateCurrent);
+        Assert.True(server.TryGetPeerFaultReason(interruptedPeer, out var reason));
+        Assert.Equal(ReplicationPeerFaultReason.WorldRestored, reason);
+
+        Assert.True(server.ResetAfterWorldRestore());
+
+        Assert.True(server.TryGetPeerFaultReason(fixture.Connection, out reason));
+        Assert.Equal(ReplicationPeerFaultReason.WorldRestored, reason);
+        Assert.True(server.TryGetPeerFaultReason(secondPeer, out reason));
+        Assert.Equal(ReplicationPeerFaultReason.WorldRestored, reason);
+
+        var metrics = server.GetMetrics();
+        Assert.Equal(0UL, metrics.SendFailureCount);
+        Assert.Equal(2UL, metrics.WorldRestoredCount);
+        Assert.Equal(accepted ? 0UL : 1UL, metrics.RejectedSendCount);
+        Assert.Equal(0, metrics.ActiveInitialSyncCount);
+        Assert.Equal(0, metrics.ActivePublicationCount);
+        Assert.Equal(0L, metrics.RetainedFrameBytes);
+    }
+
     private readonly record struct TestComponent(
         int Value);
 

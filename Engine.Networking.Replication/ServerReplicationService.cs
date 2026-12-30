@@ -968,22 +968,47 @@ public sealed class ServerReplicationService : IDisposable
 
         globalBudget.Consume(size);
 
+        bool accepted;
+
         try
         {
-            if (!sender(peer.ConnectionId, payload))
-            {
-                // Transport backpressure does not invalidate
-                // the replication stream. Count rejected attempts, not packets.
-                if (_rejectedSendCount != ulong.MaxValue)
-                {
-                    _rejectedSendCount++;
-                }
+            accepted = sender(peer.ConnectionId, payload);
+        }
+        catch
+        {
+            MarkPeerFaulted(
+                peer,
+                ReplicationPeerFaultReason.SendFailure);
 
-                return false;
-            }
+            throw;
+        }
+
+        // Count rejected attempts, not distinct packets.
+        if (!accepted && _rejectedSendCount != ulong.MaxValue)
+        {
+            _rejectedSendCount++;
+        }
+
+        // A sender may have restored the World before returning.
+        // In that case the stream is invalid regardless of acceptance.
+        // Preserve the actual fault reason before the outer restore reset.
+        if (!IsWorldStateCurrent)
+        {
+            MarkPeerFaulted(
+                peer,
+                ReplicationPeerFaultReason.WorldRestored);
 
             EnsureWorldStateCurrent();
+        }
 
+        if (!accepted)
+        {
+            // Ordinary backpressure leaves the replication stream unchanged.
+            return false;
+        }
+
+        try
+        {
             peer.CommitValidatedSent(envelope);
 
             return true;

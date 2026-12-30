@@ -5,7 +5,7 @@
 **Исходная ревизия:** `0d78d73ccf05eae73bee7947c03ef642e6b16862`  
 **Связанный документ:** [Сетевая архитектура](../architecture/NETWORKING.md)  
 **Статус:** WebSocket localhost transport подтверждён; Browser WebAssembly → Kestrel используется в реальном BomberMan sample. Архитектурный server-authoritative baseline NET-01–06 реализован; end-to-end MVP и production gates остаются открытыми.  
-**Последнее обновление:** 25.12.2026.  
+**Последнее обновление:** 31.12.2026.  
 **Проверочные ревизии:** VibeEngine2 `5e57dc106f9168447fa8e064c58c3854c924e9e2`; BomberMan `97e2aba43e196ccc871d1e2423d205ef030ba7e1`.
 
 ---
@@ -151,7 +151,7 @@ BomberMan подтверждает, что текущие сетевые transpo
 3. **WSS** требуется для размещения за HTTPS-origin и публичного защищённого доступа. TLS, сертификаты, reverse proxy, Origin policy и deployment security не входят в подтверждение localhost сценария.
 4. **WebTransport** остаётся альтернативным backend для ситуации, когда browser game потребует Unreliable datagrams наряду с Reliable streams. Его server feasibility и совместимость datagrams не подтверждены. Не реализовывать WebTransport только ради симметрии transport API.
 5. Существующие UDP и `ReliableNetworkTransport` сохраняются. LiteNetLib не добавляется в текущий MVP.
-6. Одна `NetworkSession` использует одну транспортную реализацию. WebSocket и WebTransport — альтернативные backend, а не автоматически объединяемые каналы.
+6. Одна `NetworkSession` использует одну транспортную реализацию в текущем baseline. WebSocket и WebTransport — альтернативные backend, а не автоматически объединяемые каналы. Одновременное обслуживание подключений разных backend через одну составную транспортную реализацию запланировано в этапе 11.
 
 Для localhost-first multiplayer WebSocket считается достаточной отправной точкой для Reliable сообщений. Переход к WebTransport определяется потребностью конкретной игры в Unreliable browser delivery.
 
@@ -464,6 +464,39 @@ Client Apply: 320 B/entity вместо 800 (−60%). Live Update 10 000: диа
 
 **Критерий завершения:** известны измеренные пределы выбранной конфигурации, есть диагностические средства и документированная политика отказов/перегрузки.
 
+## Этап 11. Multi-Transport Server Composition
+
+**Статус:** [ ] Запланирован.
+
+**Цель:** обеспечить одновременное подключение клиентов с разными сетевыми транспортами к одному авторитетному серверу, одной Game Session и одному World. Первый целевой сценарий — Desktop Client через UDP + `ReliableNetworkTransport` и Browser Client через WebSocket + Kestrel.
+
+### Архитектурное направление
+
+- Реализовать композицию нескольких transport backend через общий `INetworkTransport` (рабочее название — `CompositeNetworkTransport`) в `Engine.Networking`, сохранив одну `NetworkSession` и существующий серверный контур. Не дублировать protocol admission, Game Session, ownership, command ingress, replication и Simulation.
+- Композиция не должна зависеть от конкретных UDP/WebSocket реализаций, ASP.NET Core или браузерных API. Конкретные backend, listener endpoints и их конфигурацию выбирает серверное приложение. Поддержать произвольное число backend; обычный single-transport сценарий сохраняется.
+- Один peer использует один транспорт в рамках своего подключения. Не вводить автоматическое объединение каналов разных backend для одного peer, миграцию транспорта или резервирование соединения в этом этапе.
+- Сохранить общую архитектуру Dedicated Server и Listen Server; transport-specific поведение не должно проникать в игровые правила или ECS.
+
+### Задачи
+
+11.1. После стабилизации end-to-end baseline этапов 8/9 и устранения известных проблем replication backpressure (NET-06.1) проверить актуальные transport/session contracts, ownership ресурсов и активные изменения. До реализации согласовать минимальные изменения публичного API.
+
+11.2. Реализовать маршрутизацию подключений и пакетов: уникальный в пределах композиции ConnectionId, двустороннее соответствие глобального идентификатора паре (backend, локальный ConnectionId), корректные receive/send/disconnect events, защита от устаревших событий при переиспользовании идентификаторов. Не смешивать transport identity с NetworkClientId и ParticipantId.
+
+11.3. Определить возможности доставки и допустимый размер payload для конкретного соединения, а не только для всей NetworkSession. Сохранять семантику Reliable/Unreliable и ordering; не подменять Unreliable на Reliable молча. Согласовать общую политику выбора режима доставки для UDP и WebSocket. Учитывать реальные лимиты transport, protocol envelope и replication packetization; initial sync и обычная репликация должны укладываться в эффективный бюджет соответствующего peer без скрытой зависимости от более крупного лимита другого backend. Не вводить новую универсальную фрагментацию без отдельного обоснования.
+
+11.4. Обеспечить независимую конфигурацию listener endpoints, запуск, polling, остановку и освобождение ресурсов backend. Определить владение transport и Kestrel lifecycle, поведение при частичном отказе запуска и корректную очистку mappings. Не допускать starvation при polling, общих неограниченных очередей и распространения временного backpressure или отказа одного peer/backend на исправные подключения; использовать механизмы NET-06.1.
+
+11.5. Подключить композицию к существующей Server Composition. Оба транспорта должны использовать одинаковые protocol/game admission, reconnect/resume, ownership, command ingress и initial synchronization. Проверить одновременную работу Desktop и Browser клиентов в одном Game Session/World, общую Simulation, взаимную репликацию и независимое отключение/повторное подключение. Не ослаблять авторизацию или transport/security ограничения этапа 3.
+
+11.6. Добавить целевые тесты маршрутизации, коллизий локальных ConnectionId, stale events, delivery capabilities, payload budgets, lifecycle и изоляции отказов. Выполнить один сквозной сценарий с реальными UDP и Browser WebSocket клиентами на одном Dedicated Server; проверить также существующую single-transport и Listen Server композицию. Оценить overhead маршрутизации, аллокации, polling fairness и рост bounded collections при смешанной нагрузке относительно single-transport baseline. Документировать конфигурацию, гарантии и ограничения.
+
+**Границы:** WebTransport не реализуется в рамках этапа. Он может быть добавлен позже как ещё один независимый backend после подтверждения потребности и feasibility. Не включать matchmaking, transport switching, multi-server/sharding, новые модели Simulation, расширенный interest management или замену существующих transport providers. Production WSS и безопасность публичных UDP соединений остаются самостоятельными обязательными условиями публичного deployment.
+
+**Зависимости и приоритет:** этап следует за устойчивым single-transport MVP и peer isolation; завершение всех независимых оптимизаций этапа 10 не является обязательной архитектурной предпосылкой. Этап не блокирует начало разработки игры на одном транспорте, но необходим для целевого сценария одновременного кроссплатформенного multiplayer на общем сервере с UDP и WebSocket.
+
+**Критерий завершения:** один Dedicated Server одновременно принимает UDP и WebSocket клиентов, допускает их в одну Game Session и реплицирует один World через существующий authoritative pipeline. Маршрутизация, delivery guarantees и размеры пакетов корректны для каждого peer; отключение, перегрузка или отказ одного подключения не нарушают обслуживание остальных. Существующие single-transport сценарии сохраняют работоспособность; ограничения и результаты целевых проверок документированы.
+
 ## 5. Архитектурные решения, которые нужно закрыть до соответствующих этапов
 
 Эти пункты намеренно не превращены в заранее утверждённые API. Решения принимаются перед реализацией зависимого этапа.
@@ -479,6 +512,7 @@ Client Apply: 320 B/entity вместо 800 (−60%). Live Update 10 000: диа
 | Ownership contract | До этапа 6 | Проверка прав на уровне Engine-механизма и/или Game |
 | Replication apply point и ordering | До этапа 7 | Tick/sequence, initial sync, stale update handling |
 | Целевое число игроков | До настройки лимитов и этапа 10 | Расчёт очередей, памяти, bandwidth и частоты обновления |
+| Multi-Transport Composition | До этапа 11 | Глобальная transport identity, per-connection delivery capabilities и payload budgets, конфигурация endpoints, ownership и изоляция backend |
 
 ## 6. Что не входит в обязательный первый baseline
 
@@ -490,6 +524,7 @@ Client Apply: 320 B/entity вместо 800 (−60%). Live Update 10 000: диа
 - Client-side prediction и reconciliation.
 - Сложный interest management и spatial subscriptions.
 - Matchmaking, lobby browser, relay и NAT traversal.
+- Одновременное обслуживание разных transport backend одной NetworkSession (этап 11).
 - Несколько независимых Game Sessions в одном серверном процессе.
 - Перемещение игроков между серверными процессами/shards.
 - Persistence между серверными инстансами.
@@ -545,5 +580,5 @@ Bounded transport baseline этапа 3 интегрирован в master че�
 - **Listen Server:** остаётся обязательным end-to-end критерием архитектуры, фактический запуск общей композиции остаётся проверкой этапа 4, полный игровой сценарий зависит от Game Session и Command Ingress.
 - **Delta replication, compression и interest management:** после полного snapshot lifecycle и измерений.
 
-**Критерии следующих этапов:** приведены в разделах 8–10 этапов реализации. Незакрытые production gates этапа 3 и проверки этапа 4 сохраняются.
+**Критерии следующих этапов:** приведены в этапах 8–11. Multi-Transport Server Composition запланирован после стабилизации базового multiplayer; текущие задачи MVP и NET-06.1 сохраняют приоритет. Незакрытые production gates этапа 3 и проверки этапа 4 сохраняются.
 

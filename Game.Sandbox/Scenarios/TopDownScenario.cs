@@ -115,8 +115,8 @@ public sealed class TopDownScenario :
     public int NavigationPathPointCount =>
         _navigationPath?.Coordinates.Count ?? 0;
 
-    public float NavigationPathCost =>
-        _navigationPath?.TotalCost ?? 0.0f;
+    public double NavigationPathCost =>
+        _navigationPath?.TotalCost ?? 0.0;
 
     public TopDownScenario(
         EngineRuntime runtime,

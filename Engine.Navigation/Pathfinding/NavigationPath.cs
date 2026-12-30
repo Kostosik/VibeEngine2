@@ -4,7 +4,7 @@ public sealed class NavigationPath
 {
     public NavigationPath(
         IReadOnlyList<NavigationCoordinate> coordinates,
-        float totalCost)
+        double totalCost)
     {
         ArgumentNullException.ThrowIfNull(
             coordinates);
@@ -16,8 +16,8 @@ public sealed class NavigationPath
                 nameof(coordinates));
         }
 
-        if (float.IsNaN(totalCost) ||
-            float.IsInfinity(totalCost) ||
+        if (double.IsNaN(totalCost) ||
+            double.IsInfinity(totalCost) ||
             totalCost < 0.0f)
         {
             throw new ArgumentOutOfRangeException(
@@ -25,7 +25,7 @@ public sealed class NavigationPath
         }
 
         Coordinates =
-            coordinates.ToArray();
+            Array.AsReadOnly(coordinates.ToArray());
 
         TotalCost =
             totalCost;
@@ -33,5 +33,6 @@ public sealed class NavigationPath
 
     public IReadOnlyList<NavigationCoordinate> Coordinates { get; }
 
-    public float TotalCost { get; }
+    /// <summary>Accumulated entry cost expressed as a double; the exact sum may be rounded.</summary>
+    public double TotalCost { get; }
 }

@@ -50,7 +50,7 @@ public sealed class NavigationPathfinderTests
         Assert.NotNull(path);
 
         Assert.Equal(
-            7.6f,
+            7.6,
             path!.TotalCost,
             4);
     }
@@ -92,7 +92,7 @@ public sealed class NavigationPathfinderTests
             path.Coordinates[^1]);
 
         Assert.Equal(
-            4.0f,
+            4.0,
             path.TotalCost);
     }
 
@@ -154,7 +154,7 @@ public sealed class NavigationPathfinderTests
             path);
 
         Assert.Equal(
-            4.0f,
+            4.0,
             path!.TotalCost);
     }
 }

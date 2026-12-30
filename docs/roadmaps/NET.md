@@ -398,6 +398,36 @@ Client Apply: 320 B/entity вместо 800 (−60%). Live Update 10 000: диа
 
 **Ограничения:** full-state replication без delta, compression, per-client spatial interest, interpolation/prediction; бюджеты encoded bytes не равны полному heap footprint. Registry не поддерживает конкурентное изменение регистраций. Полная Desktop/Browser игровая композиция, публичная безопасность и нагрузочная проверка остаются открытыми.
 
+
+### Результат NET-06.1 — Replication Backpressure & Peer Isolation (31.12.2026)
+
+**Статус:** реализация BP-01–BP-04 завершена; интеграция в master выполнена с ограничениями (READY WITH LIMITATIONS). BP-05: автоматические проверки и benchmark пройдены, реальная проверка Windows Desktop Client и графического Listen Server остаётся открытой.
+
+- BP-01: отказ транспорта принять пакет — временный backpressure, не terminal fault. Sequence и курсор продвигаются только после принятия пакета; отклонённая отправка может быть повторена.
+- BP-02: публикации и их таймауты независимы для каждого peer; медленный участник не удерживает глобальный барьер. Кадр и encoded cache могут совместно использоваться несколькими peers.
+- BP-03: независимый initial sync с сохранением `MaxConcurrentInitialSyncs`; общий бюджет `MaxRetainedFrameBytes` учитывает уникальные encoded frames (включая последний). При превышении освобождается старейший удерживаемый кадр, кроме последнего; удерживающие его peers переходят в Faulted.
+- BP-04: первичная причина `ReplicationPeerFaultReason` сохраняется до удаления состояния. `ServerReplicationChannel.PeerFaulted` / `ServerComposition.PeerFaulted` передают структурированное уведомление после очистки и запроса disconnect, если он необходим; исключения подписчиков изолированы. `GetMetrics()` / `GetReplicationMetrics()` предоставляют счётчики отклонённых попыток, terminal faults по причинам и текущие gauges. Способ логирования определяет приложение; Game.Sandbox пишет причину replication fault в консоль. Restore во время отправки классифицируется как WorldRestored независимо от принятия пакета.
+- Протокол, transport architecture и модель потоков не изменены. Engine.Runtime не получил обязательную зависимость от Networking.
+
+**Интеграция:** [PR #34](https://github.com/Kostosik/VibeEngine2/pull/34). Согласованный SHA `89535a9bdd7d7e2b8fb5ff5654f9af35e8fc8b6e`; проверенный SHA после обновления относительно master `c0f6585bcb0b14e8cf9ff1387a4556204a5384db`; merge SHA `8229a7303b7de552683ff8f29cf7cdf27881f2d6`. Дерево merge совпадает с проверенным деревом `e8e1eb3125f29009c1fbbd323aba46fb123df3b2`.
+
+**Проверки:** облачный Debian 13, .NET SDK 8.0.428, runtime 8.0.34. Целевая Release-сборка Engine.Tests (включая Game.Sandbox и Networking/Replication/Composition) успешна; фильтр `Engine.Tests.Networking` — 335/335, 0 ошибок, 0 пропущенных. После merge на идентичном дереве Replication и ServerCompositionTests — 120/120, 0 ошибок, 0 пропущенных. Сборка Engine.Benchmarks Release — 0 ошибок. Это целевые Linux-проверки, не полная Windows/Browser сборка.
+
+**Replication Performance Benchmark:** baseline до NET-06.1 `41286af5dd398e22ac5e9b7f0f3358e46b6e53b6` (два сохранённых прогона); итоговый проверенный SHA выше; .NET 8.0.34, 9 logical processors, 9 samples. Диапазон baseline в таблице — медианы двух прогонов.
+
+| Сценарий | Baseline, мс/op | NET-06.1, мс/op | Baseline, B/op | NET-06.1, B/op |
+|---|---:|---:|---:|---:|
+| Capture 10 000 | 10.318–11.753 | 10.266 | 3483225–3483270 | 3483226 |
+| Publish 1 000 × 100 peers | 10.229–10.904 | 11.386 | 13743648–13743649 | 13743637 |
+| Initial Snapshot 10 000 | 8.547–9.627 | 10.048 | 3200197 | 3200197 |
+| Live Update 10 000 | 7.245–8.226 | 7.253 | 3200197 | 3200197 |
+
+Аллокации практически неизменны; диапазоны времени отдельных samples перекрываются (Publish 1 000 × 100: baseline 8.624–15.934 мс, итог 10.802–15.953 мс). Существенной воспроизводимой регрессии не выявлено; небольшое отличие медиан не подтверждает ускорение или замедление на production. Benchmark не измеряет transport throughput под реальной нагрузкой.
+
+**Предшествующая headless-проверка BP-05:** Dedicated Server + два удалённых клиента через Reliable UDP — при остановке Update одного клиента на 6 с второй продолжал получать tick 10 → 130; медленный после возобновления дошёл до tick 150. Headless-эквивалент Listen Server (локальный участник и два удалённых клиента) восстановился после 3 с остановки одного клиента. При длительной остановке подтверждён HeartbeatTimeout с сохранением Ready у быстрого peer. Эти проверки проводились до финального исправления классификации WorldRestored и не заменяют реальный Windows/Desktop GUI smoke.
+
+**Оставшиеся ограничения:** бюджет учитывает serialized/encoded bytes, а не точное managed memory; timeouts и transport limits по-прежнему могут завершить соединение при длительной остановке клиента. Требуется завершить BP-05 реальным длительным перемещением окна Windows Desktop Client, проверить Dedicated Server с двумя Desktop Client и графический Listen Server. Исправление оконного цикла Windows, отдельный networking thread, автоматический reconnect, delta, interest management, prediction/interpolation и изменение packet format вне NET-06.1. После условной интеграции вернуться к финальной проверке NET-09 по отдельному согласованию.
+
 ## Этап 8. End-to-End MVP: Player-Hosted / Listen Server
 
 **Цель:** подтвердить пользовательский сценарий кооперативной игры, где один из игроков является хостом.
@@ -573,6 +603,10 @@ Bounded transport baseline этапа 3 интегрирован в master че�
 
 См. результат этапа 7. Архитектурный блокер начала небольшой MMO снят. Следующие задачи — end-to-end MVP этапов 8/9 и расширения этапа 10, после отдельного согласования.
 
+### NET-06.1: интегрирован с ограничениями
+
+BP-01–BP-04 завершены; BP-05 ожидает оставшуюся Windows Desktop/Listen Server GUI-проверку. См. результат этапа 7. Финальная проверка NET-09 выполняется после отдельного согласования.
+
 ### Что отложено
 
 - **WebTransport:** не блокирует localhost-first сценарий. Вернуться к feasibility spike только при подтверждённой потребности в Unreliable browser delivery и наличии совместимого server provider.
@@ -580,5 +614,5 @@ Bounded transport baseline этапа 3 интегрирован в master че�
 - **Listen Server:** остаётся обязательным end-to-end критерием архитектуры, фактический запуск общей композиции остаётся проверкой этапа 4, полный игровой сценарий зависит от Game Session и Command Ingress.
 - **Delta replication, compression и interest management:** после полного snapshot lifecycle и измерений.
 
-**Критерии следующих этапов:** приведены в этапах 8–11. Multi-Transport Server Composition запланирован после стабилизации базового multiplayer; текущие задачи MVP и NET-06.1 сохраняют приоритет. Незакрытые production gates этапа 3 и проверки этапа 4 сохраняются.
+**Критерии следующих этапов:** приведены в этапах 8–11. Multi-Transport Server Composition запланирован после стабилизации базового multiplayer; приоритет сохраняется за финальной проверкой MVP и оставшимся GUI-сценарием BP-05. Незакрытые production gates этапа 3 и проверки этапа 4 сохраняются.
 

@@ -213,7 +213,7 @@ Despawn на принимающей стороне не удаляет сущн�
 
 `ReplicationProtocolLimits`: по умолчанию MaxPacketBytes=16 KiB, MaxComponentsPerEntity=64, MaxComponentIdBytes=128, MaxComponentPayloadBytes=8 KiB, MaxSnapshotEntities=16384.
 
-`ServerReplicationService` управляет захватом завершённого tick (`CaptureCompletedState`), peer lifecycle (`TryAddPeer`, `RemovePeer`), публикацией (`Update`) и подтверждением snapshot (`TryAcceptSnapshotConfirmation`). `ServerReplicationOptions` ограничивает число сущностей/peers, encoded bytes, отправки за Update, concurrent initial sync и timeout. Один захваченный кадр используется для нескольких peers; ожидающий кадр заменяется более свежим, активная публикация завершается последовательно. Initial snapshot фиксирован; после подтверждения выполняется catch-up. Restore требует `ResetAfterWorldRestore` и новых потоков.
+`ServerReplicationService` управляет захватом завершённого tick (`CaptureCompletedState`), peer lifecycle (`TryAddPeer`, `RemovePeer`), публикацией (`Update`) и подтверждением snapshot (`TryAcceptSnapshotConfirmation`). `ServerReplicationOptions` ограничивает число сущностей/peers, encoded bytes, отправки за Update, concurrent initial sync и timeout. Один захваченный кадр и его encoded cache могут использоваться несколькими peers; latest frame заменяется более свежим, а каждый peer независимо удерживает свой активный кадр и курсор. Initial snapshot фиксирован для данного peer; после подтверждения выполняется catch-up. Restore требует `ResetAfterWorldRestore` и новых потоков.
 
 `ClientReplicationService` предоставляет Begin, EnqueuePacket, Update, TrySendSnapshotConfirmation, Disconnect, Dispose; State, Fault, Epoch, LastSequence, LastServerTick, ReplicaCount, PendingPackets, PendingBytes, IsReady. `ClientReplicationOptions` ограничивает очередь, число реплик и обработку за Update. EnqueuePacket копирует пакет, не меняя World. Update проверяет последовательность и применяет операции. Повторные sequence игнорируются; пропуск, неправильный lifecycle, invalid payload или restore приводят к fault и очистке принадлежащих потоку реплик. Локальные сущности вне потока сохраняются. Ready на клиенте означает применение полного initial snapshot; серверный Ready требует подтверждения. Snapshot не является атомарной заменой всего World.
 
@@ -222,6 +222,18 @@ Despawn на принимающей стороне не удаляет сущн�
 `ClientReplicationChannel(session, replication)` требует client protocol. `TryBindAuthority(connectionId)` явно выбирает admitted соединение. Callback только ставит пакеты выбранного соединения в очередь. Update применяет их и отправляет подтверждение; Disconnect очищает поток. LastFault сохраняет причину ошибки. Каналы не владеют session и сервисами.
 
 Оба канала используют Reliable `ReplicationStreamProtocol.EnvelopePacketId` (5). Старый PacketId 3 и ReplicationChannel удалены; совместимость со старым форматом не предоставляется.
+
+
+### Server Replication Backpressure & Diagnostics (NET-06.1)
+
+- `ReplicationPacketSender(ConnectionId, ReadOnlyMemory<byte>)` возвращает true, если reliable-пакет принят транспортом, или false при отказе принять его. False не является terminal fault: sequence и курсор не меняются, пакет может быть повторён. Исключение отправителя считается SendFailure и распространяется вызывающему коду; первичный fault не перезаписывается. Restore World во время отправки инвалидирует поток (WorldRestored при возврате отправителя, независимо от true/false).
+- Активные публикации и initial sync имеют независимый per-peer lifecycle; `PublicationTimeout` (10 с) и `InitialSyncTimeout` (30 с) ограничивают время, `MaxConcurrentInitialSyncs` (8) — число одновременных initial sync. Общие и per-peer packet/byte budgets сохраняются; медленный peer не удерживает глобальный барьер публикации.
+- `ServerReplicationOptions.MaxRetainedFrameBytes` (128 MiB по умолчанию, не меньше `MaxCapturedBytes`) ограничивает суммарный encoded size уникальных кадров, включая latest. Общий кадр учитывается один раз. При превышении удерживаемые более старые кадры освобождаются по возрастанию tick с переводом удерживающих их peers в Faulted; latest сохраняется. `ServerReplicationService.RetainedFrameBytes` возвращает текущее значение, не точное managed memory.
+- `TryGetPeerFaultReason(connectionId, out reason)` доступен для ещё существующего Faulted peer. `ReplicationPeerFaultReason`: None, InitialSyncTimeout, PublicationTimeout, InvalidSnapshotConfirmation, RetainedFrameBudgetExceeded, WorldRestored, SendFailure.
+- `ServerReplicationChannel.PeerFaulted` и `ServerComposition.PeerFaulted` имеют тип `Action<ReplicationPeerFault>`; payload содержит ConnectionId и Reason. Событие вызывается на owning application thread в Update после удаления replication state и связанного запроса disconnect (если требуется). Причина захватывается до удаления; один fault уведомляется один раз на lifecycle регистрации. Обычный disconnect и Dispose сами по себе не создают fault. Исключения подписчиков изолируются; обработчикам запрещён reentrancy операций канала/композиции. Событие не гарантирует завершение transport disconnect и не является логгером.
+- `ServerReplicationService.GetMetrics()` и `ServerComposition.GetReplicationMetrics()` возвращают `ServerReplicationMetrics` — snapshot на owning thread. `RejectedSendCount` считает отклонённые попытки (включая повторные), а не уникальные пакеты. `GetFaultCount(reason)` и счётчики причин отражают terminal transitions один раз за lifecycle peer; counters накопительные за жизнь сервиса и насыщаются на ulong.MaxValue. `ActivePublicationCount`, `ActiveInitialSyncCount`, `RetainedFrameBytes` — текущие gauges (нулевые при invalidated World). Успешные отправки не генерируют диагностических событий или дополнительных объектов на пакет. Чтение metrics не является потокобезопасным контрактом.
+
+Приложение самостоятельно выбирает способ логирования и частоту чтения metrics; Game.Sandbox подписывается на событие для вывода ConnectionId и Reason. Сетевой формат и threading contract не изменены.
 
 ## 8. Типовой порядок интеграции
 
@@ -248,6 +260,8 @@ Despawn на принимающей стороне не удаляет сущн�
 ## 10. Проверки реализации
 
 NET-06 проверен на master `81fb57272199e592c8bfb76f948313d2075cf4cf`. Тесты Replication охватывают identity, state apply, envelope validation, lookup Unicode/unknown/invalid UTF-8/new registration, snapshot lifecycle, reconnect/restore и bounded queues; интеграционные сценарии включают ServerComposition, loopback и UDP. Локальная регрессия Release подтверждена разработчиком; независимый повторный запуск не выполнялся. Финальные измерения и ограничения приведены в [ROADMAP NET](../roadmaps/NET.md#этап-7-authoritative-replication).
+
+NET-06.1 интегрирован через [PR #34](https://github.com/Kostosik/VibeEngine2/pull/34), проверенный SHA `c0f6585bcb0b14e8cf9ff1387a4556204a5384db`, merge SHA `8229a7303b7de552683ff8f29cf7cdf27881f2d6`. Release: 335/335 Networking до merge; 120/120 Replication и ServerComposition после merge на идентичном дереве. Benchmark и ограничения (включая незавершённый Windows GUI smoke) описаны в [ROADMAP NET](../roadmaps/NET.md#результат-net-061--replication-backpressure--peer-isolation-31122026).
 
 ## 11. Связанные документы
 

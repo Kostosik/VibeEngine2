@@ -62,6 +62,7 @@
 | ROADMAP | Зона ответственности |
 |---|---|
 | [ROADMAP CORE](CORE.md) | Платформенно-независимые механизмы времени, событий, scheduler, математики, коллекций и общих диагностических контрактов |
+| [ROADMAP ECS](ECS.md) | Entity/component lifecycle, storage, queries, dirty tracking, structural commands, snapshots, безопасность доступа и масштабирование ECS |
 | [ROADMAP NET](NET.md) | Transport, peer admission, Game Session, server command ingress, authority, authoritative replication и network interest |
 | [ROADMAP PHYSICS](PHYSICS.md) | Physics 2D/3D, пространственные запросы, тела, контакты и Tilemap Collision (PHYS-06) |
 | [ROADMAP WORLD](WORLD.md) | Пространственная организация мира, residency, streaming, persistence и интеграция пространственных кандидатов с Networking |
@@ -507,7 +508,7 @@ Core владеет общими контрактами и оптимизаци�
 
 | Согласуемые направления | Документированная зависимость или граница |
 |---|---|
-| CORE, JOBS, ECS, NAVIGATION, WORLD и WEB | CORE владеет планированием систем, JOBS — исполнением и lifecycle задач; ECS — безопасностью компонентов. NAV-03 и WORLD-04 используют применимые контракты JOBS-01–04, WEB подтверждает платформенное исполнение. |
+| CORE, JOBS, [ECS](ECS.md), NAVIGATION, WORLD и WEB | CORE владеет планированием систем, JOBS — исполнением и lifecycle задач; ECS — безопасностью компонентов и structural/state semantics. ECS-06 согласуется с JOBS-05, исправления JOBS-01/02 не дублируются. NAV-03 и WORLD-04 используют применимые контракты JOBS-01–04, WEB подтверждает платформенное исполнение. |
 | CORE и SYSTEMS | Общие диагностические контракты CORE-06 перед зависимой межсистемной интеграцией этапа 6 SYSTEMS |
 | PHYSICS и WORLD | WORLD-01 и PHYS-02 сохраняют единый StateRestoreVersion; WORLD-03 зависит от WORLD-02 и PHYS-02 |
 | WORLD и NET | WORLD-07 использует пространственные кандидаты WORLD-01/02 и authoritative replication baseline NET; сетевой interest принадлежит NET |
@@ -625,3 +626,5 @@ Core владеет общими контрактами и оптимизаци�
 - [Аудит 3D Engine](../audits/06-3D-ENGINE.md)
 - [Аудит Developer Tools](../audits/07-DEVELOPER-TOOLS.md)
 - [Аудит Build и Platforms](../audits/08-BUILD-AND-PLATFORMS.md)
+
+**Дополнение к сводке (2027-01-01):** [ROADMAP ECS](ECS.md) согласован; ECS-01–07 не начаты. Существующая Sparse Set архитектура сохраняется. Ближайшая задача ECS-01 — Foundation & Reliability; не общий блокер начала разработки MMO. Параллельное исполнение координируется с JOBS, оптимизации требуют измерений.

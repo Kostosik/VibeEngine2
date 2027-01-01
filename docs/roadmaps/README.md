@@ -62,6 +62,7 @@
 | ROADMAP | Зона ответственности |
 |---|---|
 | [ROADMAP CORE](CORE.md) | Платформенно-независимые механизмы времени, событий, scheduler, математики, коллекций и общих диагностических контрактов |
+| [ROADMAP RUNTIME](RUNTIME.md) | Композиция подсистем, lifecycle Runtime и Host, ownership ресурсов, длительная работа, сцены и сквозные lifecycle-проверки |
 | [ROADMAP ECS](ECS.md) | Entity/component lifecycle, storage, queries, dirty tracking, structural commands, snapshots, безопасность доступа и масштабирование ECS |
 | [ROADMAP NET](NET.md) | Transport, peer admission, Game Session, server command ingress, authority, authoritative replication и network interest |
 | [ROADMAP PHYSICS](PHYSICS.md) | Physics 2D/3D, пространственные запросы, тела, контакты и Tilemap Collision (PHYS-06) |

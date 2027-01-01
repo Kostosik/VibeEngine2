@@ -111,7 +111,7 @@ internal static class PhysicsQuery2DBenchmark
             }
 
             Measure(
-                "OverlapPoint (rebuild)",
+                "OverlapPoint (refresh + warm)",
                 () =>
                 {
                     query.OverlapPoint(
@@ -134,6 +134,7 @@ internal static class PhysicsQuery2DBenchmark
         Console.WriteLine("Physics query benchmark complete.");
         RunShapeCasts();
         RunMotions();
+        RunSequentialCharacters();
     }
 
     private static void RunShapeCasts()
@@ -171,7 +172,7 @@ internal static class PhysicsQuery2DBenchmark
             Console.WriteLine();
             Console.WriteLine($"Colliders: {count}");
             Measure("ShapeCast", () => query.ShapeCast(source, start, shortMotion, out _));
-            Measure("ShapeCast (rebuild)", () => query.ShapeCast(source, start, shortMotion, out _),
+            Measure("ShapeCast (refresh + warm)", () => query.ShapeCast(source, start, shortMotion, out _),
                 beforeSample: () =>
                 {
                     world.Get<WorldTransform2D>(movingEntity).Position = moveAway
@@ -256,6 +257,75 @@ internal static class PhysicsQuery2DBenchmark
         }
 
         static FixedVector2 V(int x, int y) => new(Fixed32.FromInt(x), Fixed32.FromInt(y));
+    }
+
+    public static void RunSequentialCharacters()
+    {
+        const int samples = 15;
+        const int warmupTicks = 12;
+        Console.WriteLine();
+        Console.WriteLine("Sequential character movement: query + immediate ECS write, headless");
+        Console.WriteLine($"Samples: {samples}, warmup: {warmupTicks}, runtime: {Environment.Version}, CPUs: {Environment.ProcessorCount}");
+        var scenarios = new (int Statics, int Characters)[]
+        {
+            (100, 10), (1000, 100), (5000, 100), (10000, 100), (5000, 500)
+        };
+        foreach (var (staticCount, characterCount) in scenarios)
+        {
+            using var world = CreateWorld(staticCount, out _);
+            var collider = new Collider2D(new AabbShape2D(new FixedVector2(Fixed32.One, Fixed32.One)));
+            var characters = new EntityId[characterCount];
+            // Disjoint lanes outside the static grid; move back and forth so each
+            // measured tick has the same density, travel distance and query shape.
+            for (var i = 0; i < characterCount; i++)
+            {
+                var entity = world.CreateEntity();
+                world.Add(entity, collider);
+                world.Add(entity, new WorldTransform2D(new FixedVector2(
+                    Fixed32.FromInt(-10), Fixed32.FromInt(i * ColliderSpacing))));
+                characters[i] = entity;
+            }
+
+            var query = new PhysicsQuery2D(world);
+            var contacts = new List<PhysicsShapeCastHit2D>(4);
+            var alternate = false;
+            void Tick()
+            {
+                var displacement = new FixedVector2(alternate ? -Fixed32.One : Fixed32.One, Fixed32.Zero);
+                foreach (var entity in characters)
+                {
+                    var start = world.GetReadOnly<WorldTransform2D>(entity);
+                    var result = PhysicsMotion2D.Resolve(query, collider, start, displacement,
+                        excludeEntity: entity, contacts: contacts);
+                    if (result.Translation != displacement || result.HitCount != 0)
+                        throw new InvalidOperationException("Sequential character scene did not permit the expected motion.");
+                    world.Get<WorldTransform2D>(entity).Position = result.Position;
+                }
+                alternate = !alternate;
+            }
+
+            for (var i = 0; i < warmupTicks; i++)
+                Tick();
+
+            var times = new double[samples];
+            var allocations = new long[samples];
+            var gen0 = GC.CollectionCount(0);
+            var gen1 = GC.CollectionCount(1);
+            var gen2 = GC.CollectionCount(2);
+            for (var i = 0; i < samples; i++)
+            {
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                var started = Stopwatch.GetTimestamp();
+                Tick();
+                times[i] = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                allocations[i] = GC.GetAllocatedBytesForCurrentThread() - before;
+            }
+            Array.Sort(times);
+            Array.Sort(allocations);
+            Console.WriteLine($"  Statics={staticCount,5} Characters={characterCount,4}: " +
+                $"median={times[samples / 2]:F3} ms/tick, p95={times[(int)Math.Ceiling(samples * 0.95) - 1]:F3}, " +
+                $"alloc={allocations[samples / 2]} B/tick, GC={GC.CollectionCount(0) - gen0}/{GC.CollectionCount(1) - gen1}/{GC.CollectionCount(2) - gen2}");
+        }
     }
 
     private static World CreateWorld(
